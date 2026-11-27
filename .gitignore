@@ -2,11 +2,10 @@
 node_modules/
 dist/
 out/
-build/
 release/
 target/
 
-# 便携工具链（若曾下载到项目内）
+# 便携工具链
 .tools/
 
 # 运行时数据 / 本地库
@@ -46,5 +45,9 @@ venv/
 __pycache__/
 *.pyc
 
-# ����/��װ��־
+# 构建/安装日志
 install.log
+sync.log
+dist.log
+
+# 注意：build/ 是 electron-builder 的 buildResources 目录，必须入库（放应用图标）
