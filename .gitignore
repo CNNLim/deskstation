@@ -1,0 +1,36 @@
+# 依赖与构建产物(以后按需增补,现在只是占位)
+
+node_modules/
+.pnpm-store/
+dist/
+build/
+out/
+target/
+
+# 运行时数据 / 本地库
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+data/
+logs/
+*.log
+
+# 备份(原则三、四要求保留,不进版本库)
+backup/
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# 环境
+.env
+.env.local
+.venv/
+venv/
+__pycache__/
+*.pyc
