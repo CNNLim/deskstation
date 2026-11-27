@@ -3,7 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "description": "桌面管理工作站 — 只归置桌面、只读全盘的 Windows 桌面工具",
-  "author": "CNNLim",
+  "author": {
+    "name": "CNNLim",
+    "email": "cnnlim@local"
+  },
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
@@ -12,11 +15,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",
+    "icon": "node scripts/make-icon.mjs",
     "dist": "electron-vite build && electron-builder --win nsis"
-  },
-  "dependencies": {
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
@@ -27,6 +27,8 @@
     "electron": "^45.5.0",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"

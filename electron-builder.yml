@@ -1,0 +1,43 @@
+# electron-builder 配置
+# 关键：安装到用户目录（不需要管理员），卸载只删本体，绝不碰用户数据（工程原则五）
+
+appId: com.cnnlim.deskstation
+productName: DeskStation
+copyright: Copyright © 2026 CNNLim
+
+directories:
+  output: release
+  buildResources: build
+
+# 全部代码都已被 vite 打进 out/，运行时不需要任何 node_modules
+files:
+  - out/**/*
+  - package.json
+
+asar: true
+npmRebuild: false
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.ico
+  artifactName: DeskStation-Setup-${version}.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 桌面工作站
+  # ↓ 原则五的代码化：卸载绝不带走用户数据
+  deleteAppDataOnUninstall: false
+  # 安装完成后不自动启动，避免抢焦点（对齐反目标 A4）
+  runAfterFinish: false
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  installerHeaderIcon: build/icon.ico
+  # 不指定 language，安装器跟随系统语言（中文系统自动中文）
