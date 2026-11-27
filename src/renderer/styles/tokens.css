@@ -1,0 +1,51 @@
+/* 设计令牌 —— 规格 §20.3，两套值，切主题只改 data-theme，不换样式表 */
+
+:root {
+  --radius-win: 12px;
+  --radius-panel: 10px;
+  --radius-card: 8px;
+  --radius-ctrl: 6px;
+
+  --blur-window: 32px;
+  --blur-card: 16px;
+
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+
+  --dur-raise: 180ms;
+  --dur-dismiss: 140ms;
+  --dur-tab: 220ms;
+  --dur-hover: 120ms;
+  --dur-press: 80ms;
+
+  --accent: #0a84ff;
+  --danger: #ff453a;
+  --success: #30d158;
+  --warning: #ff9f0a;
+
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+
+  /* 浅色 */
+  --bg-window: rgba(246, 246, 248, 0.72);
+  --bg-panel: rgba(255, 255, 255, 0.6);
+  --bg-card: rgba(255, 255, 255, 0.72);
+  --bg-card-hover: rgba(255, 255, 255, 0.88);
+  --stroke: rgba(0, 0, 0, 0.08);
+  --text: rgba(0, 0, 0, 0.88);
+  --text-2: rgba(0, 0, 0, 0.55);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.08);
+  --shadow-card-hover: 0 2px 6px rgba(0, 0, 0, 0.08), 0 16px 40px rgba(0, 0, 0, 0.12);
+}
+
+:root[data-theme="dark"] {
+  --bg-window: rgba(28, 28, 30, 0.72);
+  --bg-panel: rgba(44, 44, 46, 0.6);
+  --bg-card: rgba(58, 58, 60, 0.66);
+  --bg-card-hover: rgba(70, 70, 72, 0.78);
+  --stroke: rgba(255, 255, 255, 0.1);
+  --text: rgba(255, 255, 255, 0.92);
+  --text-2: rgba(255, 255, 255, 0.55);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-card-hover: 0 2px 6px rgba(0, 0, 0, 0.5), 0 16px 40px rgba(0, 0, 0, 0.55);
+}

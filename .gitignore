@@ -1,23 +1,34 @@
-# 依赖与构建产物(以后按需增补,现在只是占位)
-
+# 依赖与构建产物
 node_modules/
-.pnpm-store/
 dist/
-build/
 out/
+build/
+release/
 target/
+
+# 便携工具链（若曾下载到项目内）
+.tools/
 
 # 运行时数据 / 本地库
 *.db
 *.db-journal
 *.sqlite
 *.sqlite3
+*.db-wal
+*.db-shm
 data/
 logs/
 *.log
+thumbs/
 
-# 备份(原则三、四要求保留,不进版本库)
+# 备份（原则三、四要求保留，不进版本库）
 backup/
+
+# 测试与执行过程产物
+test-results/
+playwright-report/
+.superpowers/
+coverage/
 
 # 编辑器 / 系统
 .vscode/
@@ -34,3 +45,6 @@ desktop.ini
 venv/
 __pycache__/
 *.pyc
+
+# ����/��װ��־
+install.log

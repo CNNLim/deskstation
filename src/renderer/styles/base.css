@@ -1,0 +1,88 @@
+@import "./tokens.css";
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font-ui);
+  color: var(--text);
+  /* 苹果天气的做法：全幅天空渐变垫底，磨砂卡片浮在上面 */
+  background: var(--sky, #1b2a4a);
+  background-attachment: fixed;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 一天四段天色 —— 对应的就是苹果天气里「早上泛橙、正午湛蓝、黄昏偏紫、夜里深靛」 */
+body[data-sky="dawn"] {
+  --sky: linear-gradient(160deg, #f6c6a8 0%, #c99fb5 38%, #7b8fc4 100%);
+}
+body[data-sky="day"] {
+  --sky: linear-gradient(160deg, #4a9fe0 0%, #67b3e8 40%, #9fd0f0 100%);
+}
+body[data-sky="dusk"] {
+  --sky: linear-gradient(160deg, #f09a5c 0%, #b96a86 45%, #4a4a7a 100%);
+}
+body[data-sky="night"] {
+  --sky: linear-gradient(160deg, #101a33 0%, #1c2a4d 45%, #2b3a63 100%);
+}
+
+:root[data-theme="dark"] body[data-sky="day"] {
+  --sky: linear-gradient(160deg, #16324d 0%, #1d3f60 45%, #275074 100%);
+}
+
+/* 毛玻璃面板：模糊的是窗口后面真实的内容 */
+.glass {
+  background: var(--bg-card);
+  backdrop-filter: blur(var(--blur-card)) saturate(180%);
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  transition:
+    transform var(--dur-hover) var(--ease-standard),
+    box-shadow var(--dur-hover) var(--ease-standard),
+    background-color var(--dur-hover) var(--ease-standard);
+}
+
+.glass--panel {
+  border-radius: var(--radius-panel);
+  background: var(--bg-panel);
+  backdrop-filter: blur(var(--blur-window)) saturate(180%);
+}
+
+/* 焦点环：禁止 outline:none 而无替代 */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-ctrl);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.drag-region {
+  -webkit-app-region: drag;
+}
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
