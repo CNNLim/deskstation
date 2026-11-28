@@ -13,9 +13,15 @@ import {
   catchUpFts,
   drainFts,
   ftsCount,
+  getDirMtime,
+  listChildDirs,
+  upsertDir,
+  pruneChildDirs,
+  removeMissingIn,
 } from './db'
 import { registerIpc, watchNativeTheme, broadcastTheme } from './ipc'
-import { scanAll } from './scanner'
+import { scanAll, readDirLive } from './scanner'
+import { watchMany, type WatchHandle } from './watcher'
 import type { IndexState, ThemeSource } from '../shared/types'
 
 let mainWindow: BrowserWindow | null = null
@@ -34,6 +40,7 @@ const state: IndexState = {
 let scanning = false
 let lastEmit = 0
 let abortFlag = { aborted: false }
+let watcher: WatchHandle | null = null
 
 const SKIP_DIRS = [
   'C:\\Windows',
@@ -76,22 +83,74 @@ function emit(force = false): void {
   }
 }
 
+/** 扫一批根目录。force=true 时忽略目录台账，全量重扫。 */
+async function scanRoots(roots: string[], force: boolean): Promise<{ files: number; dirs: number }> {
+  let files = 0
+  let dirs = 0
+  let batches = 0
+
+  const onBatch = (rows: Parameters<typeof upsertFiles>[1]): void => {
+    try {
+      upsertFiles(db, rows)
+      batches++
+      // 每 10 批（约 2 万条）追平一次全文索引，扫描期间也能走 FTS
+      if (batches % 10 === 0) catchUpFts(db)
+    } catch (e) {
+      state.error = String(e)
+    }
+  }
+
+  for (const root of roots) {
+    if (abortFlag.aborted) break
+    if (!(await exists(root))) continue
+
+    const r = await scanAll({
+      root,
+      noRecurse: SKIP_DIRS,
+      force,
+      signal: abortFlag,
+      getDirMtime: (p) => getDirMtime(db, p),
+      childDirs: (p) => listChildDirs(db, p),
+      onDir: (p, parent, mtime, aliveDirs, aliveFiles) => {
+        try {
+          upsertDir(db, p, parent, mtime)
+          pruneChildDirs(db, p, aliveDirs)
+          removeMissingIn(db, p, aliveFiles)
+        } catch (e) {
+          state.error = String(e)
+        }
+      },
+      onBatch,
+      onProgress: (seen) => {
+        state.seen = files + dirs + seen
+        emit()
+      },
+    })
+
+    files += r.files
+    dirs += r.dirs
+    state.seen = files + dirs
+    emit(true)
+  }
+
+  return { files, dirs }
+}
+
 /**
  * 索引。
- * 策略：
- *  1. 12 小时内扫过就不重复全盘扫（避免每次开应用都卡几分钟）
- *  2. 先扫常用目录（桌面/下载/文档/文献库），让有用的东西立刻可搜
- *  3. 全盘批次写入放在事务里，批间让出事件循环
- *  4. FTS 全文索引在扫描结束后一次性重建，不在扫描期间逐条维护
+ * 三种模式：
+ *  - auto        启动时用。12 小时内扫过就跳过，避免每次都卡。
+ *  - incremental 增量刷新。靠目录 mtime 台账，没变过的层不读盘。
+ *  - full        全量重建。忽略台账，逐层重读。
  */
-function startIndex(force = false): void {
+function startIndex(mode: 'auto' | 'incremental' | 'full' = 'auto'): void {
   if (scanning) return
 
   const last = Number(getSetting(db, 'lastScanAt') ?? '0')
   const have = countFiles(db)
   const fresh = Date.now() - last < 12 * 3600 * 1000
 
-  if (!force && have > 1000 && fresh) {
+  if (mode === 'auto' && have > 1000 && fresh) {
     state.phase = 'ready'
     state.total = have
     state.seen = have
@@ -99,6 +158,8 @@ function startIndex(force = false): void {
     emit(true)
     return
   }
+
+  const force = mode === 'full'
 
   scanning = true
   abortFlag = { aborted: false }
@@ -109,68 +170,18 @@ function startIndex(force = false): void {
   state.error = null
   emit(true)
 
+  const home = paths.home
+  const priority = [paths.desktop, join(home, 'Downloads'), join(home, 'Documents'), 'C:\\File']
+
   const run = async (): Promise<void> => {
-    const home = paths.home
-    const priority = [
-      paths.desktop,
-      join(home, 'Downloads'),
-      join(home, 'Documents'),
-      'C:\\File',
-    ]
+    const t0 = Date.now()
 
-    let files = 0
-    let dirs = 0
-    let batches = 0
+    const first = await scanRoots(priority, force)
+    state.seen = first.files + first.dirs
+    emit(true)
 
-    // 每 10 批（约 2 万条）追平一次全文索引，保证扫描期间也能走 FTS
-    const onBatch = (rows: Parameters<typeof upsertFiles>[1]): void => {
-      try {
-        upsertFiles(db, rows)
-        batches++
-        if (batches % 10 === 0) catchUpFts(db)
-      } catch (e) {
-        state.error = String(e)
-      }
-    }
+    const all = await scanRoots([getSetting(db, 'indexScope') ?? 'C:\\'], force)
 
-    // 第一轮：常用目录，快速可用
-    for (const root of priority) {
-      if (abortFlag.aborted) break
-      if (!(await exists(root))) continue
-      const r = await scanAll({
-        root,
-        noRecurse: SKIP_DIRS,
-        signal: abortFlag,
-        onBatch,
-        onProgress: (seen) => {
-          state.seen = seen + files
-          emit()
-        },
-      })
-      files += r.files
-      dirs += r.dirs
-      state.seen = files + dirs
-      emit(true)
-    }
-
-    // 第二轮：全盘
-    if (!abortFlag.aborted) {
-      const root = getSetting(db, 'indexScope') ?? 'C:\\'
-      const r = await scanAll({
-        root,
-        noRecurse: SKIP_DIRS,
-        signal: abortFlag,
-        onBatch,
-        onProgress: (seen) => {
-          state.seen = files + dirs + seen
-          emit()
-        },
-      })
-      files += r.files
-      dirs += r.dirs
-    }
-
-    // 收尾：补齐水位线以上全部行
     try {
       if (countFiles(db) > 0 && ftsCount(db) === 0) rebuildFts(db)
       else drainFts(db)
@@ -180,9 +191,11 @@ function startIndex(force = false): void {
 
     setSetting(db, 'lastScanAt', String(Date.now()))
     state.phase = 'ready'
-    state.total = files + dirs
+    state.total = first.files + first.dirs + all.files + all.dirs
     state.seen = state.total
     state.finishedAt = Date.now()
+    setSetting(db, 'lastScanMs', String(Date.now() - t0))
+    setSetting(db, 'lastScanMode', mode)
     emit(true)
   }
 
@@ -196,6 +209,31 @@ function startIndex(force = false): void {
       scanning = false
       abortFlag = { aborted: false }
     })
+}
+
+/** 只刷新一个目录（监测到变化时用），代价是毫秒级 */
+async function refreshDir(dir: string): Promise<void> {
+  const rows = await readDirLive(dir)
+  try {
+    upsertFiles(db, rows)
+    removeMissingIn(db, dir, rows.map((r) => r.path))
+    catchUpFts(db, 5000)
+  } catch (e) {
+    state.error = String(e)
+  }
+  for (const w of BrowserWindow.getAllWindows()) {
+    w.webContents.send('fs:changed', { dir })
+  }
+}
+
+function startWatcher(): void {
+  watcher?.close()
+  watcher = null
+  if (getSetting(db, 'watchDesktop') === '0') return
+
+  const home = paths.home
+  const dirs = [paths.desktop, join(home, 'Downloads'), 'C:\\File'].filter(Boolean)
+  watcher = watchMany(dirs, (dir) => void refreshDir(dir), 1500)
 }
 
 export function createMainWindow(): BrowserWindow {
@@ -259,13 +297,16 @@ if (!gotLock) {
       db,
       state,
       paths,
-      startIndex: () => startIndex(true),
+      startIndex: (mode?: 'auto' | 'incremental' | 'full') => startIndex(mode ?? 'incremental'),
+      restartWatcher: startWatcher,
     })
 
     mainWindow = createMainWindow()
 
     setTimeout(() => {
-      startIndex(false)
+      // 首次启动全量；之后靠 mtime 台账走增量
+      startIndex('auto')
+      startWatcher()
       broadcastTheme()
     }, 500)
 
@@ -277,8 +318,7 @@ if (!gotLock) {
   })
 
   app.on('window-all-closed', () => {
+    watcher?.close()
     if (process.platform !== 'darwin') app.quit()
   })
 }
-
-export { ftsCount }

@@ -8,12 +8,21 @@ const api = {
 
   index: {
     state: () => ipcRenderer.invoke('index:state'),
-    start: () => ipcRenderer.invoke('index:start'),
+    start: (mode?: 'auto' | 'incremental' | 'full') => ipcRenderer.invoke('index:start', mode),
     count: () => ipcRenderer.invoke('index:count'),
+    stats: () => ipcRenderer.invoke('index:stats'),
     onProgress: (cb: (s: unknown) => void) => {
       const h = (_e: unknown, s: unknown): void => cb(s)
       ipcRenderer.on('index:progress', h)
       return () => ipcRenderer.removeListener('index:progress', h)
+    },
+  },
+
+  fs: {
+    onChange: (cb: (s: { dir: string }) => void) => {
+      const h = (_e: unknown, s: { dir: string }): void => cb(s)
+      ipcRenderer.on('fs:changed', h)
+      return () => ipcRenderer.removeListener('fs:changed', h)
     },
   },
 

@@ -2,7 +2,7 @@ import { ipcMain, shell, nativeTheme, BrowserWindow } from 'electron'
 import { basename } from 'node:path'
 import { stat } from 'node:fs/promises'
 import type { Db } from './db'
-import { getSetting, setSetting, listMoves, countFiles, upsertFiles, removeMissingIn } from './db'
+import { getSetting, setSetting, listMoves, countFiles, countDirs, ftsCount, upsertFiles, removeMissingIn } from './db'
 import { readDirLive } from './scanner'
 import { searchFiles, recent } from './search'
 import { listDir } from './db'
@@ -15,7 +15,8 @@ export type Ctx = {
   db: Db
   state: IndexState
   paths: ReturnType<typeof appPaths>
-  startIndex: () => void
+  startIndex: (mode?: 'auto' | 'incremental' | 'full') => void
+  restartWatcher?: () => void
 }
 
 export function registerIpc(ctx: Ctx): void {
@@ -28,11 +29,18 @@ export function registerIpc(ctx: Ctx): void {
   }))
 
   ipcMain.handle('index:state', () => ctx.state)
-  ipcMain.handle('index:start', () => {
-    ctx.startIndex()
+  ipcMain.handle('index:start', (_e, mode: unknown) => {
+    const m = mode === 'full' ? 'full' : mode === 'auto' ? 'auto' : 'incremental'
+    ctx.startIndex(m)
     return ctx.state
   })
   ipcMain.handle('index:count', () => countFiles(db))
+  ipcMain.handle('index:stats', () => ({
+    rows: countFiles(db),
+    fts: ftsCount(db),
+    dirs: countDirs(db),
+    lastScanMs: Number(getSetting(db, 'lastScanMs') ?? '0'),
+  }))
 
   ipcMain.handle('search:query', (_e, q: unknown) => {
     if (typeof q !== 'string') return []
@@ -89,11 +97,12 @@ export function registerIpc(ctx: Ctx): void {
     return undoMove(db, id)
   })
 
-  ipcMain.handle('settings:get', (): AppSettings => ({
+  ipcMain.handle('settings:get', (): AppSettings & { watchDesktop: boolean } => ({
     theme: (getSetting(db, 'theme') as ThemeSource) ?? DEFAULT_SETTINGS.theme,
     organizeMode: (getSetting(db, 'organizeMode') as OrganizeMode) ?? DEFAULT_SETTINGS.organizeMode,
     reduceMotion: getSetting(db, 'reduceMotion') === '1',
     indexScope: getSetting(db, 'indexScope') ?? DEFAULT_SETTINGS.indexScope,
+    watchDesktop: getSetting(db, 'watchDesktop') !== '0',
   }))
 
   ipcMain.handle('settings:set', (_e, key: unknown, value: unknown) => {
@@ -115,6 +124,11 @@ export function registerIpc(ctx: Ctx): void {
     }
     if (key === 'indexScope') {
       setSetting(db, 'indexScope', String(value))
+      return { ok: true }
+    }
+    if (key === 'watchDesktop') {
+      setSetting(db, 'watchDesktop', value ? '1' : '0')
+      ctx.restartWatcher?.()
       return { ok: true }
     }
     return { ok: false }

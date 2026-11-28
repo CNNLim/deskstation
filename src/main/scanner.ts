@@ -1,4 +1,4 @@
-import { opendir, readdir, lstat } from 'node:fs/promises'
+import { opendir, readdir, lstat, stat } from 'node:fs/promises'
 import { join, basename, extname, dirname } from 'node:path'
 import type { FileRow } from '../shared/types'
 
@@ -6,12 +6,32 @@ export type ScanOpts = {
   root: string
   /** 只记录条目、不深入子目录 */
   noRecurse?: string[]
+  /** 忽略目录台账，强制重扫（用户在设置里点「重新索引」时用） */
+  force?: boolean
+  /** 上次扫描时该目录的 mtime；null 表示没扫过 */
+  getDirMtime: (path: string) => number | null
+  /** 台账里该目录下已知的子目录（用来在跳过时仍能递归） */
+  childDirs: (parent: string) => string[]
+  /** 这一层扫完了，回报新的 mtime 与现存子目录/文件，供落台账与清理幽灵行 */
+  onDir: (
+    path: string,
+    parent: string,
+    mtime: number,
+    aliveDirs: string[],
+    aliveFiles: string[],
+  ) => void
   onBatch: (rows: FileRow[]) => void
   onProgress: (seen: number) => void
   signal?: { aborted: boolean }
 }
 
-export type ScanResult = { files: number; dirs: number; skipped: number }
+export type ScanResult = {
+  files: number
+  dirs: number
+  skipped: number
+  /** 因为 mtime 没变而整层跳过的目录数 */
+  skippedDirs: number
+}
 
 const BATCH = 2000
 const PROGRESS_EVERY = 1000
@@ -20,7 +40,13 @@ const CONCURRENCY = 4
 /** 让出事件循环，避免长时间占用主线程导致界面卡顿 */
 const yieldToLoop = (): Promise<void> => new Promise((res) => setImmediate(res))
 
-function toRow(full: string, name: string, isDir: boolean, st: { size: number; mtimeMs: number }, depth: number): FileRow {
+function toRow(
+  full: string,
+  name: string,
+  isDir: boolean,
+  st: { size: number; mtimeMs: number },
+  depth: number,
+): FileRow {
   return {
     path: full,
     name,
@@ -34,14 +60,18 @@ function toRow(full: string, name: string, isDir: boolean, st: { size: number; m
 }
 
 /**
- * 全盘扫描。跳过符号链接/junction（防死循环）、容忍无权限目录、批量回调。
- * 不写任何用户文件，只读。
+ * 增量扫描。
+ *
+ * 关键：目录的 mtime 只在「它自己这一层增删改名」时变化，
+ * 所以 mtime 没变 = 这一层的文件名集合没变，可以直接跳过整层的 stat，
+ * 只按台账里记下的子目录继续往下递归检查。这是「第二次扫几乎不花时间」的原因。
  */
 export async function scanAll(opts: ScanOpts): Promise<ScanResult> {
   const noRecurse = new Set((opts.noRecurse ?? []).map((p) => p.toLowerCase()))
   let files = 0
   let dirs = 0
   let skipped = 0
+  let skippedDirs = 0
   let seen = 0
   let buffer: FileRow[] = []
 
@@ -56,6 +86,27 @@ export async function scanAll(opts: ScanOpts): Promise<ScanResult> {
 
   const readDir = async (job: Job): Promise<Job[]> => {
     const next: Job[] = []
+
+    // 先看这一层有没有变过
+    let dirMtime = 0
+    try {
+      const st = await stat(job.dir)
+      dirMtime = Math.floor(st.mtimeMs)
+    } catch {
+      skipped++
+      return next
+    }
+
+    const known = opts.getDirMtime(job.dir)
+    if (!opts.force && known !== null && known === dirMtime) {
+      // 这一层没动过：不读目录、不做 stat，只沿台账把已知子目录排进队列
+      skippedDirs++
+      for (const child of opts.childDirs(job.dir)) {
+        if (!noRecurse.has(child.toLowerCase())) next.push({ dir: child, depth: job.depth + 1 })
+      }
+      return next
+    }
+
     let handle
     try {
       handle = await opendir(job.dir)
@@ -63,43 +114,37 @@ export async function scanAll(opts: ScanOpts): Promise<ScanResult> {
       skipped++
       return next
     }
+
+    const aliveDirs: string[] = []
+    const aliveFiles: string[] = []
     try {
       for await (const e of handle) {
         if (opts.signal?.aborted) break
         const full = join(job.dir, e.name)
-        // 符号链接/junction 一律不跟随，防 All Users → ProgramData 这类死循环
         if (e.isSymbolicLink()) {
           skipped++
           continue
         }
-        if (e.isDirectory()) {
+        let st
+        try {
+          st = await lstat(full)
+        } catch {
+          skipped++
+          continue
+        }
+        if (st.isDirectory()) {
           dirs++
           seen++
-          let st = { size: 0, mtimeMs: Date.now() }
-          try {
-            const { lstat } = await import('node:fs/promises')
-            const real = await lstat(full)
-            st = { size: 0, mtimeMs: real.mtimeMs }
-          } catch {
-            /* 拿不到时间就用当前时间，不影响可用性 */
-          }
-          buffer.push(toRow(full, e.name, true, st, job.depth))
+          buffer.push(toRow(full, e.name, true, { size: 0, mtimeMs: st.mtimeMs }, job.depth))
           if (!noRecurse.has(full.toLowerCase())) {
             next.push({ dir: full, depth: job.depth + 1 })
+            aliveDirs.push(full)
           }
         } else {
           files++
           seen++
-          let st = { size: 0, mtimeMs: Date.now() }
-          try {
-            const { lstat } = await import('node:fs/promises')
-            const real = await lstat(full)
-            st = { size: real.size, mtimeMs: real.mtimeMs }
-          } catch {
-            skipped++
-            continue
-          }
-          buffer.push(toRow(full, e.name, false, st, job.depth))
+          aliveFiles.push(full)
+          buffer.push(toRow(full, e.name, false, { size: st.size, mtimeMs: st.mtimeMs }, job.depth))
         }
         if (buffer.length >= BATCH) {
           flush()
@@ -116,6 +161,8 @@ export async function scanAll(opts: ScanOpts): Promise<ScanResult> {
         /* ignore */
       }
     }
+
+    opts.onDir(job.dir, dirname(job.dir), dirMtime, aliveDirs, aliveFiles)
     return next
   }
 
@@ -124,16 +171,12 @@ export async function scanAll(opts: ScanOpts): Promise<ScanResult> {
     const batch = queue.splice(0, CONCURRENCY)
     const results = await Promise.all(batch.map(readDir))
     for (const r of results) queue.push(...r)
-    if (queue.length > 200000) queue = queue.slice(0, 200000)
+    if (queue.length > 300000) queue = queue.slice(0, 300000)
   }
 
   flush()
   opts.onProgress(seen)
-  return { files, dirs, skipped }
-}
-
-export function fileRowOfSync(st: { size: number; mtimeMs: number }, full: string, isDir: boolean): FileRow {
-  return toRow(full, basename(full), isDir, st, 0)
+  return { files, dirs, skipped, skippedDirs }
 }
 
 /**

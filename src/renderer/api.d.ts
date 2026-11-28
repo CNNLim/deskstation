@@ -11,9 +11,13 @@ export type Api = {
   paths: () => Promise<{ desktop: string; dataDir: string; inbox: string }>
   index: {
     state: () => Promise<IndexState>
-    start: () => Promise<IndexState>
+    start: (mode?: 'auto' | 'incremental' | 'full') => Promise<IndexState>
     count: () => Promise<number>
+    stats: () => Promise<{ rows: number; fts: number; dirs: number; lastScanMs: number }>
     onProgress: (cb: (s: IndexState) => void) => () => void
+  }
+  fs: {
+    onChange: (cb: (s: { dir: string }) => void) => () => void
   }
   search: (q: string) => Promise<SearchHit[]>
   listDir: (parent: string) => Promise<FileRow[]>
@@ -32,7 +36,7 @@ export type Api = {
     undo: (id: number) => Promise<{ ok: boolean; error?: string }>
   }
   settings: {
-    get: () => Promise<AppSettings>
+    get: () => Promise<AppSettings & { watchDesktop: boolean }>
     set: (k: string, v: unknown) => Promise<{ ok: boolean }>
   }
   theme: {

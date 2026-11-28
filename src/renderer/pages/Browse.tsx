@@ -38,6 +38,12 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
   const parent = stack.length > 0 ? stack[stack.length - 1] : null
   const { items, loading, error, refresh } = useList(query.trim() ? null : (parent ?? null), query)
 
+  // 监测到目录变化时自动刷新当前视图（事件已由主进程合并，不会刷屏）
+  useEffect(() => {
+    const off = window.api.fs.onChange(() => refresh())
+    return off
+  }, [refresh])
+
   const locations = useMemo(() => {
     if (!paths) return []
     return [

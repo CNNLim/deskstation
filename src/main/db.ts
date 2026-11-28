@@ -52,6 +52,15 @@ CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+-- 目录扫描台账：靠目录自身 mtime 判断「这一层没变过」，从而跳过整层
+CREATE TABLE IF NOT EXISTS dirs (
+  path       TEXT PRIMARY KEY,
+  parent     TEXT NOT NULL DEFAULT '',
+  mtime      INTEGER NOT NULL DEFAULT 0,
+  scanned_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_dirs_parent ON dirs(parent);
 `
 
 export function openDb(dbPath: string): Db {
@@ -180,6 +189,11 @@ export function countFiles(db: Db): number {
   return r.n
 }
 
+export function countDirs(db: Db): number {
+  const r = db.prepare('SELECT COUNT(*) AS n FROM dirs').get() as { n: number }
+  return r.n
+}
+
 /** 删掉某个目录下已经不存在的索引行，避免界面显示「已删除的幽灵文件」 */
 export function removeMissingIn(db: Db, parent: string, alivePaths: string[]): void {
   const rows = db.prepare('SELECT path FROM files WHERE parent = ?').all(parent) as {
@@ -196,6 +210,51 @@ export function removeMissingIn(db: Db, parent: string, alivePaths: string[]): v
     if (got) delFts.run(got.id)
     del.run(r.path)
   }
+}
+
+// ── 增量扫描用：目录台账 ─────────────────────────────
+
+export function getDirMtimeMap(db: Db, parent: string): Map<string, number> {
+  const rows = db.prepare('SELECT path, mtime FROM dirs WHERE parent = ?').all(parent) as {
+    path: string
+    mtime: number
+  }[]
+  const m = new Map<string, number>()
+  for (const r of rows) m.set(r.path.toLowerCase(), r.mtime)
+  return m
+}
+
+export function getDirMtime(db: Db, path: string): number | null {
+  const r = db.prepare('SELECT mtime FROM dirs WHERE path = ?').get(path) as
+    | { mtime: number }
+    | undefined
+  return r ? r.mtime : null
+}
+
+export function listChildDirs(db: Db, parent: string): string[] {
+  const rows = db.prepare('SELECT path FROM dirs WHERE parent = ?').all(parent) as {
+    path: string
+  }[]
+  return rows.map((r) => r.path)
+}
+
+export function upsertDir(db: Db, path: string, parent: string, mtime: number): void {
+  db.prepare(
+    `INSERT INTO dirs(path, parent, mtime, scanned_at) VALUES(?, ?, ?, ?)
+     ON CONFLICT(path) DO UPDATE SET parent=excluded.parent, mtime=excluded.mtime,
+       scanned_at=excluded.scanned_at`,
+  ).run(path, parent, mtime, Date.now())
+}
+
+/** 目录内容变了：把这一层已不存在的子目录台账删掉 */
+export function pruneChildDirs(db: Db, parent: string, aliveDirs: string[]): void {
+  const rows = db.prepare('SELECT path FROM dirs WHERE parent = ?').all(parent) as {
+    path: string
+  }[]
+  if (rows.length === 0) return
+  const alive = new Set(aliveDirs.map((p) => p.toLowerCase()))
+  const del = db.prepare('DELETE FROM dirs WHERE path = ?')
+  for (const r of rows) if (!alive.has(r.path.toLowerCase())) del.run(r.path)
 }
 
 export function listDir(db: Db, parent: string): FileRow[] {

@@ -12,20 +12,23 @@ const THEMES: { id: 'light' | 'dark' | 'system'; label: string }[] = [
 ]
 
 export default function Settings({ onToast }: Props): JSX.Element {
-  const [s, setS] = useState<AppSettings | null>(null)
+  const [s, setS] = useState<(AppSettings & { watchDesktop: boolean }) | null>(null)
   const [paths, setPaths] = useState<{ desktop: string; dataDir: string; inbox: string } | null>(null)
   const [count, setCount] = useState<number>(0)
+  const [stats, setStats] = useState<{ rows: number; fts: number; dirs: number; lastScanMs: number } | null>(null)
   const st: IndexState = useIndexState()
 
   const load = async (): Promise<void> => {
-    const [settings, p, c] = await Promise.all([
+    const [settings, p, c, s2] = await Promise.all([
       window.api.settings.get(),
       window.api.paths(),
       window.api.index.count(),
+      window.api.index.stats(),
     ])
     setS(settings)
     setPaths(p)
     setCount(c)
+    setStats(s2)
   }
 
   useEffect(() => {
@@ -34,6 +37,7 @@ export default function Settings({ onToast }: Props): JSX.Element {
 
   useEffect(() => {
     void window.api.index.count().then(setCount)
+    if (st.phase === 'ready') void window.api.index.stats().then(setStats)
   }, [st.phase, st.seen])
 
   const setTheme = async (v: 'light' | 'dark' | 'system'): Promise<void> => {
@@ -65,6 +69,20 @@ export default function Settings({ onToast }: Props): JSX.Element {
         />
       </Row>
 
+      <Row
+        label="桌面实时监测"
+        desc="只盯桌面 / 下载 / 文献库这三个目录，每个目录一个句柄，事件合并 1.5 秒后处理。不做全盘递归监测——那才是卡顿的来源"
+      >
+        <Toggle
+          on={s.watchDesktop}
+          onChange={async (v) => {
+            await window.api.settings.set('watchDesktop', v)
+            setS({ ...s, watchDesktop: v })
+            onToast(v ? '已开启实时监测（只盯三个目录）' : '已关闭实时监测')
+          }}
+        />
+      </Row>
+
       <Row label="索引范围" desc="默认整盘 C:，系统目录只记录不深入">
         <div className="mono" style={{ fontSize: 12, color: 'var(--text-2)' }}>
           {s.indexScope}
@@ -84,10 +102,31 @@ export default function Settings({ onToast }: Props): JSX.Element {
         }
       >
         <div style={{ textAlign: 'right' }}>
-          <div style={{ fontSize: 13, marginBottom: 6 }}>{count.toLocaleString()} 条已入库</div>
-          <button className="btn" onClick={() => void window.api.index.start().then(() => onToast('已开始重新索引'))}>
-            重新索引
-          </button>
+          <div style={{ fontSize: 13, marginBottom: 4 }}>{count.toLocaleString()} 条已入库</div>
+          {stats && (
+            <div style={{ fontSize: 11, color: 'var(--text-3)', marginBottom: 6 }}>
+              目录台账 {stats.dirs.toLocaleString()} 层 · 全文索引 {stats.fts.toLocaleString()} 条
+              {stats.lastScanMs > 0 ? ` · 上轮耗时 ${(stats.lastScanMs / 1000).toFixed(1)}s` : ''}
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              className="btn"
+              onClick={() =>
+                void window.api.index.start('incremental').then(() => onToast('开始增量刷新（只重读有变化的目录）'))
+              }
+            >
+              增量刷新
+            </button>
+            <button
+              className="btn"
+              onClick={() =>
+                void window.api.index.start('full').then(() => onToast('开始全量重建（会慢一些）'))
+              }
+            >
+              全量重建
+            </button>
+          </div>
         </div>
       </Row>
 
