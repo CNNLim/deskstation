@@ -99,8 +99,10 @@ check('高度在 180–480 之间', b.height >= 180 && b.height <= 480, `height=
 
 console.log('\n=== 4. 小窗内容 ===')
 const content = await miniPage.evaluate(() => ({
-  hasSearch: !!document.querySelector('.mini-search input'),
-  placeholder: document.querySelector('.mini-search input')?.placeholder ?? '',
+  // 搜索默认收起：不该有输入框，但要有搜索按钮
+  searchHiddenByDefault: !document.querySelector('.mini-search input'),
+  searchButton: document.querySelectorAll('.mini-iconbtn').length,
+  title: document.querySelector('.mini-title-text')?.textContent ?? '',
   rows: document.querySelectorAll('.mini-list .mini-row').length,
   apps: document.querySelectorAll('.mini-app').length,
   foot: document.querySelector('.mini-foot')?.innerText ?? '',
@@ -109,31 +111,40 @@ const content = await miniPage.evaluate(() => ({
   radius: getComputedStyle(document.querySelector('.mini-shell')).borderRadius,
 }))
 console.log('  ' + JSON.stringify(content))
-check('有搜索框', content.hasSearch, content.placeholder)
-check('有「最近动过」列表', content.rows > 0 || content.rows === 0, `行数=${content.rows}`)
+check('搜索默认收起', content.searchHiddenByDefault === true)
+check('有搜索按钮', content.searchButton >= 2, `${content.searchButton} 个图标按钮`)
+check('有「最近动过」列表', content.rows > 0, `行数=${content.rows}`)
 check('有底栏', content.foot.includes('今天') || content.foot.includes('打开主界面'), content.foot.replace(/\n/g, ' | '))
 check('磨砂生效', /blur\(24px\)/.test(content.blur), content.blur)
 check('圆角 14px', content.radius.startsWith('14px'), content.radius)
 
 await miniPage.screenshot({ path: 'test-results/mini-window.png' })
 
-console.log('\n=== 5. 小窗搜索 ===')
+console.log('\n=== 5. 小窗搜索（点图标展开）===')
+await miniPage.locator('.mini-iconbtn').first().click()
+await miniPage.waitForTimeout(400)
+const opened = await miniPage.evaluate(() => !!document.querySelector('.mini-search input'))
+check('点搜索按钮展开输入框', opened === true)
+
 await miniPage.locator('.mini-search input').fill('考核')
 await miniPage.waitForTimeout(900)
 const searchHit = await miniPage.evaluate(() => ({
   rows: Array.from(document.querySelectorAll('.mini-list .mini-row')).map((r) => r.innerText.trim()),
-  subHidden: !document.querySelector('.mini-sub'),
 }))
 console.log('  ' + JSON.stringify(searchHit.rows.slice(0, 5)))
 check('搜索出结果', searchHit.rows.length > 0, `${searchHit.rows.length} 条`)
 check('搜到「示例文档」', searchHit.rows.some((r) => r.includes('考核')), searchHit.rows[0] ?? '')
 await miniPage.screenshot({ path: 'test-results/mini-search.png' })
 
-// Esc 清空搜索
+// Esc 清空搜索 → 再 Esc 收起搜索框
 await miniPage.locator('.mini-search input').press('Escape')
-await miniPage.waitForTimeout(500)
+await miniPage.waitForTimeout(400)
 const cleared = await miniPage.evaluate(() => document.querySelector('.mini-search input')?.value === '')
 check('Esc 清空搜索', cleared)
+await miniPage.locator('.mini-search input').press('Escape')
+await miniPage.waitForTimeout(400)
+const collapsedAgain = await miniPage.evaluate(() => !document.querySelector('.mini-search input'))
+check('再按 Esc 收起搜索框', collapsedAgain === true)
 
 console.log('\n=== 6. 收起按钮 ===')
 await miniPage.locator('.mini-header-close, .mini-drag button').last().click()

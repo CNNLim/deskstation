@@ -1,7 +1,7 @@
 import { Menu, Tray, nativeImage, app } from 'electron'
 import iconPath from '../../build/icon.ico?asset'
 import { getSetting, setSetting, type Db } from './db'
-import { isMiniVisible, toggleMini } from './mini'
+import { isPanelVisible, togglePanel, pinnedFolders, listPanels, closePanel, showPanel } from './mini'
 
 /**
  * 托盘（设计 §P0-10）
@@ -18,15 +18,41 @@ export type TrayCtx = {
 
 function buildMenu(ctx: TrayCtx): Menu {
   const mode = getSetting(ctx.db, 'organizeMode') === 'auto' ? 'auto' : 'shadow'
+  const folders = pinnedFolders(ctx.db)
+  const panelItems = folders.map((f) => {
+    const name = f.split('\\').filter(Boolean).slice(-1)[0] || f
+    return {
+      label: `${isPanelVisible(f) ? '隐藏' : '显示'}：${name}`,
+      click: () => {
+        togglePanel(f)
+        refresh(ctx)
+      },
+    }
+  })
+
   return Menu.buildFromTemplate([
     { label: '打开主界面', click: () => ctx.showMain() },
     {
-      label: isMiniVisible() ? '隐藏小窗' : '显示小窗',
+      label: isPanelVisible('') ? '隐藏小窗' : '显示小窗',
       click: () => {
-        toggleMini()
+        togglePanel('')
         refresh(ctx)
       },
     },
+    ...(panelItems.length > 0
+      ? ([{ label: '文件夹小窗', submenu: panelItems }] as Electron.MenuItemConstructorOptions[])
+      : []),
+    ...(panelItems.length > 0
+      ? ([
+          {
+            label: '关闭所有文件夹小窗',
+            click: () => {
+              for (const f of [...folders]) closePanel(f.toLowerCase())
+              refresh(ctx)
+            },
+          },
+        ] as Electron.MenuItemConstructorOptions[])
+      : []),
     { type: 'separator' },
     {
       label: '收纳模式',
@@ -82,6 +108,33 @@ export function refreshTray(ctx: TrayCtx): void {
 
 export function hasTray(): boolean {
   return !!tray && !tray.isDestroyed()
+}
+
+/**
+ * 托盘自检：图标是否真的加载成功。
+ * 托盘图标为空时 Windows 右下角什么都不显示——这是用户会直接感知到的故障，
+ * 所以把它暴露出来，便于自查与支持排查。
+ */
+export function trayInfo(): {
+  exists: boolean
+  iconEmpty: boolean
+  iconSize: { width: number; height: number }
+  tooltip: string
+} {
+  const exists = hasTray()
+  const iconPathResolved = iconPath
+  let img = nativeImage.createEmpty()
+  try {
+    img = nativeImage.createFromPath(iconPathResolved)
+  } catch {
+    /* 读不到就是空 */
+  }
+  return {
+    exists,
+    iconEmpty: img.isEmpty(),
+    iconSize: img.getSize(),
+    tooltip: '桌面工作站',
+  }
 }
 
 export function destroyTray(): void {

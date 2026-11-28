@@ -39,6 +39,21 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
   const collapsedRef = useRef(false)
   const [locations, setLocations] = useState<SidebarLocation[]>([])
   const [desktopEntries, setDesktopEntries] = useState<FileRow[]>([])
+  const [pinned, setPinned] = useState<string[]>([])
+  const [menu, setMenu] = useState<{ x: number; y: number; item: FileRow | SearchHit } | null>(null)
+
+  useEffect(() => {
+    if (!menu) return
+    const close = (): void => setMenu(null)
+    window.addEventListener('click', close)
+    window.addEventListener('blur', close)
+    window.addEventListener('resize', close)
+    return () => {
+      window.removeEventListener('click', close)
+      window.removeEventListener('blur', close)
+      window.removeEventListener('resize', close)
+    }
+  }, [menu])
 
   const loadDesktopEntries = useCallback(async (): Promise<void> => {
     try {
@@ -153,6 +168,48 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
     }
     const r = await window.api.open(it.path)
     if (!r.ok) onToast(r.error ?? '打不开这个文件')
+  }
+
+  const loadPinned = useCallback(async (): Promise<void> => {
+    try {
+      setPinned(await window.api.mini.pinned())
+    } catch {
+      setPinned([])
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadPinned()
+  }, [loadPinned])
+
+  const openMenu = (e: React.MouseEvent, it: FileRow | SearchHit): void => {
+    e.preventDefault()
+    e.stopPropagation()
+    setMenu({ x: e.clientX, y: e.clientY, item: it })
+  }
+
+  const pinFolder = async (p: string): Promise<void> => {
+    setMenu(null)
+    const r = await window.api.mini.pin(p)
+    if (r.ok) {
+      await loadPinned()
+      onToast('已建立这个文件夹的小窗')
+    } else {
+      onToast(r.error ?? '建立失败')
+    }
+  }
+
+  const unpinFolder = async (p: string): Promise<void> => {
+    setMenu(null)
+    await window.api.mini.unpin(p)
+    await loadPinned()
+    onToast('已关闭这个文件夹的小窗')
+  }
+
+  const copyPath = async (p: string): Promise<void> => {
+    setMenu(null)
+    await window.api.copyText(p)
+    onToast('路径已复制')
   }
 
   const back = (): void => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s))
@@ -521,6 +578,7 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                 <button
                   key={it.path}
                   onClick={() => void handleClick(it)}
+                  onContextMenu={(e) => openMenu(e, it)}
                   onMouseEnter={() => setSelected(i)}
                   onMouseLeave={() => setSelected(-1)}
                   title={it.path}
@@ -590,6 +648,7 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                     key={it.path}
                     className="list-row"
                     onClick={() => void handleClick(it)}
+                    onContextMenu={(e) => openMenu(e, it)}
                     onMouseEnter={() => setSelected(i)}
                     onMouseLeave={() => setSelected(-1)}
                     title={it.path}
@@ -665,7 +724,93 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
           )}
         </div>
       </section>
+
+      {/* 右键菜单 */}
+      {menu && (
+        <div
+          role="menu"
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            position: 'fixed',
+            left: Math.min(menu.x, window.innerWidth - 220),
+            top: Math.min(menu.y, window.innerHeight - 190),
+            zIndex: 200,
+            minWidth: 196,
+            padding: 4,
+            borderRadius: 9,
+            border: '1px solid var(--stroke)',
+            background: 'var(--bg-card)',
+            boxShadow: 'var(--shadow-md)',
+          }}
+        >
+          <MenuItem
+            label="打开"
+            onClick={() => {
+              const it = menu.item
+              setMenu(null)
+              void handleClick(it)
+            }}
+          />
+          <MenuItem
+            label="在资源管理器中显示"
+            onClick={() => {
+              const it = menu.item
+              setMenu(null)
+              void window.api.reveal(it.path)
+            }}
+          />
+          <MenuItem label="复制路径" onClick={() => void copyPath(menu.item.path)} />
+          {menu.item.isDir && (
+            <>
+              <div style={{ height: 1, background: 'var(--stroke)', margin: '4px 6px' }} />
+              {pinned.some((p) => p.toLowerCase() === menu.item.path.toLowerCase()) ? (
+                <MenuItem label="关闭这个文件夹的小窗" onClick={() => void unpinFolder(menu.item.path)} />
+              ) : (
+                <MenuItem label="为此文件夹建立小窗" onClick={() => void pinFolder(menu.item.path)} />
+              )}
+            </>
+          )}
+          {!menu.item.isDir && pinned.length > 0 && (
+            <>
+              <div style={{ height: 1, background: 'var(--stroke)', margin: '4px 6px' }} />
+              <MenuItem
+                label="关闭所属文件夹的小窗"
+                onClick={() => {
+                  const parentPath = menu.item.parent
+                  void unpinFolder(parentPath)
+                }}
+              />
+            </>
+          )}
+        </div>
+      )}
     </div>
+  )
+}
+
+function MenuItem({ label, onClick }: { label: string; onClick: () => void }): JSX.Element {
+  return (
+    <button
+      role="menuitem"
+      onClick={onClick}
+      style={{
+        display: 'block',
+        width: '100%',
+        textAlign: 'left',
+        padding: '7px 10px',
+        borderRadius: 6,
+        fontSize: 12.5,
+        color: 'var(--text)',
+      }}
+      onMouseEnter={(e) => {
+        e.currentTarget.style.background = 'var(--bg-active)'
+      }}
+      onMouseLeave={(e) => {
+        e.currentTarget.style.background = 'transparent'
+      }}
+    >
+      {label}
+    </button>
   )
 }
 

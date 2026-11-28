@@ -23,7 +23,14 @@ const errors = []
 page.on('pageerror', (e) => errors.push(String(e)))
 
 // 进「下载」目录（内容多，最能看出排布差异）
-await page.getByRole('button', { name: '下载', exact: true }).click()
+// 注意：侧栏改版后「下载」不再固定存在，而是在「其他位置」里，标签为 Downloads；
+// 若用户把它移除了，就退回到桌面目录继续测（同样是多文件）。
+const downloadBtn = page.locator('aside').getByRole('button', { name: /^(下载|Downloads)$/ })
+if ((await downloadBtn.count()) > 0) {
+  await downloadBtn.first().click()
+} else {
+  await page.locator('aside').getByRole('button', { name: /^桌面/ }).first().click()
+}
 await page.waitForTimeout(1500)
 
 const countText = await page.locator('text=/\\d+ 项/').first().textContent()

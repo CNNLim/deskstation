@@ -9,7 +9,8 @@ import type { Db } from './db'
 import { getSetting, setSetting, listMoves, countFiles, countDirs, ftsCount, upsertFiles, removeMissingIn, clearIndex, markHidden, isHiddenPath, recentFiles, listDir, countMovesToday } from './db'
 import { detectHidden, forgetHidden } from './hidden'
 import { getIcons, forgetIconsIn } from './icons'
-import { hideMini, showMini, fitMiniHeight, getMiniWindow, resetMiniPos } from './mini'
+import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels } from './mini'
+import { trayInfo } from './tray'
 import { readDirLive } from './scanner'
 import { searchFiles, recent } from './search'
 import { applyOrganize, listDesktopCandidates, undoMove } from './organize'
@@ -139,6 +140,8 @@ export function registerIpc(ctx: Ctx): void {
     return undoMove(db, id)
   })
 
+  ipcMain.handle('app:trayInfo', () => trayInfo())
+
   ipcMain.handle('app:uninstallInfo', () => {
     const exeDir = dirname(app.getPath('exe'))
     const names = ['Uninstall DeskStation.exe', 'Uninstall 桌面工作站.exe']
@@ -163,41 +166,78 @@ export function registerIpc(ctx: Ctx): void {
     }
   })
 
-  // ── 桌面小窗 ──
-  ipcMain.handle('mini:data', () => {
+  // ── 桌面小窗 / 文件夹面板 ──
+  ipcMain.handle('mini:data', async (_e, key: unknown) => {
+    const k = typeof key === 'string' ? key : ''
+    const todayMoved = countMovesToday(db)
+    if (k) {
+      // 文件夹面板：只给这个文件夹的内容
+      const files = existsSync(k) ? await readDirLive(k) : []
+      return { mode: 'folder', folder: k, files, todayMoved }
+    }
     const recent = recentFiles(db, 5)
-    // 常用软件：桌面上的快捷方式
     let apps: FileRow[] = []
     try {
       apps = listDir(db, paths.desktop).filter((f) => f.ext === '.lnk' && !isHiddenPath(db, f.path))
     } catch {
       apps = []
     }
-    return { recent, apps: apps.slice(0, 6), todayMoved: countMovesToday(db) }
+    return { mode: 'default', recent, apps: apps.slice(0, 6), todayMoved }
   })
 
-  ipcMain.handle('mini:hide', () => {
-    hideMini()
+  ipcMain.handle('mini:hide', (_e, key?: unknown) => {
+    hidePanel(typeof key === 'string' ? key : '')
     ctx.refreshTray?.()
     return { ok: true }
   })
 
-  ipcMain.handle('mini:show', () => {
-    showMini()
+  ipcMain.handle('mini:show', (_e, key?: unknown) => {
+    showPanel(typeof key === 'string' ? key : '')
     ctx.refreshTray?.()
     return { ok: true }
   })
 
-  ipcMain.handle('mini:fit', (_e, h: unknown) => fitMiniHeight(Number(h)))
+  ipcMain.handle('mini:fit', (_e, key: unknown, h: unknown) =>
+    fitMiniHeight(typeof key === 'string' ? key : '', Number(h)),
+  )
 
   ipcMain.handle('mini:openMain', (_e, target?: unknown) => {
     ctx.showMainWindow?.()
     if (typeof target === 'string' && target) {
-      const w = BrowserWindow.getAllWindows().find((x) => x !== getMiniWindow())
+      const miniKeys = new Set(listPanels().map((p) => p.window.id))
+      const w = BrowserWindow.getAllWindows().find((x) => !miniKeys.has(x.id))
       w?.webContents.send('nav:goto', { path: target })
     }
     return { ok: true }
   })
+
+  // 右键「为此文件夹建立小窗」
+  ipcMain.handle('mini:pin', (_e, folder: unknown) => {
+    if (typeof folder !== 'string' || !folder) return { ok: false, error: '路径无效' }
+    if (!existsSync(folder)) return { ok: false, error: '这个文件夹已经不在了' }
+    const list = pinnedFolders(db)
+    const lower = folder.toLowerCase()
+    if (!list.some((p) => p.toLowerCase() === lower)) {
+      setSetting(db, 'miniPinned', JSON.stringify([...list, folder]))
+    }
+    try {
+      const w = openPanel({ db, preloadPath: join(__dirname, '../preload/index.js'), rendererUrl: process.env['ELECTRON_RENDERER_URL'] }, folder)
+      w.once('ready-to-show', () => showPanel(folder))
+    } catch (e) {
+      return { ok: false, error: String(e) }
+    }
+    ctx.refreshTray?.()
+    return { ok: true }
+  })
+
+  ipcMain.handle('mini:unpin', (_e, folder: unknown) => {
+    if (typeof folder !== 'string') return { ok: false }
+    closePanel(folder.toLowerCase())
+    ctx.refreshTray?.()
+    return { ok: true }
+  })
+
+  ipcMain.handle('mini:pinned', () => pinnedFolders(db))
 
   ipcMain.handle('settings:reset', () => {
     // 把所有设置项恢复为默认值（不碰用户文件、不碰索引）
@@ -308,8 +348,8 @@ export function registerIpc(ctx: Ctx): void {
     }
     if (key === 'miniEnabled') {
       setSetting(db, 'miniEnabled', value ? '1' : '0')
-      if (value) showMini()
-      else hideMini()
+      if (value) showPanel('')
+      else hidePanel('')
       ctx.refreshTray?.()
       return { ok: true }
     }

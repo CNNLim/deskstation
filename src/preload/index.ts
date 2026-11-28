@@ -62,12 +62,17 @@ const api = {
     run: () => ipcRenderer.invoke('app:runUninstaller'),
   },
 
+  trayInfo: () => ipcRenderer.invoke('app:trayInfo'),
+
   mini: {
-    data: () => ipcRenderer.invoke('mini:data'),
-    hide: () => ipcRenderer.invoke('mini:hide'),
-    show: () => ipcRenderer.invoke('mini:show'),
-    fit: (h: number) => ipcRenderer.invoke('mini:fit', h),
+    data: (key?: string) => ipcRenderer.invoke('mini:data', key ?? ''),
+    hide: (key?: string) => ipcRenderer.invoke('mini:hide', key ?? ''),
+    show: (key?: string) => ipcRenderer.invoke('mini:show', key ?? ''),
+    fit: (key: string, h: number) => ipcRenderer.invoke('mini:fit', key, h),
     openInMain: (p?: string) => ipcRenderer.invoke('mini:openMain', p),
+    pin: (folder: string) => ipcRenderer.invoke('mini:pin', folder),
+    unpin: (folder: string) => ipcRenderer.invoke('mini:unpin', folder),
+    pinned: () => ipcRenderer.invoke('mini:pinned'),
   },
 
   nav: {

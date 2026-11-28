@@ -26,9 +26,11 @@ import { applyOrganize } from './organize'
 import {
   createMiniWindow,
   destroyMini,
-  showMini,
-  toggleMini,
+  showPanel,
+  togglePanel,
   saveBoundsNow as saveMiniBoundsNow,
+  openPanel,
+  pinnedFolders as readPinnedFolders,
 } from './mini'
 import { createTray, refreshTray, destroyTray, hasTray, type TrayCtx } from './tray'
 import { watchMany, type WatchHandle } from './watcher'
@@ -454,11 +456,27 @@ function showMainWindow(): void {
   mainWindow.focus()
 }
 
+function miniCtx(): { db: typeof db; preloadPath: string; rendererUrl?: string } {
+  return {
+    db,
+    preloadPath: join(__dirname, '../preload/index.js'),
+    rendererUrl: process.env['ELECTRON_RENDERER_URL'],
+  }
+}
+
 function createMini(): void {
-  const w = createMiniWindow({ db, preloadPath: join(__dirname, '../preload/index.js'), rendererUrl: process.env['ELECTRON_RENDERER_URL'] })
-  // 只在用户开启时显示，且不抢焦点
+  const w = createMiniWindow(miniCtx())
   if (getSetting(db, 'miniEnabled') !== '0') {
-    w.once('ready-to-show', () => showMini())
+    w.once('ready-to-show', () => showPanel(''))
+  }
+  // 上次钉住的文件夹面板，重启后还原
+  for (const folder of readPinnedFolders(db)) {
+    try {
+      const p = openPanel(miniCtx(), folder)
+      p.once('ready-to-show', () => showPanel(folder))
+    } catch {
+      /* 文件夹可能已经不存在，跳过 */
+    }
   }
 }
 
@@ -488,7 +506,7 @@ function registerHotkeys(): void {
   // Ctrl+Shift+D 显隐小窗；Ctrl+Shift+Space 唤起主界面（设计 U5）
   for (const [accel, fn] of [
     ['Control+Shift+D', () => {
-      toggleMini()
+      togglePanel('')
       refreshTrayWithApi()
     }],
     ['Control+Shift+Space', showMainWindow],

@@ -3,12 +3,13 @@ import { join } from 'node:path'
 import { getSetting, setSetting, type Db } from './db'
 
 /**
- * 桌面小窗（设计 §8.1 / §11.6）
+ * 桌面小窗（设计 §8.1 / §11.6）+ 文件夹面板
  *
- * - 无边框、透明、置顶（floating 层级，不盖系统层）、不进任务栏
- * - 宽固定 300，高度按内容自适应（180–480）
- * - 默认贴屏幕右侧、垂直居中；拖动后记住位置
- * - 显示用 showInactive()：不主动抢焦点；用户点了才正常激活
+ * 两种小窗：
+ *  - 默认面板（key = ''）：最近动过 + 常用软件 + 可展开搜索
+ *  - 文件夹面板（key = 文件夹路径）：只显示该文件夹内容，不显示搜索
+ *
+ * 每个面板独立记位置（settings 里 miniPos:<key>），互不覆盖。
  */
 
 const WIDTH = 300
@@ -16,69 +17,82 @@ const MIN_H = 180
 const MAX_H = 480
 const MARGIN = 24
 
-let mini: BrowserWindow | null = null
-let saveTimer: NodeJS.Timeout | null = null
-/** 建窗时记下 db，供 saveBoundsNow 这类无参出口使用 */
-let stateDb: Db
-
 type Ctx = { db: Db; preloadPath: string; rendererUrl?: string }
 
+const wins = new Map<string, BrowserWindow>()
+const saveTimers = new Map<string, NodeJS.Timeout>()
+let stateCtx: Ctx | null = null
+
+export type MiniTarget = { key: string; folder?: string }
+
+function keyOf(folder?: string): string {
+  return folder ? folder.toLowerCase() : ''
+}
+
 function clampH(h: number): number {
-  if (!Number.isFinite(h)) return 300
+  if (!Number.isFinite(h)) return 320
   return Math.max(MIN_H, Math.min(MAX_H, Math.round(h)))
 }
 
-function readPos(db: Db): { x: number; y: number } | null {
-  const raw = getSetting(db, 'miniPos')
+function readPos(db: Db, key: string): { x: number; y: number } | null {
+  const raw = getSetting(db, `miniPos:${key}`) ?? (key === '' ? getSetting(db, 'miniPos') : null)
   if (!raw) return null
   try {
     const o = JSON.parse(raw)
     if (typeof o.x === 'number' && typeof o.y === 'number') return { x: o.x, y: o.y }
   } catch {
-    /* 坏数据就当没存过 */
+    /* 坏数据当没存过 */
   }
   return null
 }
 
-function savePos(db: Db, win: BrowserWindow): void {
-  if (saveTimer) clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => {
-    if (!win || win.isDestroyed()) return
-    const b = win.getBounds()
-    setSetting(db, 'miniPos', JSON.stringify({ x: b.x, y: b.y }))
-  }, 400)
-}
-
-/** 默认位置：屏幕右侧、垂直居中 */
-function defaultPos(h: number): { x: number; y: number } {
+function defaultPos(h: number, offsetIndex = 0): { x: number; y: number } {
   const area = screen.getPrimaryDisplay().workArea
   return {
-    x: area.x + area.width - WIDTH - MARGIN,
+    x: area.x + area.width - WIDTH - MARGIN - offsetIndex * (WIDTH + 12),
     y: Math.round(area.y + (area.height - h) / 2),
   }
 }
 
-/**
- * 校正到可见区域：屏幕分辨率变了、或上次位置在已拔掉的显示器上，
- * 都要把窗口拉回主屏，不能让它跑到屏幕外面点不到。
- */
-function ensureOnScreen(x: number, y: number, h: number): { x: number; y: number } {
+function ensureOnScreen(x: number, y: number, h: number, offsetIndex: number): { x: number; y: number } {
   const area = screen.getPrimaryDisplay().workArea
   const inX = x >= area.x && x + WIDTH <= area.x + area.width
   const inY = y >= area.y && y + h <= area.y + area.height
-  if (inX && inY) return { x, y }
-  return defaultPos(h)
+  return inX && inY ? { x, y } : defaultPos(h, offsetIndex)
 }
 
-export function createMiniWindow(ctx: Ctx): BrowserWindow {
-  if (mini && !mini.isDestroyed()) return mini
-  stateDb = ctx.db
+export function pinnedFolders(db: Db): string[] {
+  const raw = getSetting(db, 'miniPinned')
+  if (!raw) return []
+  try {
+    const arr = JSON.parse(raw)
+    return Array.isArray(arr) ? arr.filter((x): x is string => typeof x === 'string' && !!x) : []
+  } catch {
+    return []
+  }
+}
 
-  const h = clampH(Number(getSetting(ctx.db, 'miniHeight') ?? 320))
-  const saved = readPos(ctx.db)
-  const pos = saved ? ensureOnScreen(saved.x, saved.y, h) : defaultPos(h)
+function setPinnedFolders(db: Db, list: string[]): void {
+  setSetting(db, 'miniPinned', JSON.stringify(list))
+}
 
-  mini = new BrowserWindow({
+/** 建立（或取回）一个面板 */
+export function openPanel(ctx: Ctx, folder?: string): BrowserWindow {
+  stateCtx = ctx
+  const key = keyOf(folder)
+  const existing = wins.get(key)
+  if (existing && !existing.isDestroyed()) {
+    if (!existing.isVisible()) existing.showInactive()
+    return existing
+  }
+
+  const heightKey = `miniHeight:${key}`
+  const h = clampH(Number(getSetting(ctx.db, heightKey) ?? getSetting(ctx.db, 'miniHeight') ?? 320))
+  const saved = readPos(ctx.db, key)
+  const offsetIndex = wins.size
+  const pos = saved ? ensureOnScreen(saved.x, saved.y, h, offsetIndex) : defaultPos(h, offsetIndex)
+
+  const win = new BrowserWindow({
     width: WIDTH,
     height: h,
     x: pos.x,
@@ -102,101 +116,137 @@ export function createMiniWindow(ctx: Ctx): BrowserWindow {
     },
   })
 
-  // floating 层级：比普通窗口高，但低于系统级界面（任务管理器等）
-  mini.setAlwaysOnTop(true, 'floating')
-  mini.setVisibleOnAllWorkspaces(true)
-  mini.setMenuBarVisibility(false)
-
-  mini.webContents.setWindowOpenHandler(({ url }) => {
+  win.setAlwaysOnTop(true, 'floating')
+  win.setVisibleOnAllWorkspaces(true)
+  win.setMenuBarVisibility(false)
+  win.webContents.setWindowOpenHandler(({ url }) => {
     void shell.openExternal(url)
     return { action: 'deny' }
   })
 
+  const query = { key, ...(folder ? { folder } : {}) }
   if (ctx.rendererUrl) {
-    void mini.loadURL(`${ctx.rendererUrl}/mini.html`)
+    const qs = new URLSearchParams(query).toString()
+    void win.loadURL(`${ctx.rendererUrl}/mini.html?${qs}`)
   } else {
-    void mini.loadFile(join(__dirname, '../renderer/mini.html'))
+    void win.loadFile(join(__dirname, '../renderer/mini.html'), { query })
   }
 
-  mini.on('moved', () => mini && savePos(ctx.db, mini))
-  mini.on('closed', () => {
-    mini = null
+  const saveLater = (): void => {
+    const t = saveTimers.get(key)
+    if (t) clearTimeout(t)
+    saveTimers.set(
+      key,
+      setTimeout(() => {
+        if (win.isDestroyed()) return
+        const b = win.getBounds()
+        setSetting(ctx.db, `miniPos:${key}`, JSON.stringify({ x: b.x, y: b.y }))
+      }, 400),
+    )
+  }
+  win.on('moved', saveLater)
+  win.on('closed', () => {
+    wins.delete(key)
   })
 
-  return mini
+  wins.set(key, win)
+  return win
 }
 
-export function getMiniWindow(): BrowserWindow | null {
-  return mini && !mini.isDestroyed() ? mini : null
+export function createMiniWindow(ctx: Ctx): BrowserWindow {
+  return openPanel(ctx, undefined)
 }
 
-export function showMini(): void {
-  const w = getMiniWindow()
+export function getMiniWindow(key = ''): BrowserWindow | null {
+  const w = wins.get(keyOf(key))
+  return w && !w.isDestroyed() ? w : null
+}
+
+export function listPanels(): { key: string; visible: boolean; window: BrowserWindow }[] {
+  return [...wins.entries()]
+    .filter(([, w]) => !w.isDestroyed())
+    .map(([key, window]) => ({ key, visible: window.isVisible(), window }))
+}
+
+export function showPanel(key = ''): void {
+  const w = getMiniWindow(key)
   if (!w) return
   if (w.isMinimized()) w.restore()
-  // 不主动抢焦点：只是显示出来
   w.showInactive()
 }
 
-export function hideMini(): void {
-  const w = getMiniWindow()
+export function hidePanel(key = ''): void {
+  const w = getMiniWindow(key)
   if (!w) return
-  saveBoundsNow()
+  saveBoundsNow(key)
   w.hide()
 }
 
-/**
- * 立即把当前位置写库（不防抖）。
- * 不能只依赖 'moved' 事件：程序化 setBounds 在 Windows 上不一定触发它，
- * 用户拖动时又会触发，靠单一事件会导致「有时记住、有时忘」。
- * 所以隐藏小窗、退出应用时都强制落一次盘。
- */
-export function saveBoundsNow(): void {
-  const w = getMiniWindow()
-  if (!w) return
-  const b = w.getBounds()
-  setSetting(stateDb, 'miniPos', JSON.stringify({ x: b.x, y: b.y }))
-  setSetting(stateDb, 'miniHeight', String(b.height))
-}
-
-export function isMiniVisible(): boolean {
-  const w = getMiniWindow()
+export function isPanelVisible(key = ''): boolean {
+  const w = getMiniWindow(key)
   return !!w && w.isVisible()
 }
 
-export function toggleMini(): boolean {
-  if (isMiniVisible()) {
-    hideMini()
+export function togglePanel(key = ''): boolean {
+  if (isPanelVisible(key)) {
+    hidePanel(key)
     return false
   }
-  showMini()
+  showPanel(key)
   return true
 }
 
-/** 按内容自适应高度，底部固定（只往上长），右边缘不动 */
-export function fitMiniHeight(h: number): { ok: boolean; height?: number } {
-  const w = getMiniWindow()
+/** 关闭某个面板并从「已钉住」列表里移除 */
+export function closePanel(key: string): void {
+  const w = getMiniWindow(key)
+  if (key && stateCtx) {
+    setPinnedFolders(
+      stateCtx.db,
+      pinnedFolders(stateCtx.db).filter((p) => keyOf(p) !== keyOf(key)),
+    )
+  }
+  if (w) w.destroy()
+  wins.delete(keyOf(key))
+}
+
+export function fitMiniHeight(key: string, h: number): { ok: boolean; height?: number } {
+  const w = getMiniWindow(key)
   if (!w) return { ok: false }
   const next = clampH(h)
   const b = w.getBounds()
   if (b.height === next) return { ok: true, height: next }
-  // 保持底边不动，视觉上更稳（向上长）
-  const bottom = b.y + b.height
-  w.setBounds({ x: b.x, y: bottom - next, width: WIDTH, height: next })
+  // 固定顶边：内容变高/变矮时窗口向下伸缩，y 保持不变。
+  // 若固定底边，高度每次变化都会带动 y 漂移，导致「记住的位置」对不上。
+  w.setBounds({ x: b.x, y: b.y, width: WIDTH, height: next })
+  if (stateCtx) setSetting(stateCtx.db, `miniHeight:${keyOf(key)}`, String(next))
   return { ok: true, height: next }
 }
 
-export function resetMiniPos(db: Db): void {
-  const w = getMiniWindow()
-  const h = w ? w.getBounds().height : clampH(Number(getSetting(db, 'miniHeight') ?? 320))
-  setSetting(db, 'miniPos', '')
-  if (w) {
-    const p = defaultPos(h)
-    w.setBounds({ x: p.x, y: p.y, width: WIDTH, height: h })
+/** 立即把位置写库（不防抖）：隐藏面板、退出应用时调用 */
+export function saveBoundsNow(key?: string): void {
+  if (!stateCtx) return
+  const entries = key === undefined ? [...wins.entries()] : [[keyOf(key), getMiniWindow(key)] as const]
+  for (const [k, w] of entries) {
+    if (!w || w.isDestroyed()) continue
+    const b = w.getBounds()
+    setSetting(stateCtx.db, `miniPos:${k}`, JSON.stringify({ x: b.x, y: b.y }))
+    setSetting(stateCtx.db, `miniHeight:${k}`, String(b.height))
   }
 }
 
+export function resetMiniPos(db: Db, key = ''): void {
+  setSetting(db, `miniPos:${keyOf(key)}`, '')
+  const w = getMiniWindow(key)
+  const h = w ? w.getBounds().height : clampH(Number(getSetting(db, 'miniHeight') ?? 320))
+  const p = defaultPos(h, 0)
+  if (w) w.setBounds({ x: p.x, y: p.y, width: WIDTH, height: h })
+}
+
 export function destroyMini(): void {
-  if (mini && !mini.isDestroyed()) mini.destroy()
-  mini = null
+  for (const [, w] of wins) if (!w.isDestroyed()) w.destroy()
+  wins.clear()
+}
+
+export function isFolderPanelOpen(folder: string): boolean {
+  return !!getMiniWindow(folder)
 }

@@ -61,12 +61,29 @@ export type Api = {
     run: () => Promise<{ ok: boolean; error?: string }>
   }
 
+  trayInfo: () => Promise<{
+    exists: boolean
+    iconEmpty: boolean
+    iconSize: { width: number; height: number }
+    tooltip: string
+  }>
+
   mini: {
-    data: () => Promise<{ recent: FileRow[]; apps: FileRow[]; todayMoved: number }>
-    hide: () => Promise<{ ok: boolean }>
-    show: () => Promise<{ ok: boolean }>
-    fit: (h: number) => Promise<{ ok: boolean; height?: number }>
+    data: (key?: string) => Promise<{
+      mode: 'default' | 'folder'
+      recent?: FileRow[]
+      apps?: FileRow[]
+      folder?: string
+      files?: FileRow[]
+      todayMoved: number
+    }>
+    hide: (key?: string) => Promise<{ ok: boolean }>
+    show: (key?: string) => Promise<{ ok: boolean }>
+    fit: (key: string, h: number) => Promise<{ ok: boolean; height?: number }>
     openInMain: (p?: string) => Promise<{ ok: boolean }>
+    pin: (folder: string) => Promise<{ ok: boolean; error?: string }>
+    unpin: (folder: string) => Promise<{ ok: boolean }>
+    pinned: () => Promise<string[]>
   }
 
   nav: {

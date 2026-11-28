@@ -1,22 +1,32 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FileRow } from '../shared/types'
 import FileIcon from './components/FileIcon'
+import { FolderGlyph } from './components/Glyph'
 import { fmtSize } from './hooks'
 
-type MiniData = {
-  recent: FileRow[]
-  apps: FileRow[]
-  todayMoved: number
+type Params = { key: string; folder: string }
+
+function readParams(): Params {
+  const q = new URLSearchParams(window.location.search)
+  return { key: q.get('key') ?? '', folder: q.get('folder') ?? '' }
 }
 
 export default function Mini(): JSX.Element {
-  const [data, setData] = useState<MiniData>({ recent: [], apps: [], todayMoved: 0 })
+  const { key, folder } = useMemo(readParams, [])
+  const isFolderPanel = !!folder
+
+  const [recent, setRecent] = useState<FileRow[]>([])
+  const [apps, setApps] = useState<FileRow[]>([])
+  const [files, setFiles] = useState<FileRow[]>([])
+  const [todayMoved, setTodayMoved] = useState(0)
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<FileRow[]>([])
+  const [searchOpen, setSearchOpen] = useState(false)
   const [icons, setIcons] = useState<Record<string, string>>({})
   const [active, setActive] = useState(0)
   const [ready, setReady] = useState(false)
   const [err, setErr] = useState('')
+
   const inputRef = useRef<HTMLInputElement>(null)
   const headerRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -24,10 +34,16 @@ export default function Mini(): JSX.Element {
   const footRef = useRef<HTMLDivElement>(null)
 
   const load = useCallback(async (): Promise<void> => {
-    const d = await window.api.mini.data()
-    setData(d)
+    const d = await window.api.mini.data(key)
+    if (d.mode === 'folder') {
+      setFiles(d.files ?? [])
+    } else {
+      setRecent(d.recent ?? [])
+      setApps(d.apps ?? [])
+    }
+    setTodayMoved(d.todayMoved ?? 0)
     setReady(true)
-  }, [])
+  }, [key])
 
   useEffect(() => {
     void window.api.theme.resolved().then((r) => {
@@ -40,12 +56,8 @@ export default function Mini(): JSX.Element {
       document.documentElement.dataset['reduce'] = s.reduceMotion ? '1' : '0'
     })
     void load()
-    // 桌面 / 收纳箱有变化就刷新
     const offFs = window.api.fs.onChange(() => void load())
-    // 窗口被唤起时刷新，并把光标放到搜索框（点击后才聚焦，不主动抢）
-    const onFocus = (): void => {
-      void load()
-    }
+    const onFocus = (): void => void load()
     window.addEventListener('focus', onFocus)
     return () => {
       offTheme()
@@ -54,7 +66,7 @@ export default function Mini(): JSX.Element {
     }
   }, [load])
 
-  // 搜索
+  // 搜索（仅默认面板、且展开时）
   useEffect(() => {
     const q = query.trim()
     if (!q) {
@@ -76,13 +88,21 @@ export default function Mini(): JSX.Element {
     }
   }, [query])
 
-  const list = query.trim() ? hits : data.recent
+  useEffect(() => {
+    if (searchOpen) inputRef.current?.focus()
+  }, [searchOpen])
 
-  // 取图标：列表里的文件 + 常用软件，两处都要，否则软件图标会退化成扩展名徽章
+  const list = isFolderPanel
+    ? files
+    : query.trim()
+      ? hits
+      : recent
+
+  // 图标：列表 + 常用软件，两处都请求（否则软件图标会退化成字母徽章）
   useEffect(() => {
     const paths = [
       ...list.filter((f) => !f.isDir).map((f) => f.path),
-      ...data.apps.map((a) => a.path),
+      ...apps.map((a) => a.path),
     ]
     const uniq = [...new Set(paths)].filter((p) => !icons[p])
     if (uniq.length === 0) return
@@ -93,7 +113,19 @@ export default function Mini(): JSX.Element {
     return () => {
       alive = false
     }
-  }, [list, data.apps, icons])
+  }, [list, apps, icons])
+
+  // 高度自适应（主进程钳在 180–480）
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const header = headerRef.current?.offsetHeight ?? 0
+      const foot = footRef.current?.offsetHeight ?? 0
+      const appsH = appsRef.current?.offsetHeight ?? 0
+      const listContent = listRef.current ? Math.min(listRef.current.scrollHeight, 480) : 0
+      void window.api.mini.fit(key, header + foot + appsH + listContent + 4)
+    }, 40)
+    return () => clearTimeout(t)
+  }, [list, apps, query, icons, err, key])
 
   const openItem = async (f: FileRow): Promise<void> => {
     setErr('')
@@ -105,28 +137,13 @@ export default function Mini(): JSX.Element {
     if (!r.ok) setErr(r.error ?? '打不开这个文件')
   }
 
-  // 高度自适应：按实际内容算，窗口自己长高/缩矮（上限 480 由主进程钳制）
-  useEffect(() => {
-    const t = setTimeout(() => {
-      const header = headerRef.current?.offsetHeight ?? 0
-      const foot = footRef.current?.offsetHeight ?? 0
-      const apps = appsRef.current?.offsetHeight ?? 0
-      const listEl = listRef.current
-      // scrollHeight 是内容真实高度；被外层压扁时用它才准
-      const listContent = listEl ? Math.min(listEl.scrollHeight, 480) : 0
-      const want = header + foot + apps + listContent + 4
-      void window.api.mini.fit(want)
-    }, 40)
-    return () => clearTimeout(t)
-  }, [data, hits, query, icons, err])
-
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
     if (e.key === 'Escape') {
       if (query) {
         setQuery('')
         return
       }
-      void window.api.mini.hide()
+      setSearchOpen(false)
       return
     }
     if (e.key === 'ArrowDown') {
@@ -145,57 +162,84 @@ export default function Mini(): JSX.Element {
     }
   }
 
+  const folderName = folder.split('\\').filter(Boolean).slice(-1)[0] || folder
+
   return (
     <div className="mini-shell">
-      {/* 顶栏：可拖动 + 搜索 */}
       <div className="mini-drag" ref={headerRef}>
-        <div className="mini-search">
-          <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden style={{ flexShrink: 0 }}>
-            <circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.6" />
-            <path d="M10.4 10.4L14 14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-          </svg>
-          <input
-            ref={inputRef}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder="搜文件、找软件…"
-            spellCheck={false}
-            autoComplete="off"
-          />
-        </div>
+        {isFolderPanel ? (
+          <div className="mini-title" title={folder}>
+            <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden style={{ flexShrink: 0 }}>
+              <path
+                d="M1.5 4.2c0-.6.5-1.1 1.1-1.1h3l1.3 1.5h6.5c.6 0 1.1.5 1.1 1.1v5.6c0 .6-.5 1.1-1.1 1.1H2.6c-.6 0-1.1-.5-1.1-1.1V4.2z"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.4"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span className="mini-title-text">{folderName}</span>
+          </div>
+        ) : searchOpen ? (
+          <div className="mini-search">
+            <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden style={{ flexShrink: 0 }}>
+              <circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.6" />
+              <path d="M10.4 10.4L14 14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>
+            <input
+              ref={inputRef}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={onKeyDown}
+              placeholder="搜文件、找软件…"
+              spellCheck={false}
+              autoComplete="off"
+            />
+          </div>
+        ) : (
+          <div className="mini-title">
+            <span className="mini-title-text">最近动过</span>
+          </div>
+        )}
+
+        {!isFolderPanel && !searchOpen && (
+          <button
+            className="mini-nodrag mini-iconbtn"
+            onClick={() => setSearchOpen(true)}
+            title="搜索（默认收起）"
+            aria-label="搜索"
+          >
+            <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden>
+              <circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.6" />
+              <path d="M10.4 10.4L14 14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>
+          </button>
+        )}
+
         <button
-          className="mini-nodrag"
-          onClick={() => void window.api.mini.hide()}
-          title="收起小窗（Ctrl+Shift+D）"
+          className="mini-nodrag mini-iconbtn"
+          onClick={() => void window.api.mini.hide(key)}
+          title={isFolderPanel ? '关闭这个文件夹小窗' : '收起小窗（Ctrl+Shift+D）'}
           aria-label="收起小窗"
-          style={{
-            width: 22,
-            height: 22,
-            borderRadius: 6,
-            color: 'var(--text-3)',
-            fontSize: 13,
-            flexShrink: 0,
-            lineHeight: 1,
-          }}
         >
           ✕
         </button>
       </div>
 
-      {/* 列表 */}
-      <div className="mini-list" ref={listRef} role="listbox" aria-label={query.trim() ? '搜索结果' : '最近动过'}>
-        {!query.trim() && list.length > 0 && <div className="mini-sub">最近动过</div>}
+      <div className="mini-list" ref={listRef} role="listbox" aria-label={isFolderPanel ? folderName : '最近动过'}>
+        {!isFolderPanel && !query.trim() && list.length > 0 && <div className="mini-sub">最近动过</div>}
 
         {ready && list.length === 0 && (
           <div style={{ padding: '14px 12px', fontSize: 11.5, color: 'var(--text-3)', lineHeight: 1.7 }}>
-            {query.trim() ? '没有匹配的文件' : '桌面还是空的。往桌面扔个文件试试。'}
+            {isFolderPanel
+              ? '这个文件夹是空的。'
+              : query.trim()
+                ? '没有匹配的文件'
+                : '桌面还是空的。往桌面扔个文件试试。'}
           </div>
         )}
 
-        {err && (
-          <div style={{ padding: '6px 12px 8px', fontSize: 10.5, color: 'var(--danger)' }}>{err}</div>
-        )}
+        {err && <div style={{ padding: '6px 12px 8px', fontSize: 10.5, color: 'var(--danger)' }}>{err}</div>}
 
         {list.map((f, i) => (
           <button
@@ -208,7 +252,11 @@ export default function Mini(): JSX.Element {
             title={`${f.name}\n${f.parent}`}
             style={i === active ? { background: 'var(--mini-hover)' } : undefined}
           >
-            <FileIcon url={icons[f.path]} ext={f.ext} isDir={f.isDir} size={16} />
+            {f.isDir ? (
+              <FolderGlyph size={16} />
+            ) : (
+              <FileIcon url={icons[f.path]} ext={f.ext} isDir={false} size={16} />
+            )}
             <span className="mini-row-name">{f.name}</span>
             <span style={{ fontSize: 9.5, color: 'var(--text-3)', flexShrink: 0 }}>
               {f.isDir ? '' : fmtSize(f.size)}
@@ -217,16 +265,10 @@ export default function Mini(): JSX.Element {
         ))}
       </div>
 
-      {/* 常用软件：桌面上的快捷方式 */}
-      {!query.trim() && data.apps.length > 0 && (
+      {!isFolderPanel && !query.trim() && apps.length > 0 && (
         <div className="mini-apps" ref={appsRef}>
-          {data.apps.slice(0, 6).map((a) => (
-            <button
-              key={a.path}
-              className="mini-app"
-              onClick={() => void openItem(a)}
-              title={a.name}
-            >
+          {apps.slice(0, 6).map((a) => (
+            <button key={a.path} className="mini-app" onClick={() => void openItem(a)} title={a.name}>
               <FileIcon url={icons[a.path]} ext={a.ext} isDir={false} size={22} />
               <span>{a.name.replace(/\.lnk$/i, '')}</span>
             </button>
@@ -234,14 +276,17 @@ export default function Mini(): JSX.Element {
         </div>
       )}
 
-      {/* 底栏 */}
       <div className="mini-foot" ref={footRef}>
         <span>
-          {data.todayMoved > 0 ? `今天收了 ${data.todayMoved} 件` : '今天还没收东西'}
+          {isFolderPanel
+            ? `${files.length} 项`
+            : todayMoved > 0
+              ? `今天收了 ${todayMoved} 件`
+              : '今天还没收东西'}
         </span>
         <span style={{ flex: 1 }} />
         <button
-          onClick={() => void window.api.mini.openInMain()}
+          onClick={() => void window.api.mini.openInMain(isFolderPanel ? folder : undefined)}
           style={{ fontSize: 11, color: 'var(--accent)', flexShrink: 0 }}
           title="打开主界面"
         >
