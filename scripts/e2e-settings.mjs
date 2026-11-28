@@ -3,6 +3,7 @@
  */
 import { _electron as electron } from 'playwright'
 import { mkdirSync } from 'node:fs'
+import { check, finish } from './lib/check.mjs'
 
 mkdirSync('test-results', { recursive: true })
 
@@ -100,3 +101,22 @@ console.log(
     2,
   ),
 )
+
+console.log('\n=== 判定 ===')
+check('左栏 5 个分类', navCount === 5, `${navCount}`)
+check(
+  '分类含 外观/索引/收纳/存储与卸载',
+  ['外观', '索引', '收纳', '存储与卸载'].every((x) => JSON.stringify(navLabels).includes(x)),
+  JSON.stringify(navLabels),
+)
+check('索引分类含 常用目录/整盘/自定义', indexBits.hasCommon && indexBits.hasFull && indexBits.hasCustom, JSON.stringify(indexBits))
+check('索引分类含 扫描降载 与 桌面实时监测', indexBits.hasThrottle && indexBits.hasWatch)
+check('索引分类含 暂停/增量刷新', indexBits.hasPause === true)
+check('收纳分类含 影子 与 自动', orgBits.hasShadow && orgBits.hasAuto)
+check('收纳分类含「什么不会被搬」说明', orgBits.hasWhite === true)
+check('存储分类含程序目录路径', storeBits.hasPrograms === true)
+check('存储分类含数据目录', storeBits.hasInbox === true)
+check('存储分类含版本号', storeBits.hasVersion === true)
+check('重启后仍停在原分类', remembered.tab === 'storage', String(remembered.tab))
+check('渲染错误 0', errors.length === 0, `${errors.length} 个`)
+finish()

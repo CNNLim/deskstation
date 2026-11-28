@@ -2,6 +2,7 @@
  * 验证「清空并重建」：二次点击确认、只清索引、按当前范围重建。
  */
 import { _electron as electron } from 'playwright'
+import { check, finish } from './lib/check.mjs'
 
 const app = await electron.launch({
   args: ['.'],
@@ -54,3 +55,16 @@ await app.close()
 
 console.log('\n=== SUMMARY ===')
 console.log(JSON.stringify({ before, after, dirs: stats.dirs, rebuildSeconds: +(elapsed / 1000).toFixed(1), pdfHit, desktopHit }, null, 2))
+
+console.log('\n=== 判定 ===')
+check('清空前库里有内容（>1000）', before > 1000, `${before}`)
+check('重建后有内容（不是空库）', after > 100, `${after}`)
+// 「清空并重建」的契约是：按当前索引范围重建，条目数应与清空前相近（不是变少）。
+// 之前这条写成「必须减少到 1/3」是错的——那只在历史整盘扫描残留 53 万条时才成立。
+const drift = before > 0 ? Math.abs(after - before) / before : 1
+check('重建后条目数与清空前相近（±25%）', drift <= 0.25, `${before} -> ${after}，偏差 ${(drift * 100).toFixed(1)}%`)
+check('目录台账已建立', stats.dirs > 100, `${stats.dirs}`)
+check('重建耗时 < 60 秒', elapsed / 1000 < 60, `${(elapsed / 1000).toFixed(1)}s`)
+check('重建后搜索仍可用（pdf 命中 > 0）', pdfHit > 0, `${pdfHit}`)
+check('重建后能搜到桌面文件', desktopHit > 0, `${desktopHit}`)
+finish()

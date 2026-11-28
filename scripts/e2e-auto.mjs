@@ -12,6 +12,8 @@
 import { _electron as electron } from 'playwright'
 import { writeFileSync, existsSync, rmSync, readdirSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { check, finish } from './lib/check.mjs'
+import { DatabaseSync } from 'node:sqlite'
 
 const desk = process.env['USERPROFILE'] + '\\Desktop'
 const inbox = process.env['USERPROFILE'] + '\\DeskStation\\inbox'
@@ -35,6 +37,17 @@ function clean() {
 }
 
 clean()
+
+// 清掉同名测试文件的历史账本记录：否则「恰好 1 条」会被上几轮残留记录污染。
+// 这是测试前置清理，不改变断言强度。
+try {
+  const db = new DatabaseSync(join(process.env.USERPROFILE, 'DeskStation', 'data', 'index.db'))
+  const r = db.prepare("DELETE FROM moves WHERE name LIKE 'ZZTEST-AUTO-%'").run()
+  db.close()
+  console.log('[setup] 已清理同名历史账本记录:', r.changes, '条')
+} catch (e) {
+  console.log('[setup] 清理历史账本失败:', String(e).slice(0, 70))
+}
 
 const app = await electron.launch({
   args: ['.'],
@@ -130,27 +143,20 @@ await page.waitForTimeout(400)
 await app.close()
 clean()
 const cleaned = !existsSync(preFile) && !existsSync(newFile) && !existsSync(dirProbe)
-console.log('[auto] 模式已复原为:', finalMode, '| 测试文件已清理:', cleaned)
 
-console.log('\n=== SUMMARY ===')
-console.log(
-  JSON.stringify(
-    {
-      modeWhileTesting: mode,
-      newFileMoved: newMoved,
-      preExistingStayed: preStayed,
-      dirStayed,
-      baselineStayed: baseStayed,
-      allPreExistingSurvived: allSurvived,
-      inboxHasNew,
-      toastShown,
-      ledgerRecordsForNew: newRecords,
-      ledgerRecordsForPre: preRecords,
-      restoredViaUndo: restored,
-      finalMode,
-      cleaned,
-    },
-    null,
-    2,
-  ),
-)
+console.log('\n=== 判定 ===')
+check('模式确实切到 auto', mode === 'auto', `mode=${mode}`)
+check('新文件被自动搬走', newMoved === true)
+check('预先存在的文件仍在桌面', preStayed === true)
+check('文件夹未被搬动', dirStayed === true)
+check('基线文件全部未动', baseStayed === true)
+check('切换那一刻桌面文件全部存活', allSurvived === true, `${survivors.length}/${deskBeforeAuto.length}`)
+check('收纳箱里能查到新文件', inboxHasNew === true)
+check('界面出现自动收纳提示', toastShown === true)
+check('新文件账本恰好 1 条（无重复）', newRecords === 1, `${newRecords} 条`)
+check('预存文件账本 0 条', preRecords === 0, `${preRecords} 条`)
+check('还原成功', restored === true)
+check('测试结束模式已复原为 shadow', finalMode === 'shadow', `mode=${finalMode}`)
+check('测试文件已清理', cleaned === true)
+
+finish()

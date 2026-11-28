@@ -3,6 +3,7 @@
  */
 import { _electron as electron } from 'playwright'
 import { mkdirSync } from 'node:fs'
+import { check, finish } from './lib/check.mjs'
 
 mkdirSync('test-results', { recursive: true })
 
@@ -131,3 +132,15 @@ console.log(
     2,
   ),
 )
+
+console.log('\n=== 判定 ===')
+check('图标视图已渲染出单元格', (g?.cellCount ?? 0) > 0, `${g?.cellCount} 个`)
+check('中尺寸列数在 5–12 之间', g?.columnCount >= 5 && g?.columnCount <= 12, `md=${g?.columnCount}`)
+check('小尺寸列数多于中尺寸', gSmall?.columnCount > g?.columnCount, `sm=${gSmall?.columnCount} vs md=${g?.columnCount}`)
+check('大尺寸列数少于中尺寸', gLarge?.columnCount < g?.columnCount, `lg=${gLarge?.columnCount} vs md=${g?.columnCount}`)
+check('每个图标都有文件名文字', g?.names.every((n) => n.text.length > 0) === true)
+check('每个图标都有 title 提示', g?.names.every((n) => n.title.length > 0) === true)
+check('紧凑模式行高 < 36px', compactH > 0 && compactH < 36, `${compactH}px`)
+check('视图与尺寸被记住', !!remembered.viewMode && !!remembered.iconSize, `${remembered.viewMode}/${remembered.iconSize}`)
+check('渲染错误 0', errors.length === 0, `${errors.length} 个`)
+finish()

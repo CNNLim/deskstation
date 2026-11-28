@@ -2,6 +2,7 @@
  * 关于与致谢 / 恢复默认设置 验证。
  */
 import { _electron as electron } from 'playwright'
+import { check, finish } from './lib/check.mjs'
 
 const app = await electron.launch({
   args: ['.'],
@@ -83,3 +84,18 @@ console.log(
     2,
   ),
 )
+
+console.log('\n=== 判定 ===')
+check('关于页有反馈邮箱', checks.hasEmail === true)
+check('关于页有致谢', checks.hasAckTitle === true && checks.hasElectron === true && checks.hasReact === true)
+check('关于页有隐私说明', checks.hasPrivacy === true)
+check('关于页有恢复默认设置', checks.hasReset === true)
+check('关于页显示版本号', checks.hasVersion === true)
+check('左栏 5 个分类', checks.navCount === 5, `${checks.navCount}`)
+check('复制邮箱有提示', toastText === true)
+check('恢复默认需两步确认', armed === 1, `确认态按钮数=${armed}`)
+check('恢复后主题回到 system', after.theme === 'system', after.theme)
+check('恢复后视图回到 list', after.viewMode === 'list', after.viewMode)
+check('恢复后索引范围回到 common', after.indexScope === 'common', after.indexScope)
+check('恢复后图标尺寸回到 md', after.iconSize === 'md', after.iconSize)
+finish()

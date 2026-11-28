@@ -6,6 +6,23 @@
  *  - 重启后记住
  */
 import { _electron as electron } from 'playwright'
+import { check, finish } from './lib/check.mjs'
+import { DatabaseSync } from 'node:sqlite'
+import { join } from 'node:path'
+
+// 前置：把侧栏状态归一为「展开」。
+// 本套测试断言的是 210 → 0 → 210 这条路径，必须从展开态出发；
+// 上一次运行留下的 collapsed=true 会让它一开始就是收起的，导致断言全部错位。
+try {
+  const db = new DatabaseSync(join(process.env.USERPROFILE, 'DeskStation', 'data', 'index.db'))
+  db.prepare(
+    "INSERT INTO settings(key,value) VALUES('sidebarCollapsed','0') ON CONFLICT(key) DO UPDATE SET value='0'",
+  ).run()
+  db.close()
+  console.log('[setup] 侧栏状态已归一为展开')
+} catch (e) {
+  console.log('[setup] 归一侧栏状态失败:', String(e).slice(0, 70))
+}
 
 const launch = async () => {
   const app = await electron.launch({
@@ -101,3 +118,15 @@ console.log(
     2,
   ),
 )
+
+console.log('\n=== 判定 ===')
+check('初始宽度为展开态（>=200）', w0 >= 200, `${w0}px`)
+check('动画过程中宽度处于中间态', mid > w1 && mid < w0, `mid=${mid}, ${w1}..${w0}`)
+check('收起后宽度为 0', w1 === 0, `${w1}px`)
+check('再展开回到原宽度', w2 === w0, `${w2} vs ${w0}`)
+check('Ctrl+B 能收起', w3 === 0, `${w3}px`)
+check('宽度过渡属性存在', /width/.test(t0), t0)
+check('收起状态被持久化', after.sidebarCollapsed === true, String(after.sidebarCollapsed))
+check('重启后仍为收起', wAfter === 0, `${wAfter}px`)
+check('渲染错误 0', errors.length === 0, `${errors.length} 个`)
+finish()

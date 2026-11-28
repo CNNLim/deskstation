@@ -15,6 +15,7 @@ import { _electron as electron } from 'playwright'
 import { mkdtempSync, writeFileSync, existsSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { check, finish } from './lib/check.mjs'
 
 // ── 1. 造一个真目录 ──
 const root = mkdtempSync(join(tmpdir(), 'ZZTEST-位置-'))
@@ -90,8 +91,9 @@ const c_diskIntact =
 // d) 左栏不再罗列桌面上的文件：桌面上的真实文件名不应出现在 aside 里
 const deskFiles = await page.evaluate(async () => {
   const p = await window.api.paths()
-  const rows = await window.api.listDir(p.desktop)
-  return rows.slice(0, 5).map((r) => r.name)
+  // listDir 现在返回 { rows, icons }
+  const res = await window.api.listDir(p.desktop)
+  return (res.rows ?? []).slice(0, 5).map((r) => r.name)
 })
 const d_noDuplicate = deskFiles.every((n) => !aside.includes(n))
 const toastShown = body.includes('文件仍在原处') || body.includes('没有被删除')
@@ -127,3 +129,13 @@ console.log(
     2,
   ),
 )
+
+console.log('\n=== 判定 ===')
+check('成功进入并看到文件夹内容', middleHasFiles === true)
+check('移除前路径为该文件夹', inWhere.toLowerCase().includes('zztest'), inWhere)
+check('a) 左栏已无该位置', a_goneFromSidebar === true)
+check('b) 中间已离开该位置（回到桌面）', b_middleMovedAway === true, afterWhere)
+check('c) 磁盘文件完好（移除≠删除）', c_diskIntact === true)
+check('d) 左栏不再重复列桌面文件', d_noDuplicate === true)
+check('提示语说明未删除', toastShown === true)
+finish()

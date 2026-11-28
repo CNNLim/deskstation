@@ -30,14 +30,17 @@ await page.waitForTimeout(2500)
 
 const res = await page.evaluate(
   async ({ base, ascii }) => {
-    const cnPaths = await window.api.listDir(base)
-    const asciiPaths = await window.api.listDir(ascii)
-    const cnIcons = await window.api.icons(cnPaths.filter((f) => !f.isDir).map((f) => f.path), 'normal')
-    const asciiIcons = await window.api.icons(asciiPaths.filter((f) => !f.isDir).map((f) => f.path), 'normal')
+    // listDir 现在返回 { rows, icons }
+    const cnRes = await window.api.listDir(base)
+    const asciiRes = await window.api.listDir(ascii)
+    const cnPaths = (cnRes.rows ?? []).filter((f) => !f.isDir)
+    const asciiPaths = (asciiRes.rows ?? []).filter((f) => !f.isDir)
+    const cnIcons = await window.api.icons(cnPaths.map((f) => f.path), 'normal')
+    const asciiIcons = await window.api.icons(asciiPaths.map((f) => f.path), 'normal')
     return {
-      cnTotal: cnPaths.filter((f) => !f.isDir).length,
+      cnTotal: cnPaths.length,
       cnWithIcon: Object.keys(cnIcons).length,
-      asciiTotal: asciiPaths.filter((f) => !f.isDir).length,
+      asciiTotal: asciiPaths.length,
       asciiWithIcon: Object.keys(asciiIcons).length,
       distinctCn: new Set(Object.values(cnIcons)).size,
       sampleCn: Object.keys(cnIcons).map((p) => p.split('\\').pop()),

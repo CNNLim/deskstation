@@ -2,6 +2,7 @@
  * 设置页分界验证：分组卡片、行间分隔线、左右栏分隔线、控件仍可用。
  */
 import { _electron as electron } from 'playwright'
+import { check, finish } from './lib/check.mjs'
 
 const app = await electron.launch({
   args: ['.'],
@@ -44,6 +45,9 @@ console.log('[sep] 外观分类:', JSON.stringify(appearance))
 await page.screenshot({ path: 'test-results/settings-sep-appearance.png' })
 
 // 控件仍可用：切换主题
+// 注意：设置页会记住上次所在分类，所以必须先切到「外观」，否则找不到「深色」按钮
+await page.locator('aside').getByRole('button', { name: /^外观/ }).click()
+await page.waitForTimeout(500)
 await page.getByRole('button', { name: '深色', exact: true }).click()
 await page.waitForTimeout(600)
 const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
@@ -68,3 +72,13 @@ await page.screenshot({ path: 'test-results/settings-sep-storage.png' })
 await app.close()
 console.log('\n=== SUMMARY ===')
 console.log(JSON.stringify({ appearance, index, storage }, null, 2))
+
+console.log('\n=== 判定 ===')
+for (const [name, g] of [['外观', appearance], ['索引', index], ['存储与卸载', storage]]) {
+  check(`${name}分类恰好 1 张分组卡片`, g.groups === 1, `${g.groups}`)
+  check(`${name}分类 行数与标签数一致`, g.rows === g.labels && g.rows === g.controls, `${g.rows}/${g.labels}/${g.controls}`)
+  check(`${name}分类 卡片有 1px 边框`, /^1px/.test(g.groupBorder), g.groupBorder)
+  check(`${name}分类 卡片圆角 10px`, g.groupRadius === '10px', g.groupRadius)
+  check(`${name}分类 左栏有竖分隔线`, /^1px/.test(g.labelRightBorder), g.labelRightBorder)
+}
+finish()
