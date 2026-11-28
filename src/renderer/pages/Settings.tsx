@@ -12,7 +12,7 @@ const THEMES: { id: 'light' | 'dark' | 'system'; label: string }[] = [
 ]
 
 export default function Settings({ onToast }: Props): JSX.Element {
-  const [s, setS] = useState<(AppSettings & { watchDesktop: boolean }) | null>(null)
+  const [s, setS] = useState<AppSettings | null>(null)
   const [paths, setPaths] = useState<{ desktop: string; dataDir: string; inbox: string } | null>(null)
   const [count, setCount] = useState<number>(0)
   const [stats, setStats] = useState<{ rows: number; fts: number; dirs: number; lastScanMs: number } | null>(null)

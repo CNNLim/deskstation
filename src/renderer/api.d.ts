@@ -36,7 +36,7 @@ export type Api = {
     undo: (id: number) => Promise<{ ok: boolean; error?: string }>
   }
   settings: {
-    get: () => Promise<AppSettings & { watchDesktop: boolean }>
+    get: () => Promise<AppSettings>
     set: (k: string, v: unknown) => Promise<{ ok: boolean }>
   }
   theme: {

@@ -41,12 +41,17 @@ export type MoveRecord = {
 
 export type ThemeSource = 'light' | 'dark' | 'system'
 export type OrganizeMode = 'shadow' | 'auto'
+export type ViewMode = 'list' | 'compact' | 'icon'
+export type IconSize = 'sm' | 'md' | 'lg'
 
 export type AppSettings = {
   theme: ThemeSource
   organizeMode: OrganizeMode
   reduceMotion: boolean
   indexScope: string
+  viewMode: ViewMode
+  iconSize: IconSize
+  watchDesktop: boolean
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -54,6 +59,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   organizeMode: 'shadow',
   reduceMotion: false,
   indexScope: 'C:\\',
+  viewMode: 'list',
+  iconSize: 'md',
+  watchDesktop: true,
 }
 
 /** 收纳白名单决策的纯函数输入 */

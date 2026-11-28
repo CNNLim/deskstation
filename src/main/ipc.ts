@@ -7,7 +7,7 @@ import { readDirLive } from './scanner'
 import { searchFiles, recent } from './search'
 import { listDir } from './db'
 import { applyOrganize, listDesktopCandidates, undoMove } from './organize'
-import type { AppSettings, IndexState, OrganizeMode, ThemeSource } from '../shared/types'
+import type { AppSettings, IndexState, OrganizeMode, ThemeSource, ViewMode, IconSize } from '../shared/types'
 import { DEFAULT_SETTINGS } from '../shared/types'
 import { appPaths } from './paths'
 
@@ -97,11 +97,13 @@ export function registerIpc(ctx: Ctx): void {
     return undoMove(db, id)
   })
 
-  ipcMain.handle('settings:get', (): AppSettings & { watchDesktop: boolean } => ({
+  ipcMain.handle('settings:get', (): AppSettings => ({
     theme: (getSetting(db, 'theme') as ThemeSource) ?? DEFAULT_SETTINGS.theme,
     organizeMode: (getSetting(db, 'organizeMode') as OrganizeMode) ?? DEFAULT_SETTINGS.organizeMode,
     reduceMotion: getSetting(db, 'reduceMotion') === '1',
     indexScope: getSetting(db, 'indexScope') ?? DEFAULT_SETTINGS.indexScope,
+    viewMode: (getSetting(db, 'viewMode') as ViewMode) ?? DEFAULT_SETTINGS.viewMode,
+    iconSize: (getSetting(db, 'iconSize') as IconSize) ?? DEFAULT_SETTINGS.iconSize,
     watchDesktop: getSetting(db, 'watchDesktop') !== '0',
   }))
 
@@ -129,6 +131,18 @@ export function registerIpc(ctx: Ctx): void {
     if (key === 'watchDesktop') {
       setSetting(db, 'watchDesktop', value ? '1' : '0')
       ctx.restartWatcher?.()
+      return { ok: true }
+    }
+    if (key === 'viewMode') {
+      const v = String(value)
+      if (!['list', 'compact', 'icon'].includes(v)) return { ok: false }
+      setSetting(db, 'viewMode', v)
+      return { ok: true }
+    }
+    if (key === 'iconSize') {
+      const v = String(value)
+      if (!['sm', 'md', 'lg'].includes(v)) return { ok: false }
+      setSetting(db, 'iconSize', v)
       return { ok: true }
     }
     return { ok: false }
