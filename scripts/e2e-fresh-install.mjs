@@ -6,6 +6,7 @@ import { _electron as electron } from 'playwright'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { waitUiReady } from './lib/wait.mjs'
 
 const dataDir = mkdtempSync(join(tmpdir(), 'deskstation-fresh-'))
 console.log('[fresh] 临时数据目录:', dataDir)

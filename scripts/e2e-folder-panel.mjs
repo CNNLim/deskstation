@@ -13,12 +13,14 @@ import { _electron as electron } from 'playwright'
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { dbPath } from './lib/paths.mjs'
+import { waitUiReady } from './lib/wait.mjs'
 
 // 启动前先把「已钉住」清空：否则上次运行残留的面板会让右键菜单变成「关闭」，
 // 测试就会误判为功能失效（这属于测试前置状态问题，不是产品问题）。
 try {
-  const dbPath = join(process.env.USERPROFILE, 'DeskStation', 'data', 'index.db')
-  const db = new DatabaseSync(dbPath)
+  const dbFile = dbPath()
+  const db = new DatabaseSync(dbFile)
   db.prepare("INSERT INTO settings(key,value) VALUES('miniPinned','[]') ON CONFLICT(key) DO UPDATE SET value='[]'").run()
   db.close()
   console.log('[setup] 已清空 miniPinned')
@@ -49,7 +51,7 @@ async function launch() {
   })
   const main = await app.firstWindow()
   await main.waitForLoadState('domcontentloaded')
-  await main.waitForTimeout(3000)
+  await waitUiReady(main)
   return { app, main }
 }
 

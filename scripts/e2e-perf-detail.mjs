@@ -2,6 +2,7 @@
  * 逐查询延迟分解：看清楚慢的是长词还是短词。
  */
 import { _electron as electron } from 'playwright'
+import { waitUiReady } from './lib/wait.mjs'
 
 const app = await electron.launch({
   args: ['.'],
@@ -10,7 +11,7 @@ const app = await electron.launch({
 })
 const page = await app.firstWindow()
 await page.waitForLoadState('domcontentloaded')
-await page.waitForTimeout(3000)
+await waitUiReady(page)
 
 const idx = await page.evaluate(() => window.api.index.state())
 const count = await page.evaluate(() => window.api.index.count())

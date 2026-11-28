@@ -13,6 +13,7 @@
  *  9. 主界面功能未受影响
  */
 import { _electron as electron } from 'playwright'
+import { waitUiReady } from './lib/wait.mjs'
 
 const results = {}
 const check = (name, ok, detail) => {
@@ -28,7 +29,7 @@ async function launch() {
   })
   const main = await app.firstWindow()
   await main.waitForLoadState('domcontentloaded')
-  await main.waitForTimeout(3200)
+  await waitUiReady(main)
   return { app, main }
 }
 
@@ -207,6 +208,9 @@ check(
 )
 
 console.log('\n=== 10. 主界面未受影响 ===')
+// 点之前先确认主界面真的就绪：隔离数据目录首次启动要扫索引，界面可能还没渲染完
+const mainReady = await waitUiReady(main)
+check('主界面已就绪（可点击）', mainReady === true)
 await main.getByRole('button', { name: '收纳', exact: true }).click()
 await main.waitForTimeout(900)
 const orgVisible = await main.evaluate(() => document.body.innerText.includes('收纳'))

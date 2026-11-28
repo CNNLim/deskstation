@@ -12,6 +12,7 @@ import { writeFileSync, existsSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { check, finish } from './lib/check.mjs'
+import { waitUiReady } from './lib/wait.mjs'
 
 const desktop = process.env['USERPROFILE'] + '\\Desktop'
 const hiddenFile = join(desktop, 'ZZTEST-HIDDEN-隐藏.txt')
@@ -59,11 +60,11 @@ const app = await electron.launch({
 })
 const page = await app.firstWindow()
 await page.waitForLoadState('domcontentloaded')
-await page.waitForTimeout(3200)
+await waitUiReady(page)
 
 // 确保停在桌面
 await page.locator('aside').getByRole('button', { name: /^桌面/ }).first().click()
-await page.waitForTimeout(1800)
+await waitUiReady(page)
 
 const sidebarText = await page.evaluate(() => document.querySelector('aside')?.innerText ?? '')
 const rightText = await page.evaluate(() => document.body.innerText)

@@ -5,6 +5,7 @@
 import { _electron as electron } from 'playwright'
 import { writeFileSync, unlinkSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { waitUiReady } from './lib/wait.mjs'
 
 const desktop = process.env['USERPROFILE'] + '\\Desktop'
 const app = await electron.launch({
@@ -14,7 +15,7 @@ const app = await electron.launch({
 })
 const page = await app.firstWindow()
 await page.waitForLoadState('domcontentloaded')
-await page.waitForTimeout(2500)
+await waitUiReady(page)
 
 // 在渲染进程里数事件
 await page.evaluate(() => {

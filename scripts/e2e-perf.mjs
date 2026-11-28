@@ -4,6 +4,7 @@
  */
 import { _electron as electron } from 'playwright'
 import { mkdirSync } from 'node:fs'
+import { waitUiReady } from './lib/wait.mjs'
 
 mkdirSync('test-results', { recursive: true })
 
@@ -14,7 +15,7 @@ const app = await electron.launch({
 })
 const page = await app.firstWindow()
 await page.waitForLoadState('domcontentloaded')
-await page.waitForTimeout(3000)
+await waitUiReady(page)
 
 const p95 = (arr) => {
   const s = [...arr].sort((a, b) => a - b)

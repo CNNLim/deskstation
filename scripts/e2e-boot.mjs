@@ -7,6 +7,7 @@
  *  - 列表出现时图标已一起在（不一块块补）
  */
 import { _electron as electron } from 'playwright'
+import { waitUiReady } from './lib/wait.mjs'
 
 async function sampleOnce(label) {
   const app = await electron.launch({
@@ -54,7 +55,7 @@ async function sampleOnce(label) {
 const r1 = await sampleOnce('第 1 次')
 // 两次启动之间要留足时间：程序有单实例锁，上一个进程没退完时下一次启动会被锁住直接退出，
 // 采到的就是「空窗口」，那是测试干扰而不是产品问题。
-await new Promise((r) => setTimeout(r, 3500))
+await new Promise((r) => setTimeout(r, 7000))
 const r2 = await sampleOnce('第 2 次')
 
 console.log('\n=== 结果 ===')

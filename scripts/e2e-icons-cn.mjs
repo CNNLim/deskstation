@@ -7,6 +7,7 @@
 import { _electron as electron } from 'playwright'
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { waitUiReady } from './lib/wait.mjs'
 
 const base = join(process.env.TEMP, 'ZZTEST-图标一致性-中文目录')
 const ascii = join(process.env.TEMP, 'ZZTEST-icon-ascii')
@@ -26,7 +27,7 @@ const app = await electron.launch({
 })
 const page = await app.firstWindow()
 await page.waitForLoadState('domcontentloaded')
-await page.waitForTimeout(2500)
+await waitUiReady(page)
 
 const res = await page.evaluate(
   async ({ base, ascii }) => {

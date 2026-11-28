@@ -6,11 +6,13 @@
  *  4. 收纳页顶部「软件与游戏」区能看到快捷方式，点一下能启动
  */
 import { _electron as electron } from 'playwright'
-import { writeFileSync, rmSync, readdirSync, existsSync } from 'node:fs'
+import { mkdirSync, writeFileSync, rmSync, readdirSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
+import { inboxPath } from './lib/paths.mjs'
+import { waitUiReady } from './lib/wait.mjs'
 
-const inbox = join(process.env.USERPROFILE, 'DeskStation', 'inbox')
+const inbox = inboxPath()
 const desk = join(process.env.USERPROFILE, 'Desktop')
 const checks = []
 const check = (n, ok, d) => {
@@ -23,9 +25,19 @@ const notepad = 'C:\\Windows\\System32\\notepad.exe'
 function makeLnk(dir, name, target) {
   const p = join(dir, name)
   const ps = `$w = New-Object -ComObject WScript.Shell; $s = $w.CreateShortcut('${p.replace(/'/g, "''")}'); $s.TargetPath = '${target.replace(/'/g, "''")}'; $s.Save()`
-  execFileSync('powershell.exe', ['-NoProfile', '-Command', ps], { stdio: 'ignore' })
+  for (let i = 0; i < 3; i++) {
+    try {
+      execFileSync('powershell.exe', ['-NoProfile', '-Command', ps], { stdio: 'ignore' })
+      if (existsSync(p)) break
+    } catch { /* 重试 */ }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400)
+  }
+  if (!existsSync(p)) throw new Error('创建快捷方式失败: ' + name)
   return p
 }
+
+// 隔离数据目录下收纳箱可能还不存在，先建出来再往里面写快捷方式
+mkdirSync(inbox, { recursive: true })
 
 const made = []
 made.push(makeLnk(inbox, 'ZZTEST-软件-记事本.lnk', notepad))
@@ -52,7 +64,7 @@ const app = await electron.launch({
 })
 const page = await app.firstWindow()
 await page.waitForLoadState('domcontentloaded')
-await page.waitForTimeout(2600)
+await waitUiReady(page)
 
 await page.locator('aside').getByRole('button', { name: /^收纳箱/ }).first().click()
 await page.waitForTimeout(2200)

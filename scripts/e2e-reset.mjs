@@ -3,6 +3,7 @@
  */
 import { _electron as electron } from 'playwright'
 import { check, finish } from './lib/check.mjs'
+import { waitUiReady } from './lib/wait.mjs'
 
 const app = await electron.launch({
   args: ['.'],
@@ -11,7 +12,7 @@ const app = await electron.launch({
 })
 const page = await app.firstWindow()
 await page.waitForLoadState('domcontentloaded')
-await page.waitForTimeout(2500)
+await waitUiReady(page)
 
 await page.getByRole('button', { name: '设置', exact: true }).click()
 await page.waitForTimeout(400)
@@ -29,7 +30,7 @@ const armedLabel = await page.getByRole('button', { name: /再点一次确认清
 console.log('[reset] 第一次点击后按钮变为:', (armedLabel || '').trim())
 
 await page.getByRole('button', { name: /再点一次确认清空/ }).click()
-await page.waitForTimeout(1500)
+await waitUiReady(page)
 
 // 等重建完成
 const t0 = Date.now()

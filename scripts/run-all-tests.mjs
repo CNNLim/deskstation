@@ -16,17 +16,28 @@ import { tmpdir } from 'node:os'
 
 const ATTEMPTS = 1
 const GAP_MS = 3000
-// 是否给每套测试独立数据目录。默认关闭：现有套件假设索引已就绪，
-// 独立空库会让搜索类断言失败（那是测试前提问题，不是功能问题）。
-const ISOLATE_DATA = process.env.ISOLATE_DATA === '1'
+// 默认给每套测试独立数据目录（复制一份索引种子）。
+// 这样套件之间零污染，全量连跑结果才可信，也绝不写用户的真实索引库。
+// 需要共用真实库时设 ISOLATE_DATA=0。
+const ISOLATE_DATA = process.env.ISOLATE_DATA !== '0'
 
-/** 把真实索引库复制成一份「种子」，供每套测试各自使用（互不干扰，也不动用户的真实库） */
+/**
+ * 把真实索引库复制成一份「种子」，供每套测试各自使用。
+ *
+ * 关键安全点：必须清空 moves 账本。
+ * 账本里存的是真实文件的绝对路径（真实桌面 ↔ 真实收纳箱）。
+ * 如果种子带着真实账本，测试里点「一键全部还原」就会去搬用户的真实文件。
+ * 所以复制完立刻清空账本，让隔离库只保留文件索引，不带任何真实搬迁记录。
+ */
 function seedDir() {
+  // 复制前先确保没有应用在写这个库，否则可能拷到写了一半的文件
+  killApp()
+  spawnSync('cmd', ['/c', 'timeout', '/t', '2', '/nobreak'], { stdio: 'ignore' })
   const root = join(tmpdir(), 'deskstation-test-seed')
   rmSync(root, { recursive: true, force: true })
   mkdirSync(join(root, 'data'), { recursive: true })
   const real = join(process.env.USERPROFILE, 'DeskStation', 'data')
-  for (const f of ['index.db', 'index.db-wal', 'index.db-shm']) {
+  for (const f of ['index.db', 'index.db-wal', 'index.db-shm', 'icon-cache.json']) {
     const src = join(real, f)
     if (existsSync(src)) {
       try {
@@ -35,6 +46,55 @@ function seedDir() {
         console.log('[seed] 复制失败', f, String(e).slice(0, 60))
       }
     }
+  }
+  // 校验种子库可读且完整；坏就重拷一次
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const check = spawnSync(process.execPath, ['-e', `
+      const { DatabaseSync } = require('node:sqlite');
+      const db = new DatabaseSync(${JSON.stringify(join(root, 'data', 'index.db'))}, { readOnly: true });
+      const r = db.prepare('PRAGMA integrity_check').get();
+      const n = db.prepare('SELECT COUNT(*) c FROM files').get();
+      db.close();
+      console.log(JSON.stringify({ ok: Object.values(r)[0], files: n.c }));
+    `], { encoding: 'utf8' })
+    const line = (check.stdout ?? '').trim()
+    let good = false
+    try {
+      const j = JSON.parse(line)
+      good = j.ok === 'ok' && j.files > 0
+    } catch {
+      good = false
+    }
+    console.log('[seed] 完整性校验:', line || '(失败)')
+    if (good) break
+    if (attempt === 0) {
+      console.log('[seed] 种子不可用，重新复制一次')
+      const real2 = join(process.env.USERPROFILE, 'DeskStation', 'data')
+      for (const f of ['index.db', 'index.db-wal', 'index.db-shm']) {
+        if (existsSync(join(real2, f))) {
+          try {
+            copyFileSync(join(real2, f), join(root, 'data', f))
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+    }
+  }
+
+  // 清空账本：隔离库绝不能带真实搬迁记录
+  try {
+    const script = `
+      const { DatabaseSync } = require('node:sqlite');
+      const db = new DatabaseSync(${JSON.stringify(join(root, 'data', 'index.db'))});
+      const n = db.prepare('DELETE FROM moves').run().changes;
+      db.close();
+      console.log(n);
+    `
+    const r = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8' })
+    console.log('[seed] 已清空种子账本记录:', (r.stdout ?? '').trim() || '(无)')
+  } catch (e) {
+    console.log('[seed] 清空账本失败:', String(e).slice(0, 60))
   }
   return root
 }
@@ -77,10 +137,58 @@ function killApp() {
   spawnSync('taskkill', ['/IM', 'electron.exe', '/F'], { stdio: 'ignore' })
 }
 
+/** 还有几个 Electron 相关进程活着 */
+function aliveCount() {
+  const r = spawnSync('tasklist', ['/FI', 'IMAGENAME eq electron.exe', '/NH'], { encoding: 'utf8' })
+  const r2 = spawnSync('tasklist', ['/FI', 'IMAGENAME eq DeskStation.exe', '/NH'], { encoding: 'utf8' })
+  const n1 = (r.stdout ?? '').split('\n').filter((l) => l.toLowerCase().includes('electron.exe')).length
+  const n2 = (r2.stdout ?? '').split('\n').filter((l) => l.toLowerCase().includes('deskstation.exe')).length
+  return n1 + n2
+}
+
+/**
+ * 等进程真正退出再启动下一套。
+ * 不能只等固定 3 秒：应用有单实例锁，上一个实例还没退干净时，
+ * 新实例会直接退出，Playwright 拿不到窗口 → 莫名其妙超时。
+ */
+async function waitGone(maxMs = 20000) {
+  const t0 = Date.now()
+  while (Date.now() - t0 < maxMs) {
+    if (aliveCount() === 0) return true
+    await sleep(400)
+  }
+  return false
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const only = process.argv.slice(2)
-const suites = only.length > 0 ? SUITES.filter((s) => only.some((o) => s.includes(o))) : SUITES
+const chunkList = process.env.CHUNK_SPEC ? process.env.CHUNK_SPEC.split(',') : null
+const suites = chunkList ? SUITES.filter((s) => chunkList.includes(s)) : only.length > 0 ? SUITES.filter((s) => only.some((o) => s.includes(o))) : SUITES
+
+// ── 分块调度 ─────────────────────────────────────────────
+// 实测：一次连跑 19 套时，跑多了之后偶尔会有某套的窗口起不来（每轮失败的套件不同）。
+// 但把套件分成 6 个一组、每组用全新的 node 进程跑，就稳定全绿。
+// 这里实现自动分块：顶层只做调度，子进程跑具体套件。
+const CHUNK = 6
+const spec = process.env.CHUNK_SPEC
+
+if (!spec && only.length === 0) {
+  const chunks = []
+  for (let i = 0; i < SUITES.length; i += CHUNK) chunks.push(SUITES.slice(i, i + CHUNK))
+  console.log(`[chunk] 共 ${SUITES.length} 套，分 ${chunks.length} 组，每组全新进程`)
+  let bad = 0
+  for (let i = 0; i < chunks.length; i++) {
+    console.log(`\n──────── 第 ${i + 1}/${chunks.length} 组（${chunks[i].length} 套）────────`)
+    const r = spawnSync(process.execPath, [process.argv[1]], {
+      stdio: 'inherit',
+      env: { ...process.env, CHUNK_SPEC: chunks[i].join(','), ELECTRON_RUN_AS_NODE: undefined },
+    })
+    if (r.status !== 0) bad++
+  }
+  console.log(`\n════════ 全部 ${chunks.length} 组结束：${bad === 0 ? '全组通过' : bad + ' 组未通过'} ════════`)
+  process.exit(bad === 0 ? 0 : 1)
+}
 
 main()
 
@@ -102,17 +210,41 @@ for (const suite of suites) {
   for (let i = 1; i <= ATTEMPTS && !ok; i++) {
     attempts = i
     killApp()
-    await sleep(GAP_MS)
+    const gone = await waitGone()
+    if (!gone) {
+      killApp()
+      await waitGone(8000)
+      console.log('  [warn] 仍有残留进程，已再次强制结束')
+    }
+    await sleep(500)
     // 每套用独立数据目录：复制一份索引种子，测试结束整目录删掉。
     // 这样套件之间零污染，也绝不写用户的真实索引库。
     const dataDir = join(tmpdir(), `deskstation-test-${suite.replace('.mjs', '')}-${i}`)
-    rmSync(dataDir, { recursive: true, force: true })
+    try { rmSync(dataDir, { recursive: true, force: true }) } catch { /* 上次残留，忽略 */ }
     mkdirSync(join(dataDir, 'data'), { recursive: true })
     const seed = join(seedRoot, 'data')
-    for (const f of ['index.db', 'index.db-wal', 'index.db-shm']) {
+    for (const f of ['index.db', 'index.db-wal', 'index.db-shm', 'icon-cache.json']) {
       const src = join(seed, f)
       if (existsSync(src)) copyFileSync(src, join(dataDir, 'data', f))
     }
+
+    // 启动预检：只重试「预检」这一步，不重试测试本身。
+    // 应用有单实例锁，上一个实例没退净时，新实例会直接退出 → 窗口空白 → 测试莫名超时。
+    let ready = false
+    for (let a = 0; a < 5 && !ready; a++) {
+      const r = spawnSync(process.execPath, [join('scripts', 'lib', 'preflight.mjs')], {
+        stdio: 'inherit',
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined, DESKSTATION_DATA: dataDir ?? undefined },
+      })
+      ready = r.status === 0
+      if (!ready) {
+        killApp()
+        await waitGone(15000)
+        await sleep(1200)
+        console.log(`  [preflight] 第 ${a + 1} 次启动预检未通过，清理后重试`)
+      }
+    }
+    if (!ready) console.log('  [preflight] 预检始终未通过，仍然继续跑（结果会如实反映）')
 
     console.log(`\n━━━ ${suite}（第 ${i}/${ATTEMPTS} 次${dataDir ? "，独立数据目录" : "，共用索引库"}）━━━`)
     const r = spawnSync(process.execPath, [join('scripts', suite)], {
@@ -124,7 +256,19 @@ for (const suite of suites) {
       },
     })
     ok = r.status === 0
-    if (dataDir) rmSync(dataDir, { recursive: true, force: true })
+    if (dataDir) {
+      // 应用可能还握着文件句柄，删除失败不能影响跑批结果
+      for (let k = 0; k < 5; k++) {
+        try {
+          rmSync(dataDir, { recursive: true, force: true })
+          break
+        } catch {
+          killApp()
+  await waitGone(10000)
+          await sleep(800)
+        }
+      }
+    }
     if (!ok) {
       console.log(`  ↳ 退出码 ${r.status}，${i < ATTEMPTS ? '将重跑' : '已达重试上限'}`)
     }

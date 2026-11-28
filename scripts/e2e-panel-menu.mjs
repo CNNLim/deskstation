@@ -10,6 +10,8 @@ import { _electron as electron } from 'playwright'
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { dbPath } from './lib/paths.mjs'
+import { waitUiReady } from './lib/wait.mjs'
 
 const folder = join(process.env.USERPROFILE, 'Desktop', 'ZZTEST-面板菜单')
 rmSync(folder, { recursive: true, force: true })
@@ -17,7 +19,7 @@ mkdirSync(folder, { recursive: true })
 for (const n of ['a.pdf', 'b.xlsx', 'c.txt']) writeFileSync(join(folder, n), 'x')
 
 try {
-  const db = new DatabaseSync(join(process.env.USERPROFILE, 'DeskStation', 'data', 'index.db'))
+  const db = new DatabaseSync(dbPath())
   db.prepare("INSERT INTO settings(key,value) VALUES('miniPinned','[]') ON CONFLICT(key) DO UPDATE SET value='[]'").run()
   db.close()
 } catch (e) {
@@ -37,7 +39,7 @@ const app = await electron.launch({
 })
 const main = await app.firstWindow()
 await main.waitForLoadState('domcontentloaded')
-await main.waitForTimeout(2500)
+await waitUiReady(main)
 
 // 建立文件夹小窗
 await main.evaluate((f) => window.api.mini.pin(f), folder)

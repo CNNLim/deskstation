@@ -9,6 +9,8 @@
 import { _electron as electron } from 'playwright'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { dbPath } from './lib/paths.mjs'
+import { waitUiReady } from './lib/wait.mjs'
 
 const checks = []
 const check = (n, ok, d) => {
@@ -18,7 +20,7 @@ const check = (n, ok, d) => {
 
 // 干净起点
 try {
-  const db = new DatabaseSync(join(process.env.USERPROFILE, 'DeskStation', 'data', 'index.db'))
+  const db = new DatabaseSync(dbPath())
   db.prepare("INSERT INTO settings(key,value) VALUES('miniUserSized:','0') ON CONFLICT(key) DO UPDATE SET value='0'").run()
   db.prepare("DELETE FROM settings WHERE key LIKE 'miniWidth:%'").run()
   db.prepare("INSERT INTO settings(key,value) VALUES('miniPinned','[]') ON CONFLICT(key) DO UPDATE SET value='[]'").run()
@@ -35,7 +37,7 @@ async function launch() {
   })
   const main = await app.firstWindow()
   await main.waitForLoadState('domcontentloaded')
-  await main.waitForTimeout(3000)
+  await waitUiReady(main)
   return { app, main }
 }
 
@@ -130,7 +132,7 @@ await app.close()
 // 还原为默认状态，别把测试尺寸留给用户
 await new Promise((r) => setTimeout(r, 2500))
 try {
-  const db = new DatabaseSync(join(process.env.USERPROFILE, 'DeskStation', 'data', 'index.db'))
+  const db = new DatabaseSync(dbPath())
   db.prepare("DELETE FROM settings WHERE key LIKE 'miniWidth:%' OR key LIKE 'miniUserSized:%' OR key LIKE 'miniHeight:%'").run()
   db.prepare("UPDATE settings SET value='' WHERE key='miniPos:'").run()
   db.close()

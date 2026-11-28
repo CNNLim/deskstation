@@ -17,6 +17,8 @@ import { execFileSync } from 'node:child_process'
 import { check, finish } from './lib/check.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
+import { dbPath } from './lib/paths.mjs'
+import { waitUiReady } from './lib/wait.mjs'
 
 const X = 660
 const Y = 220
@@ -49,7 +51,7 @@ public class RM {
 // 前面的套件（resize / settings 重置等）会留下 miniEnabled=0 或极小尺寸，
 // 那会让小窗根本不显示 —— 这是前置状态问题，不是放宽断言。
 try {
-  const db = new DatabaseSync(join(process.env.USERPROFILE, 'DeskStation', 'data', 'index.db'))
+  const db = new DatabaseSync(dbPath())
   db.prepare("INSERT INTO settings(key,value) VALUES('miniEnabled','1') ON CONFLICT(key) DO UPDATE SET value='1'").run()
   db.prepare("INSERT INTO settings(key,value) VALUES('miniPinned','[]') ON CONFLICT(key) DO UPDATE SET value='[]'").run()
   db.prepare("DELETE FROM settings WHERE key LIKE 'miniWidth:%' OR key LIKE 'miniUserSized:%' OR key LIKE 'miniHeight%' OR key LIKE 'miniPos%'").run()
@@ -67,7 +69,7 @@ const app = await electron.launch({
 })
 const main = await app.firstWindow()
 await main.waitForLoadState('domcontentloaded')
-await main.waitForTimeout(3200)
+await waitUiReady(main)
 
 // 摆到固定位置，并确保它可见
 await app.evaluate(

@@ -16,6 +16,7 @@ import { mkdtempSync, writeFileSync, existsSync, readdirSync, rmSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { check, finish } from './lib/check.mjs'
+import { waitUiReady } from './lib/wait.mjs'
 
 // ── 1. 造一个真目录 ──
 const root = mkdtempSync(join(tmpdir(), 'ZZTEST-位置-'))
@@ -33,7 +34,7 @@ const launch = async () => {
   })
   const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
-  await page.waitForTimeout(2200)
+  await waitUiReady(page)
   return { app, page }
 }
 

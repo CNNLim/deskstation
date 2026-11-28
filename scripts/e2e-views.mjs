@@ -4,6 +4,7 @@
 import { _electron as electron } from 'playwright'
 import { mkdirSync } from 'node:fs'
 import { check, finish } from './lib/check.mjs'
+import { waitUiReady } from './lib/wait.mjs'
 
 mkdirSync('test-results', { recursive: true })
 
@@ -15,7 +16,7 @@ const launch = async () => {
   })
   const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
-  await page.waitForTimeout(2200)
+  await waitUiReady(page)
   return { app, page }
 }
 
@@ -32,7 +33,7 @@ if ((await downloadBtn.count()) > 0) {
 } else {
   await page.locator('aside').getByRole('button', { name: /^桌面/ }).first().click()
 }
-await page.waitForTimeout(1500)
+await waitUiReady(page)
 
 const countText = await page.locator('text=/\\d+ 项/').first().textContent()
 console.log('[views] 目录项数标记:', countText)

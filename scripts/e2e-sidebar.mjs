@@ -9,12 +9,14 @@ import { _electron as electron } from 'playwright'
 import { check, finish } from './lib/check.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
+import { dbPath } from './lib/paths.mjs'
+import { waitUiReady } from './lib/wait.mjs'
 
 // 前置：把侧栏状态归一为「展开」。
 // 本套测试断言的是 210 → 0 → 210 这条路径，必须从展开态出发；
 // 上一次运行留下的 collapsed=true 会让它一开始就是收起的，导致断言全部错位。
 try {
-  const db = new DatabaseSync(join(process.env.USERPROFILE, 'DeskStation', 'data', 'index.db'))
+  const db = new DatabaseSync(dbPath())
   db.prepare(
     "INSERT INTO settings(key,value) VALUES('sidebarCollapsed','0') ON CONFLICT(key) DO UPDATE SET value='0'",
   ).run()
@@ -32,7 +34,7 @@ const launch = async () => {
   })
   const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
-  await page.waitForTimeout(2200)
+  await waitUiReady(page)
   return { app, page }
 }
 

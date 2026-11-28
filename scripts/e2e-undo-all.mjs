@@ -11,9 +11,22 @@ import { writeFileSync, existsSync, rmSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { check, finish } from './lib/check.mjs'
+import { inboxPath, dbPath } from './lib/paths.mjs'
+import { waitUiReady } from './lib/wait.mjs'
+
+// ── 安全闸门 ──────────────────────────────────────────────
+// 本套会真的搬动「真实桌面」上的文件（切到自动收纳 / 调用收纳接口）。
+// 如果没设置隔离数据目录，文件就会被搬进真实的收纳箱。
+// 所以：没有 DESKSTATION_DATA 就拒绝运行，宁可报错也不碰用户文件。
+if (!process.env.DESKSTATION_DATA) {
+  console.error('[拒绝运行] 本套会搬动真实桌面文件，必须设置 DESKSTATION_DATA 指向独立数据目录。')
+  console.error('           请用 node scripts/run-all-tests.mjs 运行（它会自动隔离）。')
+  process.exit(2)
+}
+
 
 const desk = join(process.env.USERPROFILE, 'Desktop')
-const inbox = join(process.env.USERPROFILE, 'DeskStation', 'inbox')
+const inbox = inboxPath()
 const names = ['ZZTEST-撤销-A.txt', 'ZZTEST-撤销-B.pdf', 'ZZTEST-撤销-C.png']
 const paths = names.map((n) => join(desk, n))
 
@@ -29,7 +42,7 @@ clean()
 
 // 前置：清掉这几条历史账本，避免干扰「未还原数」的断言
 try {
-  const db = new DatabaseSync(join(process.env.USERPROFILE, 'DeskStation', 'data', 'index.db'))
+  const db = new DatabaseSync(dbPath())
   db.prepare("DELETE FROM moves WHERE name LIKE 'ZZTEST-撤销-%'").run()
   db.close()
 } catch (e) {
@@ -46,7 +59,7 @@ const app = await electron.launch({
 })
 const page = await app.firstWindow()
 await page.waitForLoadState('domcontentloaded')
-await page.waitForTimeout(3000)
+await waitUiReady(page)
 
 // 用收纳接口搬进箱（与界面「收纳这 N 个」同一条路径）
 const applied = await page.evaluate((list) => window.api.organize.apply(list), paths)

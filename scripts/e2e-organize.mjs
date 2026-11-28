@@ -6,6 +6,18 @@
 import { _electron as electron } from 'playwright'
 import { mkdirSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { waitUiReady } from './lib/wait.mjs'
+
+// ── 安全闸门 ──────────────────────────────────────────────
+// 本套会真的搬动「真实桌面」上的文件（切到自动收纳 / 调用收纳接口）。
+// 如果没设置隔离数据目录，文件就会被搬进真实的收纳箱。
+// 所以：没有 DESKSTATION_DATA 就拒绝运行，宁可报错也不碰用户文件。
+if (!process.env.DESKSTATION_DATA) {
+  console.error('[拒绝运行] 本套会搬动真实桌面文件，必须设置 DESKSTATION_DATA 指向独立数据目录。')
+  console.error('           请用 node scripts/run-all-tests.mjs 运行（它会自动隔离）。')
+  process.exit(2)
+}
+
 
 const OUT = 'test-results'
 mkdirSync(OUT, { recursive: true })
@@ -32,7 +44,7 @@ page.on('pageerror', (e) => {
 })
 
 await page.waitForLoadState('domcontentloaded')
-await page.waitForTimeout(2500)
+await waitUiReady(page)
 
 // 1. 浏览页
 await page.screenshot({ path: join(OUT, '01-browse-dark.png') })

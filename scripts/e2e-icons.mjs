@@ -5,6 +5,7 @@
  *  - 取不到图标时不出现空白（回退到扩展名徽章）
  */
 import { _electron as electron } from 'playwright'
+import { waitUiReady } from './lib/wait.mjs'
 
 const app = await electron.launch({
   args: ['.'],
@@ -13,7 +14,7 @@ const app = await electron.launch({
 })
 const page = await app.firstWindow()
 await page.waitForLoadState('domcontentloaded')
-await page.waitForTimeout(3000)
+await waitUiReady(page)
 
 // 用「示例项目」目录：里面有 3 个 .lnk，正是用户截图里分不清的那些
 await page.locator('aside').getByRole('button', { name: '示例项目', exact: false }).first().click()

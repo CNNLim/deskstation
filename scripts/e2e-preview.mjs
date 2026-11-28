@@ -12,6 +12,8 @@ import { writeFileSync, mkdirSync, rmSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { check, finish } from './lib/check.mjs'
+import { dbPath } from './lib/paths.mjs'
+import { waitUiReady } from './lib/wait.mjs'
 
 const base = join(process.env.USERPROFILE, 'Desktop', 'ZZTEST-预览')
 rmSync(base, { recursive: true, force: true })
@@ -35,7 +37,7 @@ writeFileSync(join(base, 'd-表格.xlsx'), 'not really xlsx')
 
 // 前置：清掉这条路径的历史索引记录干扰不大，这里只保证预览开关初始为开
 try {
-  const db = new DatabaseSync(join(process.env.USERPROFILE, 'DeskStation', 'data', 'index.db'))
+  const db = new DatabaseSync(dbPath())
   db.prepare("INSERT INTO settings(key,value) VALUES('previewEnabled','1') ON CONFLICT(key) DO UPDATE SET value='1'").run()
   db.close()
 } catch (e) {
@@ -49,7 +51,7 @@ const app = await electron.launch({
 })
 const page = await app.firstWindow()
 await page.waitForLoadState('domcontentloaded')
-await page.waitForTimeout(3200)
+await waitUiReady(page)
 
 // 直接从接口层验证预览类型判定（不依赖导航）
 const types = await page.evaluate(async (dir) => {

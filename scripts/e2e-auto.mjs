@@ -13,10 +13,23 @@ import { _electron as electron } from 'playwright'
 import { writeFileSync, existsSync, rmSync, readdirSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { check, finish } from './lib/check.mjs'
+import { inboxPath, dbPath } from './lib/paths.mjs'
 import { DatabaseSync } from 'node:sqlite'
+import { waitUiReady } from './lib/wait.mjs'
+
+// ── 安全闸门 ──────────────────────────────────────────────
+// 本套会真的搬动「真实桌面」上的文件（切到自动收纳 / 调用收纳接口）。
+// 如果没设置隔离数据目录，文件就会被搬进真实的收纳箱。
+// 所以：没有 DESKSTATION_DATA 就拒绝运行，宁可报错也不碰用户文件。
+if (!process.env.DESKSTATION_DATA) {
+  console.error('[拒绝运行] 本套会搬动真实桌面文件，必须设置 DESKSTATION_DATA 指向独立数据目录。')
+  console.error('           请用 node scripts/run-all-tests.mjs 运行（它会自动隔离）。')
+  process.exit(2)
+}
+
 
 const desk = process.env['USERPROFILE'] + '\\Desktop'
-const inbox = process.env['USERPROFILE'] + '\\DeskStation\\inbox'
+const inbox = inboxPath()
 const preFile = join(desk, 'ZZTEST-AUTO-预先存在.txt')
 const newFile = join(desk, 'ZZTEST-AUTO-之后出现.txt')
 const dirProbe = join(desk, 'ZZTEST-AUTO-文件夹')
@@ -41,7 +54,7 @@ clean()
 // 清掉同名测试文件的历史账本记录：否则「恰好 1 条」会被上几轮残留记录污染。
 // 这是测试前置清理，不改变断言强度。
 try {
-  const db = new DatabaseSync(join(process.env.USERPROFILE, 'DeskStation', 'data', 'index.db'))
+  const db = new DatabaseSync(dbPath())
   const r = db.prepare("DELETE FROM moves WHERE name LIKE 'ZZTEST-AUTO-%'").run()
   db.close()
   console.log('[setup] 已清理同名历史账本记录:', r.changes, '条')
@@ -56,7 +69,7 @@ const app = await electron.launch({
 })
 const page = await app.firstWindow()
 await page.waitForLoadState('domcontentloaded')
-await page.waitForTimeout(2500)
+await waitUiReady(page)
 
 // 0. 先确保是影子模式，并把一个文件先放到桌面（模拟"用户原本就有的东西"）
 await page.evaluate(() => window.api.settings.set('organizeMode', 'shadow'))

@@ -4,6 +4,7 @@
 import { _electron as electron } from 'playwright'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { waitUiReady } from './lib/wait.mjs'
 
 const OUT = 'test-results'
 mkdirSync(OUT, { recursive: true })
@@ -19,7 +20,7 @@ const page = await app.firstWindow()
 page.on('pageerror', (e) => errors.push(String(e)))
 
 await page.waitForLoadState('domcontentloaded')
-await page.waitForTimeout(2000)
+await waitUiReady(page)
 
 await page.getByRole('button', { name: '收纳', exact: true }).click()
 await page.waitForTimeout(1000)

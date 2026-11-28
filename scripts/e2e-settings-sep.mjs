@@ -3,6 +3,7 @@
  */
 import { _electron as electron } from 'playwright'
 import { check, finish } from './lib/check.mjs'
+import { waitUiReady } from './lib/wait.mjs'
 
 const app = await electron.launch({
   args: ['.'],
@@ -11,7 +12,7 @@ const app = await electron.launch({
 })
 const page = await app.firstWindow()
 await page.waitForLoadState('domcontentloaded')
-await page.waitForTimeout(2200)
+await waitUiReady(page)
 
 await page.getByRole('button', { name: '设置', exact: true }).click()
 await page.waitForTimeout(700)
