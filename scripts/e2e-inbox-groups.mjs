@@ -3,7 +3,7 @@
  *  1. 办公文档（PDF/Excel/PPT/Word 归一类）
  *  2. 软件（普通快捷方式）/ 游戏（名字像游戏的快捷方式）
  *  3. 图片 / 压缩包 / 其他
- *  4. 收纳页顶部「软件与游戏」区能看到快捷方式，点一下能启动
+ *  4. 软件与游戏改为收纳箱独立分栏（收纳页那张卡片已按要求移除）
  */
 import { _electron as electron } from 'playwright'
 import { mkdirSync, writeFileSync, rmSync, readdirSync, existsSync } from 'node:fs'
@@ -83,7 +83,7 @@ check('出现「图片」组', groups.some((g) => g.startsWith('图片')))
 check('出现「压缩包」组', groups.some((g) => g.startsWith('压缩包')))
 await page.screenshot({ path: 'test-results/inbox-office-game.png' })
 
-// 收纳页的「软件与游戏」区
+// 需求变更：软件与游戏不再放在收纳页，而是收纳箱里独立分栏（见 e2e-inbox-order）
 await page.getByRole('button', { name: '收纳', exact: true }).click()
 await page.waitForTimeout(2500)
 const appsBlock = await page.evaluate(() => {
@@ -96,9 +96,7 @@ const appsBlock = await page.evaluate(() => {
   return { has, tiles: names.length, names }
 })
 console.log('[apps] 软件与游戏区:', JSON.stringify(appsBlock))
-check('收纳页有「软件与游戏」区', appsBlock.has === true)
-check('区里列出快捷方式', appsBlock.tiles > 0, `${appsBlock.tiles} 个`)
-check('能看到 Steam（游戏）', appsBlock.names.some((n) => /Steam/i.test(n)), appsBlock.names.join(', '))
+check('收纳页不再有「软件与游戏」区（已按要求移除）', appsBlock.has === false)
 await page.screenshot({ path: 'test-results/organize-apps.png' })
 
 // 点一个快捷方式应能启动（记事本 → 进程应出现 notepad）

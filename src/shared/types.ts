@@ -98,6 +98,8 @@ export type AppSettings = {
   miniEnabled: boolean
   /** 浏览页是否显示右侧预览面板 */
   previewEnabled: boolean
+  /** 收纳箱分栏的显示顺序（类别 key 数组，用户可长按拖动调整） */
+  inboxGroupOrder: string
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -114,6 +116,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sidebarLocations: '',
   miniEnabled: true,
   previewEnabled: false,
+  inboxGroupOrder: '',
 }
 
 export type SidebarLocation = { label: string; path: string }

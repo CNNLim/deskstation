@@ -44,6 +44,12 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
   const [pinned, setPinned] = useState<string[]>([])
   const [menu, setMenu] = useState<{ x: number; y: number; item: FileRow | SearchHit } | null>(null)
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
+  // 收纳箱分栏顺序：用户可以长按拖动标题栏调整，顺序存进设置
+  const [groupOrder, setGroupOrder] = useState<string[]>([])
+  const [dragCat, setDragCat] = useState<string | null>(null)
+  const [dragOverCat, setDragOverCat] = useState<string | null>(null)
+  const pressTimer = useRef<number | null>(null)
+  const justDraggedRef = useRef(false)
   const [previewOn, setPreviewOn] = useState(false)
   const [previewItem, setPreviewItem] = useState<FileRow | SearchHit | null>(null)
   const [preview, setPreview] = useState<{
@@ -116,6 +122,12 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
     void window.api.settings.get().then((s) => {
       setLocations(parseLocations(s.sidebarLocations))
       setPreviewOn(!!(s as { previewEnabled?: boolean }).previewEnabled)
+      try {
+        const raw = (s as { inboxGroupOrder?: string }).inboxGroupOrder
+        setGroupOrder(raw ? (JSON.parse(raw) as string[]) : [])
+      } catch {
+        setGroupOrder([])
+      }
     })
   }, [])
 
@@ -257,7 +269,16 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
   const isInbox = !!paths && parent === paths.inbox
 
   // 收纳箱按文档类型分组：PDF / Word / Excel / PPT / 图片 / 压缩包 / 其他
-  const groups = isInbox && !query.trim() && view !== 'icon' ? groupByCategory(shown) : []
+  const rawGroups = isInbox && !query.trim() && view !== 'icon' ? groupByCategory(shown) : []
+  // 按用户记住的顺序排列；没记录过的类别排在后面（按默认顺序）
+  const groups =
+    groupOrder.length === 0
+      ? rawGroups
+      : [...rawGroups].sort((a, b) => {
+          const ia = groupOrder.indexOf(a.category)
+          const ib = groupOrder.indexOf(b.category)
+          return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib)
+        })
 
   type Display =
     | { kind: 'header'; key: string; category: string; label: string; count: number }
@@ -287,6 +308,64 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
 
   const toggleGroup = (c: string): void =>
     setCollapsedGroups((m) => ({ ...m, [c]: !m[c] }))
+
+  /** 把分栏顺序写回设置，重启后保持 */
+  const persistOrder = (order: string[]): void => {
+    setGroupOrder(order)
+    void window.api.settings.set('inboxGroupOrder', JSON.stringify(order))
+  }
+
+  /** 长按 320ms 后才进入拖动，避免误触；拖动经过其它栏标题时交换位置 */
+  const beginPress = (cat: string) => (e: React.MouseEvent): void => {
+    if (e.button !== 0) return
+    if (pressTimer.current) window.clearTimeout(pressTimer.current)
+    justDraggedRef.current = false
+    pressTimer.current = window.setTimeout(() => {
+      setDragCat(cat)
+      setDragOverCat(cat)
+    }, 320)
+  }
+
+  const cancelPress = (): void => {
+    if (pressTimer.current) {
+      window.clearTimeout(pressTimer.current)
+      pressTimer.current = null
+    }
+    if (!dragCat) return
+    // 结束拖动：把当前类别移动到目标位置
+    if (dragOverCat && dragOverCat !== dragCat) {
+      const cats: string[] = groups.map((g) => g.category as string)
+      const from = cats.indexOf(dragCat)
+      const to = cats.indexOf(dragOverCat)
+      if (from >= 0 && to >= 0) {
+        const next = [...cats]
+        next.splice(from, 1)
+        next.splice(to, 0, dragCat)
+        persistOrder(next)
+      }
+    }
+    justDraggedRef.current = true
+    setDragCat(null)
+    setDragOverCat(null)
+  }
+
+  // 拖动中的指针移动：找出指针下面是哪一栏的标题
+  useEffect(() => {
+    if (!dragCat) return
+    const onMove = (ev: MouseEvent): void => {
+      const el = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null
+      const header = el?.closest('[data-cat]') as HTMLElement | null
+      const cat = header?.dataset['cat']
+      if (cat) setDragOverCat(cat)
+    }
+    const onUp = (): void => cancelPress()
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+    return () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+  })
 
   // 系统真实图标：只对文件取（ExtractAssociatedIcon 对目录取不到），
   // 文件夹用 SVG 文件夹图形，既好看也不用白问一次系统
@@ -731,17 +810,36 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
               )}
               {groups.length > 0 && (
                 <div style={{ padding: '0 12px 8px', fontSize: 11, color: 'var(--text-3)' }}>
-                  按类型分组，共 {items.length} 件 · {groups.length} 类
+                  按类型分栏，共 {items.length} 件 · {groups.length} 类 · 长按栏标题可拖动调整顺序
                 </div>
               )}
               {displayRows.map((d) => {
                 if (d.kind === 'header') {
                   const isCollapsed = !!collapsedGroups[d.category]
+                  const isDragging = dragCat === d.category
+                  const isOver = dragOverCat === d.category && dragCat !== null && dragCat !== d.category
                   return (
                     <button
                       key={d.key}
-                      onClick={() => toggleGroup(d.category)}
-                      title={isCollapsed ? '展开' : '收起'}
+                      data-cat={d.category}
+                      onMouseDown={beginPress(d.category)}
+                      onMouseUp={cancelPress}
+                      onMouseLeave={() => {
+                        // 没进入拖动就松开鼠标时，清掉计时器
+                        if (!dragCat && pressTimer.current) {
+                          window.clearTimeout(pressTimer.current)
+                          pressTimer.current = null
+                        }
+                      }}
+                      onClick={() => {
+                        // 刚刚拖动过就不要顺带把这一栏收起/展开
+                        if (justDraggedRef.current) {
+                          justDraggedRef.current = false
+                          return
+                        }
+                        toggleGroup(d.category)
+                      }}
+                      title={isCollapsed ? '展开（长按可拖动调整顺序）' : '收起（长按可拖动调整顺序）'}
                       style={{
                         display: 'flex',
                         alignItems: 'center',
@@ -754,6 +852,13 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                         fontWeight: 600,
                         color: 'var(--text-2)',
                         borderTop: '1px solid var(--stroke)',
+                        cursor: isDragging ? 'grabbing' : 'grab',
+                        opacity: isDragging ? 0.5 : 1,
+                        background: isOver ? 'var(--bg-sub)' : undefined,
+                        outline: isOver ? '1px dashed var(--accent)' : undefined,
+                        outlineOffset: isOver ? -1 : undefined,
+                        transition: 'background var(--dur-fast) var(--ease)',
+                        userSelect: 'none',
                       }}
                     >
                       <svg

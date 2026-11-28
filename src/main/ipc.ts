@@ -411,6 +411,7 @@ export function registerIpc(ctx: Ctx): void {
     scanThrottle: getSetting(db, 'scanThrottle') === 'off' ? 'off' : 'auto',
     sidebarLocations: getSetting(db, 'sidebarLocations') ?? DEFAULT_SETTINGS.sidebarLocations,
     previewEnabled: getSetting(db, 'previewEnabled') === '1',
+    inboxGroupOrder: getSetting(db, 'inboxGroupOrder') ?? '',
     miniEnabled: getSetting(db, 'miniEnabled') !== '0',
   }))
 
@@ -472,6 +473,10 @@ export function registerIpc(ctx: Ctx): void {
     }
     if (key === 'previewEnabled') {
       setSetting(db, 'previewEnabled', value ? '1' : '0')
+      return { ok: true }
+    }
+    if (key === 'inboxGroupOrder') {
+      setSetting(db, 'inboxGroupOrder', typeof value === 'string' ? value : '')
       return { ok: true }
     }
     if (key === 'miniPinned') {
