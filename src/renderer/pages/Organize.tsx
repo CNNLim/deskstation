@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { MoveRecord, OrganizeCandidate } from '../../shared/types'
-import { fmtDate, fmtSize, extIcon } from '../hooks'
+import ExtBadge from '../components/ExtBadge'
+import { fmtDate, fmtSize } from '../hooks'
 import { Empty } from './Browse'
 
 type Props = { onToast: (m: string) => void }
@@ -114,7 +115,7 @@ export default function Organize({ onToast }: Props): JSX.Element {
                 }}
                 title={c.path}
               >
-                <span style={{ fontSize: 14 }}>{extIcon(c.ext, false)}</span>
+                <ExtBadge ext={c.ext} isDir={false} size={24} />
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 12.5, wordBreak: 'break-all' }}>{c.name}</div>
                   <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>

@@ -107,6 +107,24 @@ export function countFiles(db: Db): number {
   return r.n
 }
 
+/** 删掉某个目录下已经不存在的索引行，避免界面显示「已删除的幽灵文件」 */
+export function removeMissingIn(db: Db, parent: string, alivePaths: string[]): void {
+  const rows = db.prepare('SELECT path FROM files WHERE parent = ?').all(parent) as {
+    path: string
+  }[]
+  if (rows.length === 0) return
+  const alive = new Set(alivePaths.map((p) => p.toLowerCase()))
+  const del = db.prepare('DELETE FROM files WHERE path = ?')
+  const delFts = db.prepare('DELETE FROM files_fts WHERE rowid = ?')
+  const getId = db.prepare('SELECT id FROM files WHERE path = ?')
+  for (const r of rows) {
+    if (alive.has(r.path.toLowerCase())) continue
+    const got = getId.get(r.path) as { id: number } | undefined
+    if (got) delFts.run(got.id)
+    del.run(r.path)
+  }
+}
+
 export function listDir(db: Db, parent: string): FileRow[] {
   const rows = db
     .prepare(

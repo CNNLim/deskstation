@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { FileRow, SearchHit } from '../../shared/types'
-import { useList, fmtSize, fmtDate, extIcon } from '../hooks'
+import ExtBadge from '../components/ExtBadge'
+import { useList, fmtSize, fmtDate } from '../hooks'
 
 type Props = {
   query: string
@@ -165,7 +166,7 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
                 }}
                 title={it.path}
               >
-                <span style={{ fontSize: 15 }}>{extIcon(it.ext, it.isDir)}</span>
+                <ExtBadge ext={it.ext} isDir={it.isDir} />
                 <div style={{ minWidth: 0 }}>
                   <div
                     style={{

@@ -2,7 +2,7 @@ import { ipcMain, shell, nativeTheme, BrowserWindow } from 'electron'
 import { basename } from 'node:path'
 import { stat } from 'node:fs/promises'
 import type { Db } from './db'
-import { getSetting, setSetting, listMoves, countFiles, upsertFiles } from './db'
+import { getSetting, setSetting, listMoves, countFiles, upsertFiles, removeMissingIn } from './db'
 import { readDirLive } from './scanner'
 import { searchFiles, recent } from './search'
 import { listDir } from './db'
@@ -42,13 +42,13 @@ export function registerIpc(ctx: Ctx): void {
 
   ipcMain.handle('file:list', async (_e, parent: unknown) => {
     if (typeof parent !== 'string') return []
-    const fromIndex = listDir(db, parent)
-    if (fromIndex.length > 0) return fromIndex
-    // 索引还没扫到这里：实时读盘兜底，并把结果顺手入库
+    // 浏览一律以磁盘为准：索引只用于搜索，不能拿它当目录真相，
+    // 否则删掉的文件会以「幽灵行」留在界面上。
     const live = await readDirLive(parent)
     if (live.length > 0) {
       try {
         upsertFiles(db, live)
+        removeMissingIn(db, parent, live.map((r) => r.path))
       } catch {
         /* 入库失败不影响显示 */
       }
