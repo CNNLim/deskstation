@@ -1,0 +1,103 @@
+/**
+ * 位置栏收起/展开验证：
+ *  - 宽度 210 → 0 → 210
+ *  - 动画是过渡而不是瞬间跳变（中途采样宽度应介于两者之间）
+ *  - Ctrl+B 生效
+ *  - 重启后记住
+ */
+import { _electron as electron } from 'playwright'
+
+const launch = async () => {
+  const app = await electron.launch({
+    args: ['.'],
+    cwd: process.cwd(),
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined },
+  })
+  const page = await app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.waitForTimeout(2200)
+  return { app, page }
+}
+
+const asideWidth = (page) =>
+  page.evaluate(() => {
+    const a = document.querySelector('aside')
+    if (!a) return -1
+    return Math.round(a.getBoundingClientRect().width)
+  })
+
+const trans = (page) =>
+  page.evaluate(() => {
+    const a = document.querySelector('aside')
+    return a ? getComputedStyle(a).transition : ''
+  })
+
+let { app, page } = await launch()
+const errors = []
+page.on('pageerror', (e) => errors.push(String(e)))
+
+const w0 = await asideWidth(page)
+const t0 = await trans(page)
+console.log('[sidebar] 初始宽度:', w0, '| transition:', t0)
+
+const toggle = page.getByRole('button', { name: /位置栏/ })
+console.log('[sidebar] 找到切换按钮:', (await toggle.count()) > 0)
+
+// 点一下收起，动画途中采样
+await toggle.click()
+await page.waitForTimeout(70)
+const mid = await asideWidth(page)
+await page.waitForTimeout(400)
+const w1 = await asideWidth(page)
+console.log('[sidebar] 收起中(70ms):', mid, '| 收好后:', w1)
+console.log('[sidebar] 是过渡动画吗（中途应 0<宽度<210）:', mid > 0 && mid < w0)
+
+await page.screenshot({ path: 'test-results/sidebar-collapsed.png' })
+
+// 再展开
+await toggle.click()
+await page.waitForTimeout(500)
+const w2 = await asideWidth(page)
+console.log('[sidebar] 展开后:', w2)
+await page.screenshot({ path: 'test-results/sidebar-expanded.png' })
+
+// Ctrl+B
+await page.keyboard.press('Control+b')
+await page.waitForTimeout(500)
+const w3 = await asideWidth(page)
+console.log('[sidebar] Ctrl+B 之后:', w3)
+
+// 让它停在收起状态，测持久化
+if (w3 > 0) {
+  await toggle.click()
+  await page.waitForTimeout(400)
+}
+const beforeRestart = await page.evaluate(() => window.api.settings.get())
+console.log('[sidebar] 重启前设置 sidebarCollapsed =', beforeRestart.sidebarCollapsed)
+console.log('[sidebar] 页面错误:', errors.length)
+await app.close()
+
+;({ app, page } = await launch())
+const after = await page.evaluate(() => window.api.settings.get())
+const wAfter = await asideWidth(page)
+console.log('[sidebar] 重启后 sidebarCollapsed =', after.sidebarCollapsed, '| 宽度 =', wAfter)
+await app.close()
+
+console.log('\n=== SUMMARY ===')
+console.log(
+  JSON.stringify(
+    {
+      initialWidth: w0,
+      midAnimationWidth: mid,
+      collapsedWidth: w1,
+      expandedWidth: w2,
+      afterCtrlB: w3,
+      transitionProp: t0.split(' ').slice(0, 6).join(' '),
+      persisted: after.sidebarCollapsed,
+      widthAfterRestart: wAfter,
+      errors: errors.length,
+    },
+    null,
+    2,
+  ),
+)

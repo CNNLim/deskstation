@@ -52,6 +52,7 @@ export type AppSettings = {
   viewMode: ViewMode
   iconSize: IconSize
   watchDesktop: boolean
+  sidebarCollapsed: boolean
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -62,6 +63,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   viewMode: 'list',
   iconSize: 'md',
   watchDesktop: true,
+  sidebarCollapsed: false,
 }
 
 /** 收纳白名单决策的纯函数输入 */

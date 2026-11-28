@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FileRow, SearchHit, ViewMode, IconSize } from '../../shared/types'
 import ExtBadge from '../components/ExtBadge'
 import { Glyph } from '../components/Glyph'
@@ -31,6 +31,9 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
   const [selected, setSelected] = useState<number>(-1)
   const [view, setView] = useState<ViewMode>('list')
   const [iconSize, setIconSize] = useState<IconSize>('md')
+  const [collapsed, setCollapsed] = useState(false)
+  // 用 ref 记住当前值：更新函数里不能放副作用，否则持久化会写错/重复写
+  const collapsedRef = useRef(false)
 
   useEffect(() => {
     void window.api.paths().then((p) => {
@@ -40,8 +43,30 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
     void window.api.settings.get().then((s) => {
       setView(s.viewMode ?? 'list')
       setIconSize(s.iconSize ?? 'md')
+      const c = !!s.sidebarCollapsed
+      collapsedRef.current = c
+      setCollapsed(c)
     })
   }, [])
+
+  const toggleSidebar = useCallback((): void => {
+    const next = !collapsedRef.current
+    collapsedRef.current = next
+    setCollapsed(next)
+    void window.api.settings.set('sidebarCollapsed', next)
+  }, [])
+
+  // Ctrl+B 收放位置栏，和编辑器里的习惯一致
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault()
+        void toggleSidebar()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [toggleSidebar])
 
   const parent = stack.length > 0 ? stack[stack.length - 1] : null
   const { items, loading, error, refresh } = useList(query.trim() ? null : (parent ?? null), query)
@@ -90,42 +115,69 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
 
   return (
     <div style={{ display: 'flex', height: '100%', minHeight: 0 }}>
-      {/* 位置树 */}
+      {/* 位置树：可收起，宽度做过渡动画 */}
       <aside
+        aria-hidden={collapsed}
         style={{
-          width: 210,
+          width: collapsed ? 0 : 210,
           flexShrink: 0,
-          borderRight: '1px solid var(--stroke)',
-          padding: '10px 8px',
-          overflowY: 'auto',
+          borderRightStyle: 'solid',
+          borderRightWidth: collapsed ? 0 : 1,
+          borderRightColor: collapsed ? 'transparent' : 'var(--stroke)',
+          overflow: 'hidden',
+          transition:
+            'width var(--dur-slow) var(--ease), border-color var(--dur-slow) var(--ease)',
+          pointerEvents: collapsed ? 'none' : 'auto',
         }}
       >
-        <div style={{ fontSize: 11, color: 'var(--text-3)', padding: '4px 8px 8px', letterSpacing: 0.4 }}>
-          位置
+        {/* 内层固定宽度，避免动画过程中文字重排导致抖动 */}
+        <div
+          style={{
+            width: 210,
+            padding: '10px 8px',
+            height: '100%',
+            overflowY: 'auto',
+            opacity: collapsed ? 0 : 1,
+            transform: collapsed ? 'translateX(-8px)' : 'none',
+            transition: 'opacity var(--dur-base) var(--ease), transform var(--dur-base) var(--ease)',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '4px 8px 8px',
+            }}
+          >
+            <span style={{ fontSize: 11, color: 'var(--text-3)', letterSpacing: 0.4 }}>位置</span>
+            <span style={{ fontSize: 10, color: 'var(--text-3)' }}>Ctrl+B</span>
+          </div>
+          {locations.map((l) => {
+            const active = parent === l.path
+            return (
+              <button
+                key={l.path}
+                onClick={() => setStack([l.path])}
+                title={l.path}
+                tabIndex={collapsed ? -1 : 0}
+                style={{
+                  display: 'block',
+                  width: '100%',
+                  textAlign: 'left',
+                  padding: '7px 8px',
+                  borderRadius: 6,
+                  fontSize: 12.5,
+                  color: active ? 'var(--text)' : 'var(--text-2)',
+                  background: active ? 'var(--bg-active)' : 'transparent',
+                  marginBottom: 1,
+                }}
+              >
+                {l.label}
+              </button>
+            )
+          })}
         </div>
-        {locations.map((l) => {
-          const active = parent === l.path
-          return (
-            <button
-              key={l.path}
-              onClick={() => setStack([l.path])}
-              title={l.path}
-              style={{
-                display: 'block',
-                width: '100%',
-                textAlign: 'left',
-                padding: '7px 8px',
-                borderRadius: 6,
-                fontSize: 12.5,
-                color: active ? 'var(--text)' : 'var(--text-2)',
-                background: active ? 'var(--bg-active)' : 'transparent',
-                marginBottom: 1,
-              }}
-            >
-              {l.label}
-            </button>
-          )
-        })}
       </aside>
 
       {/* 主区 */}
@@ -140,6 +192,35 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
             flexShrink: 0,
           }}
         >
+          <button
+            className="btn"
+            onClick={() => void toggleSidebar()}
+            title={collapsed ? '展开位置栏（Ctrl+B）' : '收起位置栏（Ctrl+B）'}
+            aria-label={collapsed ? '展开位置栏' : '收起位置栏'}
+            aria-expanded={!collapsed}
+            style={{ width: 30, padding: 0, justifyContent: 'center', flexShrink: 0 }}
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 16 16"
+              aria-hidden
+              style={{
+                transform: collapsed ? 'rotate(0deg)' : 'rotate(180deg)',
+                transition: 'transform var(--dur-slow) var(--ease)',
+              }}
+            >
+              <path
+                d="M6 3.5L10.5 8L6 12.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+
           <button className="btn" onClick={back} disabled={stack.length <= 1} title="返回上级">
             ←
           </button>

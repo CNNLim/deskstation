@@ -105,6 +105,7 @@ export function registerIpc(ctx: Ctx): void {
     viewMode: (getSetting(db, 'viewMode') as ViewMode) ?? DEFAULT_SETTINGS.viewMode,
     iconSize: (getSetting(db, 'iconSize') as IconSize) ?? DEFAULT_SETTINGS.iconSize,
     watchDesktop: getSetting(db, 'watchDesktop') !== '0',
+    sidebarCollapsed: getSetting(db, 'sidebarCollapsed') === '1',
   }))
 
   ipcMain.handle('settings:set', (_e, key: unknown, value: unknown) => {
@@ -143,6 +144,10 @@ export function registerIpc(ctx: Ctx): void {
       const v = String(value)
       if (!['sm', 'md', 'lg'].includes(v)) return { ok: false }
       setSetting(db, 'iconSize', v)
+      return { ok: true }
+    }
+    if (key === 'sidebarCollapsed') {
+      setSetting(db, 'sidebarCollapsed', value ? '1' : '0')
       return { ok: true }
     }
     return { ok: false }
