@@ -142,6 +142,53 @@ input {
   }
 }
 
+/* ── 设置页：分组卡片，标题区与功能区分界 ── */
+.set-head {
+  padding: 18px 2px 10px;
+}
+.set-head + .set-group {
+  margin-bottom: 18px;
+}
+
+.set-group {
+  border: 1px solid var(--stroke);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg-card);
+}
+
+.set-row {
+  display: flex;
+  align-items: stretch;
+}
+.set-row + .set-row {
+  border-top: 1px solid var(--stroke);
+}
+
+/* 左：标题与说明；右：功能控件。中间一条细线把两者分开 */
+.set-label {
+  width: 300px;
+  flex-shrink: 0;
+  padding: 14px 16px;
+  border-right: 1px solid var(--stroke);
+}
+.set-control {
+  flex: 1;
+  min-width: 0;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 1100px) {
+  .set-label {
+    width: 240px;
+  }
+}
+
+
 /* 页面切换：淡入 + 上移 8px（规格 §20.4 页签 220ms） */
 @keyframes pageIn {
   from {

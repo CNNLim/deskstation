@@ -123,19 +123,25 @@ export default function Settings({ onToast }: Props): JSX.Element {
           {section === 'appearance' && (
             <>
               <Head title="外观" desc="纯白 / 纯黑，切换立即生效，不需要重启" />
-              <Row label="主题" desc="跟随系统时会随 Windows 深浅色自动切换">
-                <Segmented value={s.theme} options={THEMES} onChange={(v) => void setTheme(v as 'light' | 'dark' | 'system')} />
-              </Row>
-              <Row label="减少动效" desc="关掉所有过渡动画，适合对闪烁敏感的眼睛">
-                <Toggle
-                  on={s.reduceMotion}
-                  onChange={async (v) => {
-                    await window.api.settings.set('reduceMotion', v)
-                    document.documentElement.dataset['reduce'] = v ? '1' : '0'
-                    setS({ ...s, reduceMotion: v })
-                  }}
-                />
-              </Row>
+              <Group>
+                <Row label="主题" desc="跟随系统时会随 Windows 深浅色自动切换">
+                  <Segmented
+                    value={s.theme}
+                    options={THEMES}
+                    onChange={(v) => void setTheme(v as 'light' | 'dark' | 'system')}
+                  />
+                </Row>
+                <Row label="减少动效" desc="关掉所有过渡动画，适合对闪烁敏感的眼睛">
+                  <Toggle
+                    on={s.reduceMotion}
+                    onChange={async (v) => {
+                      await window.api.settings.set('reduceMotion', v)
+                      document.documentElement.dataset['reduce'] = v ? '1' : '0'
+                      setS({ ...s, reduceMotion: v })
+                    }}
+                  />
+                </Row>
+              </Group>
             </>
           )}
 
@@ -143,7 +149,8 @@ export default function Settings({ onToast }: Props): JSX.Element {
             <>
               <Head title="索引" desc="决定它扫哪里、扫多快、什么时候扫" />
 
-              <Row
+              <Group>
+                <Row
                 label="索引范围"
                 desc={
                   s.indexScope === 'common'
@@ -268,13 +275,15 @@ export default function Settings({ onToast }: Props): JSX.Element {
                   </div>
                 </div>
               </Row>
+              </Group>
             </>
           )}
 
           {section === 'organize' && (
             <>
               <Head title="收纳" desc="决定它会不会真的动手搬你的桌面文件" />
-              <Row
+              <Group>
+                <Row
                 label="收纳模式"
                 desc={
                   s.organizeMode === 'shadow'
@@ -304,35 +313,31 @@ export default function Settings({ onToast }: Props): JSX.Element {
                   {paths?.inbox ?? '—'}
                 </span>
               </Row>
+              </Group>
             </>
           )}
 
           {section === 'storage' && (
             <>
               <Head title="存储与卸载" desc="三层分离——卸载不会带走你的东西" />
-              <div
-                style={{
-                  padding: 14,
-                  border: '1px solid var(--stroke)',
-                  borderRadius: 10,
-                  marginBottom: 14,
-                }}
-              >
-                {[
-                  ['你的文件（永不随卸载删除）', paths?.dataDir ?? '—'],
-                  ['收纳箱', paths?.inbox ?? '—'],
-                  ['桌面（唯一允许写入的用户目录）', paths?.desktop ?? '—'],
-                  ['程序本体（卸载只删这层）', '%LOCALAPPDATA%\\Programs\\DeskStation'],
-                ].map(([k, v]) => (
-                  <div
-                    key={k}
-                    style={{ display: 'flex', gap: 10, fontSize: 11.5, padding: '5px 0', color: 'var(--text-2)' }}
-                  >
-                    <span style={{ width: 250, flexShrink: 0 }}>{k}</span>
-                    <span className="mono" style={{ wordBreak: 'break-all' }}>{v}</span>
+              <Group>
+                <Row label="你的文件在哪" desc="这三层物理分开，卸载只删最后一层">
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}>
+                    {[
+                      ['你的文件（永不随卸载删除）', paths?.dataDir ?? '—'],
+                      ['收纳箱', paths?.inbox ?? '—'],
+                      ['桌面（唯一允许写入的用户目录）', paths?.desktop ?? '—'],
+                      ['程序本体（卸载只删这层）', '%LOCALAPPDATA%\\Programs\\DeskStation'],
+                    ].map(([k, v]) => (
+                      <div key={k} style={{ display: 'flex', gap: 10, fontSize: 11, color: 'var(--text-2)' }}>
+                        <span style={{ width: 190, flexShrink: 0 }}>{k}</span>
+                        <span className="mono" style={{ wordBreak: 'break-all', textAlign: 'right', flex: 1 }}>
+                          {v}
+                        </span>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
+                </Row>
               <Row label="卸载后会怎样" desc="删掉程序本体；你的文件、收纳箱、索引库都留在原处">
                 <div style={{ fontSize: 11.5, color: 'var(--text-2)', textAlign: 'right', lineHeight: 1.9 }}>
                   设置 → 应用 → DeskStation → 卸载
@@ -346,6 +351,7 @@ export default function Settings({ onToast }: Props): JSX.Element {
                   {fmtSize(0)} · {count.toLocaleString()} 条
                 </span>
               </Row>
+              </Group>
             </>
           )}
         </div>
@@ -385,11 +391,16 @@ function ResetButton({ onToast }: { onToast: (m: string) => void }): JSX.Element
 
 function Head({ title, desc }: { title: string; desc: string }): JSX.Element {
   return (
-    <div style={{ padding: '14px 0 6px' }}>
+    <div className="set-head">
       <div style={{ fontSize: 15, fontWeight: 600 }}>{title}</div>
       <div style={{ fontSize: 11.5, color: 'var(--text-2)', marginTop: 3 }}>{desc}</div>
     </div>
   )
+}
+
+/** 一组设置项：包成一张卡片，卡片边界就是标题区与功能区的分界 */
+function Group({ children }: { children: React.ReactNode }): JSX.Element {
+  return <div className="set-group">{children}</div>
 }
 
 function Row({
@@ -402,20 +413,12 @@ function Row({
   children: React.ReactNode
 }): JSX.Element {
   return (
-    <div
-      style={{
-        display: 'flex',
-        alignItems: 'flex-start',
-        gap: 20,
-        padding: '14px 0',
-        borderBottom: '1px solid var(--stroke)',
-      }}
-    >
-      <div style={{ width: 240, flexShrink: 0 }}>
+    <div className="set-row">
+      <div className="set-label">
         <div style={{ fontSize: 13, fontWeight: 500 }}>{label}</div>
         <div style={{ fontSize: 11.5, color: 'var(--text-2)', marginTop: 3, lineHeight: 1.6 }}>{desc}</div>
       </div>
-      <div style={{ flex: 1, display: 'flex', justifyContent: 'flex-end' }}>{children}</div>
+      <div className="set-control">{children}</div>
     </div>
   )
 }
