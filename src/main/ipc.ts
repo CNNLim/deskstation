@@ -1,6 +1,7 @@
-import { ipcMain, shell, nativeTheme, BrowserWindow, dialog, clipboard } from 'electron'
+import { ipcMain, shell, nativeTheme, BrowserWindow, dialog, clipboard, app } from 'electron'
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { spawn } from 'node:child_process'
+import { join, dirname } from 'node:path'
 import os from 'node:os'
 import { basename } from 'node:path'
 import { stat } from 'node:fs/promises'
@@ -136,6 +137,30 @@ export function registerIpc(ctx: Ctx): void {
     return undoMove(db, id)
   })
 
+  ipcMain.handle('app:uninstallInfo', () => {
+    const exeDir = dirname(app.getPath('exe'))
+    const names = ['Uninstall DeskStation.exe', 'Uninstall 桌面工作站.exe']
+    const uninstaller = names.map((n) => join(exeDir, n)).find((p) => existsSync(p)) ?? null
+    return { packaged: app.isPackaged, exeDir, uninstaller }
+  })
+
+  ipcMain.handle('app:runUninstaller', async () => {
+    const exeDir = dirname(app.getPath('exe'))
+    const names = ['Uninstall DeskStation.exe', 'Uninstall 桌面工作站.exe']
+    const uninstaller = names.map((n) => join(exeDir, n)).find((p) => existsSync(p))
+    if (!uninstaller) {
+      return { ok: false, error: '找不到卸载程序（开发模式下没有安装包）' }
+    }
+    try {
+      // 独立进程拉起卸载器，然后本程序退出，避免自己删自己
+      spawn(uninstaller, [], { detached: true, stdio: 'ignore', windowsHide: false }).unref()
+      setTimeout(() => app.quit(), 900)
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: String(e) }
+    }
+  })
+
   ipcMain.handle('settings:reset', () => {
     // 把所有设置项恢复为默认值（不碰用户文件、不碰索引）
     const d = DEFAULT_SETTINGS
@@ -203,6 +228,8 @@ export function registerIpc(ctx: Ctx): void {
     }
     if (key === 'organizeMode') {
       setSetting(db, 'organizeMode', String(value))
+      // 切模式时重拍快照：切到自动的那一刻桌面上的东西不该被搬
+      ctx.restartWatcher?.()
       return { ok: true }
     }
     if (key === 'reduceMotion') {

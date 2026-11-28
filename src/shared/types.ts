@@ -25,6 +25,7 @@ export type OrganizeCandidate = {
   name: string
   ext: string
   size: number
+  mtime: number
   decision: 'move' | 'skip'
   reason: string
 }

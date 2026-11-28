@@ -45,6 +45,7 @@ export type Api = {
     }>
     list: () => Promise<MoveRecord[]>
     undo: (id: number) => Promise<{ ok: boolean; error?: string }>
+    onAuto: (cb: (s: { moved: number }) => void) => () => void
   }
   settings: {
     get: () => Promise<AppSettings>
@@ -54,6 +55,11 @@ export type Api = {
 
   openExternal: (url: string) => Promise<{ ok: boolean }>
   copyText: (text: string) => Promise<{ ok: boolean }>
+
+  uninstall: {
+    info: () => Promise<{ packaged: boolean; exeDir: string; uninstaller: string | null }>
+    run: () => Promise<{ ok: boolean; error?: string }>
+  }
   theme: {
     set: (v: string) => Promise<{ ok: boolean }>
     resolved: () => Promise<'light' | 'dark'>

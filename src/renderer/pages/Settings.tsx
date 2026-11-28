@@ -355,6 +355,13 @@ export default function Settings({ onToast }: Props): JSX.Element {
                   {fmtSize(0)} · {count.toLocaleString()} 条
                 </span>
               </Row>
+
+              <Row
+                label="卸载本程序"
+                desc="只删程序本体。你的文件、收纳箱、索引库都会留在原处；想彻底清干净，卸载后再手动删 DeskStation 文件夹"
+              >
+                <UninstallButton onToast={onToast} />
+              </Row>
               </Group>
             </>
           )}
@@ -457,6 +464,48 @@ export default function Settings({ onToast }: Props): JSX.Element {
           )}
         </div>
       </section>
+    </div>
+  )
+}
+
+function UninstallButton({ onToast }: { onToast: (m: string) => void }): JSX.Element {
+  const [armed, setArmed] = useState(false)
+  const [info, setInfo] = useState<{ packaged: boolean; uninstaller: string | null } | null>(null)
+
+  useEffect(() => {
+    void window.api.uninstall.info().then((i) => setInfo({ packaged: i.packaged, uninstaller: i.uninstaller }))
+  }, [])
+
+  useEffect(() => {
+    if (!armed) return
+    const t = setTimeout(() => setArmed(false), 5000)
+    return () => clearTimeout(t)
+  }, [armed])
+
+  const unavailable = !info?.uninstaller
+
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+      {unavailable && info && (
+        <span style={{ fontSize: 11, color: 'var(--text-3)' }}>开发模式下没有安装包</span>
+      )}
+      <button
+        className="btn"
+        disabled={unavailable}
+        style={armed ? { borderColor: 'var(--danger)', color: 'var(--danger)' } : undefined}
+        title="会关闭本程序并启动卸载向导"
+        onClick={async () => {
+          if (!armed) {
+            setArmed(true)
+            return
+          }
+          setArmed(false)
+          const r = await window.api.uninstall.run()
+          if (!r.ok) onToast(r.error ?? '无法启动卸载程序')
+        }}
+      >
+        {armed ? '再点一次确认卸载' : '卸载'}
+      </button>
     </div>
   )
 }

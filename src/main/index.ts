@@ -22,6 +22,7 @@ import {
 } from './db'
 import { registerIpc, watchNativeTheme, broadcastTheme } from './ipc'
 import { scanAll, readDirLive } from './scanner'
+import { applyOrganize } from './organize'
 import { watchMany, type WatchHandle } from './watcher'
 import { forgetIconsIn } from './icons'
 import type { IndexState, IndexScope, ThemeSource } from '../shared/types'
@@ -45,6 +46,10 @@ let lastEmit = 0
 let abortFlag = { aborted: false }
 let watcher: WatchHandle | null = null
 let normalPriority = 0
+/** 监测启动那一刻桌面上已有的东西：自动模式下永不搬它们 */
+let autoSnapshot: Set<string> | null = null
+let organizeTimer: NodeJS.Timeout | null = null
+let organizing = false
 
 const SKIP_DIRS = [
   'C:\\Windows',
@@ -313,14 +318,68 @@ async function refreshDir(dir: string): Promise<void> {
     state.error = String(e)
   }
   forgetIconsIn(dir)
+
+  // 桌面变了 → 安排一次自动收纳（延迟 5 秒，等文件写完）
+  if (dir.toLowerCase() === paths.desktop.toLowerCase()) scheduleAutoOrganize()
+
   for (const w of BrowserWindow.getAllWindows()) {
     w.webContents.send('fs:changed', { dir })
+  }
+}
+
+/** 记录「此刻桌面上有什么」，自动模式据此判断哪些是启动之后新来的 */
+async function takeDesktopSnapshot(): Promise<void> {
+  try {
+    const rows = await readDirLive(paths.desktop)
+    autoSnapshot = new Set(rows.map((r) => r.path.toLowerCase()))
+  } catch {
+    autoSnapshot = new Set()
+  }
+}
+
+/**
+ * 安排一次自动收纳。
+ * 为什么要延迟：文件刚落进桌面时可能还在被写入，立刻搬会搬走半个文件。
+ * 5 秒后再跑，配合 minAgeMs 双保险。
+ */
+function scheduleAutoOrganize(): void {
+  if (getSetting(db, 'organizeMode') !== 'auto') return
+  if (organizeTimer) clearTimeout(organizeTimer)
+  organizeTimer = setTimeout(() => {
+    organizeTimer = null
+    void runAutoOrganize()
+  }, 5000)
+}
+
+/** 串行执行：并发跑会出现同一文件被记账多次 */
+async function runAutoOrganize(): Promise<void> {
+  if (organizing) return
+  if (getSetting(db, 'organizeMode') !== 'auto') return
+  organizing = true
+  try {
+    const r = await applyOrganize(db, paths.desktop, paths.inbox, undefined, {
+      minAgeMs: 4000,
+      exclude: autoSnapshot ?? undefined,
+    })
+    if (r.moved > 0) {
+      for (const w of BrowserWindow.getAllWindows()) {
+        w.webContents.send('organize:auto', { moved: r.moved })
+      }
+    }
+  } catch (e) {
+    state.error = String(e)
+  } finally {
+    organizing = false
   }
 }
 
 function startWatcher(): void {
   watcher?.close()
   watcher = null
+  // 每次（重新）开始监测都重新拍快照：
+  // 切到自动模式的那一刻桌面上有什么，就永远不会被自动搬走
+  void takeDesktopSnapshot()
+
   if (getSetting(db, 'watchDesktop') === '0') return
 
   const home = paths.home

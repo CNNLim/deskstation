@@ -29,6 +29,14 @@ export default function App(): JSX.Element {
     })
   }, [])
 
+  // 自动收纳发生时给一句不打扰的提示
+  useEffect(() => {
+    const off = window.api.organize.onAuto(({ moved }) => {
+      show(`自动收纳了 ${moved} 个文件，可在「收纳」页还原`)
+    })
+    return off
+  }, [show])
+
   const openFile = async (p: string): Promise<void> => {
     const r = await window.api.open(p)
     if (!r.ok) show(r.error ?? '打不开')

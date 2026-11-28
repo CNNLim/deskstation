@@ -55,9 +55,11 @@ export async function listDesktopCandidates(
     // 隐藏 / 系统文件一律不列、不搬
     if (hidden.has(full.toLowerCase()) || isHiddenPath(db, full)) continue
     let size = 0
+    let mtime = 0
     try {
       const st = await lstat(full)
       size = st.size
+      mtime = Math.floor(st.mtimeMs)
     } catch {
       continue
     }
@@ -67,7 +69,7 @@ export async function listDesktopCandidates(
       { path: full, name: e.name, ext, size, isDir },
       { baseline, inboxDir, maxSize: MAX_AUTO_SIZE },
     )
-    out.push({ path: full, name: e.name, ext, size, decision: d.decision, reason: d.reason })
+    out.push({ path: full, name: e.name, ext, size, mtime, decision: d.decision, reason: d.reason })
   }
   return out.sort((a, b) => Number(b.decision === 'move') - Number(a.decision === 'move'))
 }
@@ -101,10 +103,14 @@ export async function applyOrganize(
   desktopDir: string,
   inboxDir: string,
   onlyPaths?: string[],
+  opts?: { minAgeMs?: number; exclude?: Set<string> },
 ): Promise<ApplyResult> {
   await mkdir(inboxDir, { recursive: true })
   const candidates = await listDesktopCandidates(db, desktopDir, inboxDir)
   const allow = onlyPaths ? new Set(onlyPaths.map((p) => p.toLowerCase())) : null
+  const minAge = opts?.minAgeMs ?? 0
+  const exclude = opts?.exclude ?? null
+  const now = Date.now()
 
   const res: ApplyResult = { moved: 0, failed: 0, skipped: 0, details: [] }
 
@@ -114,6 +120,16 @@ export async function applyOrganize(
       continue
     }
     if (c.decision !== 'move') {
+      res.skipped++
+      continue
+    }
+    // 监测启动时就已经在桌面上的东西，自动模式下也绝不碰
+    if (exclude && exclude.has(c.path.toLowerCase())) {
+      res.skipped++
+      continue
+    }
+    // 刚落进桌面的文件可能还在被写入（下载中），先别动
+    if (minAge > 0 && now - c.mtime < minAge) {
       res.skipped++
       continue
     }

@@ -41,6 +41,11 @@ const api = {
     apply: (only?: string[]) => ipcRenderer.invoke('organize:apply', only),
     list: () => ipcRenderer.invoke('organize:list'),
     undo: (id: number) => ipcRenderer.invoke('organize:undo', id),
+    onAuto: (cb: (s: { moved: number }) => void) => {
+      const h = (_e: unknown, s: { moved: number }): void => cb(s)
+      ipcRenderer.on('organize:auto', h)
+      return () => ipcRenderer.removeListener('organize:auto', h)
+    },
   },
 
   settings: {
@@ -51,6 +56,11 @@ const api = {
 
   openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url),
   copyText: (text: string) => ipcRenderer.invoke('clipboard:write', text),
+
+  uninstall: {
+    info: () => ipcRenderer.invoke('app:uninstallInfo'),
+    run: () => ipcRenderer.invoke('app:runUninstaller'),
+  },
 
   theme: {
     set: (v: string) => ipcRenderer.invoke('theme:set', v),
