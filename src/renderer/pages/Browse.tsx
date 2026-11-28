@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FileRow, SearchHit, ViewMode, IconSize, SidebarLocation } from '../../shared/types'
-import { parseLocations, serializeLocations } from '../../shared/types'
+import { parseLocations, serializeLocations, groupByCategory } from '../../shared/types'
 import ExtBadge from '../components/ExtBadge'
 import FileIcon from '../components/FileIcon'
 import { FileGlyph, FolderGlyph } from '../components/Glyph'
-import { useList, fmtSize, fmtDate, useFileIcons } from '../hooks'
+import { useList, fmtSize, fmtDate, useFileIcons, seedIcons } from '../hooks'
 
 type Props = {
   query: string
@@ -30,17 +30,20 @@ const VIEWS: { id: ViewMode; label: string; hint: string }[] = [
 ]
 
 export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Element {
+  const boot = window.api.boot
   const [paths, setPaths] = useState<{ desktop: string; inbox: string } | null>(null)
   const [stack, setStack] = useState<string[]>([])
   const [selected, setSelected] = useState<number>(-1)
-  const [view, setView] = useState<ViewMode>('list')
-  const [iconSize, setIconSize] = useState<IconSize>('md')
-  const [collapsed, setCollapsed] = useState(false)
-  const collapsedRef = useRef(false)
+  // 初始值直接取同步快照：避免「先按默认 list 画一遍，设置异步到达后再跳成图标视图」
+  const [view, setView] = useState<ViewMode>(boot.viewMode ?? 'list')
+  const [iconSize, setIconSize] = useState<IconSize>(boot.iconSize ?? 'md')
+  const [collapsed, setCollapsed] = useState(boot.sidebarCollapsed)
+  const collapsedRef = useRef(boot.sidebarCollapsed)
   const [locations, setLocations] = useState<SidebarLocation[]>([])
   const [desktopEntries, setDesktopEntries] = useState<FileRow[]>([])
   const [pinned, setPinned] = useState<string[]>([])
   const [menu, setMenu] = useState<{ x: number; y: number; item: FileRow | SearchHit } | null>(null)
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
     if (!menu) return
@@ -57,8 +60,9 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
 
   const loadDesktopEntries = useCallback(async (): Promise<void> => {
     try {
-      const rows = await window.api.listDir(currentDesktopRef.current)
-      setDesktopEntries(rows)
+      const res = await window.api.listDir(currentDesktopRef.current)
+      seedIcons(res.icons)
+      setDesktopEntries(res.rows)
     } catch {
       setDesktopEntries([])
     }
@@ -70,14 +74,13 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
       setPaths(p)
       setStack([p.desktop])
       currentDesktopRef.current = p.desktop
-      void window.api.listDir(p.desktop).then(setDesktopEntries)
+      void window.api.listDir(p.desktop).then((res) => {
+        seedIcons(res.icons)
+        setDesktopEntries(res.rows)
+      })
     })
+    // 视图、图标尺寸、侧栏状态已从启动快照取得，这里只补左栏位置列表
     void window.api.settings.get().then((s) => {
-      setView(s.viewMode ?? 'list')
-      setIconSize(s.iconSize ?? 'md')
-      const c = !!s.sidebarCollapsed
-      collapsedRef.current = c
-      setCollapsed(c)
       setLocations(parseLocations(s.sidebarLocations))
     })
   }, [])
@@ -217,6 +220,39 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
   const shown = items.slice(0, ROW_CAP)
   const g = GRID[iconSize]
   const isDesktop = !!paths && parent === paths.desktop
+  const isInbox = !!paths && parent === paths.inbox
+
+  // 收纳箱按文档类型分组：PDF / Word / Excel / PPT / 图片 / 压缩包 / 其他
+  const groups = isInbox && !query.trim() && view !== 'icon' ? groupByCategory(shown) : []
+
+  type Display =
+    | { kind: 'header'; key: string; category: string; label: string; count: number }
+    | { kind: 'row'; item: FileRow | SearchHit; idx: number }
+
+  const displayRows: Display[] =
+    groups.length > 0
+      ? groups.flatMap((grp) => {
+          const head: Display = {
+            kind: 'header',
+            key: `h:${grp.category}`,
+            category: grp.category,
+            label: grp.label,
+            count: grp.items.length,
+          }
+          if (collapsedGroups[grp.category]) return [head]
+          return [
+            head,
+            ...grp.items.map((item) => ({
+              kind: 'row' as const,
+              item,
+              idx: shown.indexOf(item),
+            })),
+          ]
+        })
+      : shown.map((item, idx) => ({ kind: 'row' as const, item, idx }))
+
+  const toggleGroup = (c: string): void =>
+    setCollapsedGroups((m) => ({ ...m, [c]: !m[c] }))
 
   // 系统真实图标：只对文件取（ExtractAssociatedIcon 对目录取不到），
   // 文件夹用 SVG 文件夹图形，既好看也不用白问一次系统
@@ -555,7 +591,8 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
             <Empty title="读取失败" desc={error} action={{ label: '重试', onClick: refresh }} />
           )}
 
-          {!loading && !error && items.length === 0 && (
+          {/* 还没确定目录时不要渲染「空文件夹」：那会先闪一下空文案再被列表替换 */}
+          {!loading && !error && items.length === 0 && (!!parent || !!query.trim()) && (
             <Empty
               title={query.trim() ? '没有匹配的文件' : '这个文件夹是空的'}
               desc={
@@ -624,7 +661,7 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
 
           {!loading && !error && view !== 'icon' && (
             <div>
-              {view === 'list' && (
+              {view === 'list' && groups.length === 0 && (
                 <div
                   style={{
                     display: 'grid',
@@ -641,7 +678,60 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                   <span style={{ textAlign: 'right' }}>修改日期</span>
                 </div>
               )}
-              {shown.map((it, i) => {
+              {groups.length > 0 && (
+                <div style={{ padding: '0 12px 8px', fontSize: 11, color: 'var(--text-3)' }}>
+                  按类型分组，共 {items.length} 件 · {groups.length} 类
+                </div>
+              )}
+              {displayRows.map((d) => {
+                if (d.kind === 'header') {
+                  const isCollapsed = !!collapsedGroups[d.category]
+                  return (
+                    <button
+                      key={d.key}
+                      onClick={() => toggleGroup(d.category)}
+                      title={isCollapsed ? '展开' : '收起'}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        width: '100%',
+                        textAlign: 'left',
+                        padding: '8px 12px 6px',
+                        marginTop: 4,
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                        color: 'var(--text-2)',
+                        borderTop: '1px solid var(--stroke)',
+                      }}
+                    >
+                      <svg
+                        width="11"
+                        height="11"
+                        viewBox="0 0 16 16"
+                        aria-hidden
+                        style={{
+                          transform: isCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)',
+                          transition: 'transform var(--dur-fast) var(--ease)',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <path
+                          d="M4 6.5L8 10.5L12 6.5"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.7"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                      <span>{d.label}</span>
+                      <span style={{ fontWeight: 400, color: 'var(--text-3)' }}>{d.count}</span>
+                    </button>
+                  )
+                }
+                const it = d.item
+                const i = d.idx
                 const compact = view === 'compact'
                 return (
                   <div

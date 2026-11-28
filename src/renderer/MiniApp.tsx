@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FileRow } from '../shared/types'
 import FileIcon from './components/FileIcon'
 import { FolderGlyph } from './components/Glyph'
-import { fmtSize } from './hooks'
+import { fmtSize, seedIcons } from './hooks'
 
 type Params = { key: string; folder: string }
 
@@ -36,6 +36,7 @@ export default function Mini(): JSX.Element {
   const load = useCallback(async (): Promise<void> => {
     const d = await window.api.mini.data(key)
     if (d.mode === 'folder') {
+      seedIcons(d.icons)
       setFiles(d.files ?? [])
     } else {
       setRecent(d.recent ?? [])
@@ -46,14 +47,11 @@ export default function Mini(): JSX.Element {
   }, [key])
 
   useEffect(() => {
-    void window.api.theme.resolved().then((r) => {
-      document.documentElement.dataset['theme'] = r
-    })
+    // 主题用启动快照立即就位，避免首帧浅色再跳深色
+    document.documentElement.dataset['theme'] = window.api.boot.theme
+    document.documentElement.dataset['reduce'] = window.api.boot.reduceMotion ? '1' : '0'
     const offTheme = window.api.theme.onChange(({ resolved }) => {
       document.documentElement.dataset['theme'] = resolved
-    })
-    void window.api.settings.get().then((s) => {
-      document.documentElement.dataset['reduce'] = s.reduceMotion ? '1' : '0'
     })
     void load()
     const offFs = window.api.fs.onChange(() => void load())

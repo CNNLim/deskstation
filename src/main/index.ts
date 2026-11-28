@@ -1,6 +1,7 @@
 import { app, BrowserWindow, shell, nativeTheme, globalShortcut } from 'electron'
 import { join } from 'node:path'
 import { readdir, stat } from 'node:fs/promises'
+import { appendFileSync } from 'node:fs'
 import os from 'node:os'
 import { appPaths } from './paths'
 import {
@@ -34,7 +35,7 @@ import {
 } from './mini'
 import { createTray, refreshTray, destroyTray, hasTray, type TrayCtx } from './tray'
 import { watchMany, type WatchHandle } from './watcher'
-import { forgetIconsIn } from './icons'
+import { getIcons, forgetIconsIn, initIconCache } from './icons'
 import type { IndexState, IndexScope, ThemeSource } from '../shared/types'
 import { profileForCores, normalizeScope } from '../shared/types'
 
@@ -366,13 +367,25 @@ function scheduleAutoOrganize(): void {
 /** 串行执行：并发跑会出现同一文件被记账多次 */
 async function runAutoOrganize(): Promise<void> {
   if (organizing) return
-  if (getSetting(db, 'organizeMode') !== 'auto') return
+  const modeNow = getSetting(db, 'organizeMode')
+  if (modeNow !== 'auto') return
+  // fail-safe：快照没准备好（null 或空）就一律不搬。
+  // 空集合等于「没有排除项」，一旦快照读取失败就会把所有存量文件都搬走——
+  // 这种事已经发生过（1.bmp 和安装说明被搬进收纳箱），所以这里必须宁可不动。
+  if (!autoSnapshot || autoSnapshot.size === 0) {
+    await takeDesktopSnapshot()
+    if (!autoSnapshot || autoSnapshot.size === 0) {
+      logOrganize(`跳过：快照为空（无法区分“桌面为空”与“读取失败”）`)
+      return
+    }
+  }
   organizing = true
   try {
     const r = await applyOrganize(db, paths.desktop, paths.inbox, undefined, {
       minAgeMs: 4000,
-      exclude: autoSnapshot ?? undefined,
+      exclude: autoSnapshot,
     })
+    logOrganize(`执行完毕 mode=${modeNow} 快照=${autoSnapshot.size} 搬走=${r.moved} 跳过=${r.skipped} 失败=${r.failed}`)
     if (r.moved > 0) {
       for (const w of BrowserWindow.getAllWindows()) {
         w.webContents.send('organize:auto', { moved: r.moved })
@@ -454,6 +467,25 @@ function showMainWindow(): void {
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show()
   mainWindow.focus()
+}
+
+/** 收纳相关事件写日志：出问题时能回溯「谁在什么时候搬了什么」 */
+function logOrganize(msg: string): void {
+  try {
+    appendFileSync(join(paths.dataDir, 'organize.log'), `${new Date().toISOString()}  ${msg}\n`)
+  } catch {
+    /* 日志失败不影响功能 */
+  }
+}
+
+/** 预热某个目录的图标缓存（取图标要起进程，先用掉这段时间，列表就不会等它） */async function warmDirIcons(dir: string): Promise<void> {
+  try {
+    const rows = await readDirLive(dir)
+    const targets = rows.filter((r) => !r.isDir).slice(0, 80).map((r) => r.path)
+    if (targets.length > 0) await getIcons(targets, 'normal')
+  } catch {
+    /* 预热失败不影响功能 */
+  }
 }
 
 function miniCtx(): { db: typeof db; preloadPath: string; rendererUrl?: string } {
@@ -555,6 +587,14 @@ if (!gotLock) {
     })
 
     mainWindow = createMainWindow()
+
+    // 图标磁盘缓存：第二次之后启动不用再起 PowerShell，列表能立刻带图标
+    initIconCache(paths.dataDir)
+
+    // 主窗口一建好就预热桌面/收纳箱的图标：
+    // 取图标要起一个 PowerShell 进程（约 400ms），预热之后首次列表就能秒回，不会「先空一下」。
+    void warmDirIcons(paths.desktop)
+    void warmDirIcons(paths.inbox)
 
     // 主窗口就绪后再建小窗 / 托盘 / 热键（这三样都只建一次）
     createMini()

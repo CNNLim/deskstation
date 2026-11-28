@@ -12,6 +12,19 @@
 import { _electron as electron } from 'playwright'
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+
+// 启动前先把「已钉住」清空：否则上次运行残留的面板会让右键菜单变成「关闭」，
+// 测试就会误判为功能失效（这属于测试前置状态问题，不是产品问题）。
+try {
+  const dbPath = join(process.env.USERPROFILE, 'DeskStation', 'data', 'index.db')
+  const db = new DatabaseSync(dbPath)
+  db.prepare("INSERT INTO settings(key,value) VALUES('miniPinned','[]') ON CONFLICT(key) DO UPDATE SET value='[]'").run()
+  db.close()
+  console.log('[setup] 已清空 miniPinned')
+} catch (e) {
+  console.log('[setup] 清空 miniPinned 失败:', String(e).slice(0, 80))
+}
 
 const parent = join(process.env.USERPROFILE, 'Desktop')
 const folderName = 'ZZTEST-文件夹面板'
@@ -42,9 +55,12 @@ async function launch() {
 
 let { app, main } = await launch()
 
-// 先清掉历史钉住，保证干净起点
-await main.evaluate(() => window.api.settings.set('miniPinned', '[]'))
-await main.waitForTimeout(300)
+// 再确认一次（应用内接口），保证渲染层读到的 pinned 也是空的
+await main.evaluate(async () => {
+  const p = await window.api.mini.pinned()
+  for (const f of p) await window.api.mini.unpin(f)
+})
+await main.waitForTimeout(500)
 
 console.log('=== 1. 主界面定位到桌面并右键目标文件夹 ===')
 await main.locator('aside').getByRole('button', { name: /^桌面/ }).first().click()

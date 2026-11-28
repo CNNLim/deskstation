@@ -57,8 +57,12 @@ console.log('[auto] 已放置「预先存在」文件与文件夹')
 const baseNames = readdirSync(desk).filter((n) => !n.startsWith('ZZTEST'))
 
 // 1. 切到自动模式（此刻桌面上有什么，就都被豁免）
+//    强化断言：记录切换那一刻桌面上的**全部**文件，跑完必须一个不少。
+//    （曾经因为快照读取失败变成空集合，把 1.bmp 和安装说明都搬走了）
+const deskBeforeAuto = readdirSync(desk).filter((n) => !n.startsWith('ZZTEST'))
+console.log('[auto] 切到自动前桌面文件数:', deskBeforeAuto.length)
 await page.evaluate(() => window.api.settings.set('organizeMode', 'auto'))
-await page.waitForTimeout(1200)
+await page.waitForTimeout(1500)
 const mode = await page.evaluate(() => window.api.settings.get().then((s) => s.organizeMode))
 console.log('[auto] 模式已切到:', mode)
 
@@ -87,6 +91,9 @@ const newMoved = !existsSync(newFile)
 const preStayed = existsSync(preFile)
 const dirStayed = existsSync(dirProbe)
 const baseStayed = baseNames.every((n) => existsSync(join(desk, n)))
+// 切换那一刻桌面上的所有文件，跑完必须仍在（防「快照为空导致误搬存量文件」）
+const survivors = deskBeforeAuto.filter((n) => existsSync(join(desk, n)))
+const allSurvived = survivors.length === deskBeforeAuto.length
 const inboxHasNew = existsSync(inbox) && readdirSync(inbox).some((n) => n.includes('之后出现'))
 const toastShown = toastSeen
 const ledger = await page.evaluate(() => window.api.organize.list())
@@ -98,6 +105,7 @@ console.log('[auto] 新文件已被搬走:', newMoved)
 console.log('[auto] 预先存在的文件仍在桌面:', preStayed)
 console.log('[auto] 文件夹仍在桌面:', dirStayed)
 console.log('[auto] 基线项全部未动:', baseStayed)
+console.log('[auto] 切换时桌面文件全部存活:', allSurvived, `(${survivors.length}/${deskBeforeAuto.length})`)
 console.log('[auto] 收纳箱里能查到新文件:', inboxHasNew)
 console.log('[auto] 界面提示:', toastShown)
 console.log('[auto] 新文件记账条数:', newRecords, '（应为 1，不能重复）')
@@ -133,6 +141,7 @@ console.log(
       preExistingStayed: preStayed,
       dirStayed,
       baselineStayed: baseStayed,
+      allPreExistingSurvived: allSurvived,
       inboxHasNew,
       toastShown,
       ledgerRecordsForNew: newRecords,

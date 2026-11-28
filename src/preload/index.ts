@@ -4,6 +4,15 @@ import { contextBridge, ipcRenderer } from 'electron'
  * 渲染进程唯一的通道。键必须与主进程 ipc.ts 的 handler 一一对应。
  */
 const api = {
+  // 同步读启动快照：让界面首帧就用对主题/视图，避免「先按默认画一遍再跳」
+  boot: ipcRenderer.sendSync('boot:snapshot') as {
+    theme: 'light' | 'dark'
+    viewMode: 'list' | 'compact' | 'icon'
+    iconSize: 'sm' | 'md' | 'lg'
+    sidebarCollapsed: boolean
+    reduceMotion: boolean
+  },
+
   paths: () => ipcRenderer.invoke('app:paths'),
 
   index: {
@@ -29,8 +38,7 @@ const api = {
   },
 
   search: (q: string) => ipcRenderer.invoke('search:query', q),
-  listDir: (parent: string) => ipcRenderer.invoke('file:list', parent),
-  recent: () => ipcRenderer.invoke('file:recent'),
+  listDir: (parent: string) => ipcRenderer.invoke('file:list', parent),  recent: () => ipcRenderer.invoke('file:recent'),
   open: (p: string) => ipcRenderer.invoke('file:open', p),
   reveal: (p: string) => ipcRenderer.invoke('file:reveal', p),
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),

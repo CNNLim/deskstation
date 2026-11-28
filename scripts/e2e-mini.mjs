@@ -34,9 +34,20 @@ async function launch() {
 
 let { app, main } = await launch()
 
+// 测试自净：把上次运行残留的文件夹面板逐个取消钉住，并确保默认小窗开启。
+// 注意：必须用 mini.unpin（会真正关窗并清列表），settings 里那个键只是兜底。
+await main.evaluate(async () => {
+  const pinned = await window.api.mini.pinned()
+  for (const f of pinned) await window.api.mini.unpin(f)
+  await window.api.settings.set('miniEnabled', true)
+})
+await app.close()
+await new Promise((r) => setTimeout(r, 2500))
+;({ app, main } = await launch())
+
 console.log('=== 1. 窗口数量与识别 ===')
 const windows = app.windows()
-const miniPage = windows.find((w) => w.url().includes('mini.html'))
+const miniPage = windows.find((w) => w.url().includes('mini.html') && !w.url().includes('folder='))
 const mainPage = windows.find((w) => !w.url().includes('mini.html'))
 check('启动后有主界面窗口', !!mainPage, mainPage ? 'ok' : '缺失')
 check('启动后有独立小窗', !!miniPage, miniPage ? 'ok' : '缺失')
@@ -53,7 +64,7 @@ await miniPage.waitForTimeout(2500)
 console.log('\n=== 2. 窗口属性（读主进程真实状态）===')
 const flags = await app.evaluate(({ BrowserWindow, screen }) => {
   const all = BrowserWindow.getAllWindows()
-  const mini = all.find((w) => w.webContents.getURL().includes('mini.html'))
+  const mini = all.find((w) => w.webContents.getURL().includes('mini.html') && !w.webContents.getURL().includes('folder='))
   if (!mini) return null
   const b = mini.getBounds()
   const area = screen.getPrimaryDisplay().workArea
@@ -84,7 +95,7 @@ await miniPage.evaluate(() => window.api.settings.set('miniResetPos', true))
 await miniPage.waitForTimeout(700)
 
 const pos = await app.evaluate(({ BrowserWindow, screen }) => {
-  const mini = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('mini.html'))
+  const mini = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('mini.html') && !w.webContents.getURL().includes('folder='))
   return { bounds: mini.getBounds(), workArea: screen.getPrimaryDisplay().workArea }
 })
 console.log('  复位后: ' + JSON.stringify(pos))
@@ -150,7 +161,7 @@ console.log('\n=== 6. 收起按钮 ===')
 await miniPage.locator('.mini-header-close, .mini-drag button').last().click()
 await miniPage.waitForTimeout(800)
 const afterHide = await app.evaluate(({ BrowserWindow }) => {
-  const mini = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('mini.html'))
+  const mini = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('mini.html') && !w.webContents.getURL().includes('folder='))
   return mini ? mini.isVisible() : null
 })
 check('点收起后小窗隐藏', afterHide === false, `visible=${afterHide}`)
@@ -166,12 +177,12 @@ check('Ctrl+Shift+Space 已注册', hotkeys.showMain)
 console.log('\n=== 8. 位置记忆 ===')
 // 先显示回来，再移动
 await app.evaluate(({ BrowserWindow }) => {
-  const mini = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('mini.html'))
+  const mini = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('mini.html') && !w.webContents.getURL().includes('folder='))
   mini?.showInactive()
 })
 await miniPage.waitForTimeout(600)
 const moved = await app.evaluate(({ BrowserWindow }) => {
-  const mini = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('mini.html'))
+  const mini = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('mini.html') && !w.webContents.getURL().includes('folder='))
   mini.setBounds({ x: 120, y: 160, width: 300, height: mini.getBounds().height })
   return mini.getBounds()
 })
@@ -184,7 +195,7 @@ await new Promise((r) => setTimeout(r, 1500))
 console.log('\n=== 9. 重启后位置恢复 ===')
 ;({ app, main } = await launch())
 const restored = await app.evaluate(({ BrowserWindow }) => {
-  const mini = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('mini.html'))
+  const mini = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('mini.html') && !w.webContents.getURL().includes('folder='))
   return mini ? mini.getBounds() : null
 })
 console.log('  重启后: ' + JSON.stringify(restored))

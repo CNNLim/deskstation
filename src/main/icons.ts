@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import { stat, writeFile, mkdir } from 'node:fs/promises'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
@@ -17,6 +18,47 @@ import { tmpdir } from 'node:os'
  */
 const cache = new Map<string, string>()
 const failed = new Set<string>()
+
+// ── 磁盘缓存 ──
+// 每次启动都重新起 PowerShell 取图标要 400~500ms，这是「刚打开要刷一下」的主因。
+// 把图标落到磁盘，第二次之后启动直接读盘，列表能立刻出图标。
+type DiskEntry = { m: number; s: number; d: string }
+let diskMap: Record<string, DiskEntry> | null = null
+let diskPath: string | null = null
+let saveTimer: NodeJS.Timeout | null = null
+
+export function initIconCache(dir: string): void {
+  diskPath = join(dir, 'icon-cache.json')
+  try {
+    // 同步读一次：初始化阶段只有一次，换来后续全部命中
+    const raw = readFileSync(diskPath, 'utf8')
+    const parsed = JSON.parse(raw)
+    diskMap = parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    diskMap = {}
+  }
+}
+
+function diskKey(p: string, size: IconSize): string {
+  return `${size}|${p.toLowerCase()}`
+}
+
+function scheduleSave(): void {
+  if (!diskPath || !diskMap) return
+  if (saveTimer) clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => {
+    try {
+      // 控制体积：最多留 4000 条，超了丢掉最早的一批
+      const keys = Object.keys(diskMap!)
+      if (keys.length > 4000) {
+        for (const k of keys.slice(0, keys.length - 4000)) delete diskMap![k]
+      }
+      writeFileSync(diskPath!, JSON.stringify(diskMap))
+    } catch {
+      /* 写失败不影响使用 */
+    }
+  }, 800)
+}
 
 export type IconSize = 'normal' | 'large'
 
@@ -102,29 +144,60 @@ export async function getIcons(
   size: IconSize,
 ): Promise<Record<string, string>> {
   const out: Record<string, string> = {}
-  const need: string[] = []
+  const unknown: string[] = []
 
   for (const p of paths) {
     const k = keyOf(size, p)
     const hit = cache.get(k)
     if (hit) out[p] = hit
-    else if (!failed.has(k)) need.push(p)
+    else if (!failed.has(k)) unknown.push(p)
   }
-  if (need.length === 0) return out
+  if (unknown.length === 0) return out
 
-  const batch = await extractBatch(need)
+  // 第二轮：磁盘缓存（校验 mtime + 大小，文件变了就当没命中）
+  const stats = await Promise.all(unknown.map((p) => stat(p).catch(() => null)))
+  const statOf = new Map<string, { m: number; s: number }>()
+  const stillNeed: string[] = []
 
-  for (let i = 0; i < need.length; i++) {
-    const p = need[i]!
+  unknown.forEach((p, i) => {
+    const st = stats[i]
+    if (!st) {
+      failed.add(keyOf(size, p))
+      return
+    }
+    statOf.set(p, { m: Math.floor(st.mtimeMs), s: st.size })
+    const e = diskMap?.[diskKey(p, size)]
+    if (e && e.m === Math.floor(st.mtimeMs) && e.s === st.size && e.d.length > 32) {
+      const url = `data:image/png;base64,${e.d}`
+      cache.set(keyOf(size, p), url)
+      out[p] = url
+    } else {
+      stillNeed.push(p)
+    }
+  })
+
+  if (stillNeed.length === 0) return out
+
+  // 第三轮：真正去问系统
+  const batch = await extractBatch(stillNeed)
+  let added = false
+  for (let i = 0; i < stillNeed.length; i++) {
+    const p = stillNeed[i]!
     const b64 = batch[i] ?? ''
     if (b64.length > 32) {
       const url = `data:image/png;base64,${b64}`
       cache.set(keyOf(size, p), url)
       out[p] = url
+      const st = statOf.get(p)
+      if (diskMap && st) {
+        diskMap[diskKey(p, size)] = { m: st.m, s: st.s, d: b64 }
+        added = true
+      }
     } else {
       failed.add(keyOf(size, p))
     }
   }
+  if (added) scheduleSave()
 
   return out
 }

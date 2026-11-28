@@ -130,6 +130,76 @@ export function serializeLocations(list: SidebarLocation[]): string {
   return JSON.stringify(list.map((x) => ({ label: x.label, path: x.path })))
 }
 
+// ── 文档分类（收纳箱里按类型分组，方便直接拿取）──
+export const CATEGORY_ORDER = ['pdf', 'word', 'excel', 'ppt', 'image', 'archive', 'other'] as const
+export type DocCategory = (typeof CATEGORY_ORDER)[number]
+
+export const CATEGORY_LABEL: Record<DocCategory, string> = {
+  pdf: 'PDF',
+  word: 'Word 文档',
+  excel: 'Excel 表格',
+  ppt: 'PPT 演示',
+  image: '图片',
+  archive: '压缩包',
+  other: '其他',
+}
+
+const EXT_TO_CATEGORY: Record<string, DocCategory> = {
+  '.pdf': 'pdf',
+  '.doc': 'word',
+  '.docx': 'word',
+  '.rtf': 'word',
+  '.odt': 'word',
+  '.wps': 'word',
+  '.xls': 'excel',
+  '.xlsx': 'excel',
+  '.xlsm': 'excel',
+  '.csv': 'excel',
+  '.et': 'excel',
+  '.ppt': 'ppt',
+  '.pptx': 'ppt',
+  '.pps': 'ppt',
+  '.ppsx': 'ppt',
+  '.dps': 'ppt',
+  '.png': 'image',
+  '.jpg': 'image',
+  '.jpeg': 'image',
+  '.gif': 'image',
+  '.bmp': 'image',
+  '.webp': 'image',
+  '.svg': 'image',
+  '.tif': 'image',
+  '.tiff': 'image',
+  '.heic': 'image',
+  '.zip': 'archive',
+  '.rar': 'archive',
+  '.7z': 'archive',
+  '.tar': 'archive',
+  '.gz': 'archive',
+}
+
+export function docCategory(ext: string): DocCategory {
+  return EXT_TO_CATEGORY[ext.toLowerCase()] ?? 'other'
+}
+
+/** 把文件按类分组，保持 CATEGORY_ORDER 顺序，空组不返回 */
+export function groupByCategory<T extends { ext: string; isDir: boolean }>(
+  items: T[],
+): { category: DocCategory; label: string; items: T[] }[] {
+  const buckets = new Map<DocCategory, T[]>()
+  for (const it of items) {
+    const c: DocCategory = it.isDir ? 'other' : docCategory(it.ext)
+    const arr = buckets.get(c)
+    if (arr) arr.push(it)
+    else buckets.set(c, [it])
+  }
+  return CATEGORY_ORDER.filter((c) => (buckets.get(c)?.length ?? 0) > 0).map((c) => ({
+    category: c,
+    label: CATEGORY_LABEL[c],
+    items: buckets.get(c)!,
+  }))
+}
+
 /** 收纳白名单决策的纯函数输入 */
 export type DecideInput = {
   path: string

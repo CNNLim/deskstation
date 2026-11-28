@@ -8,6 +8,14 @@ import type {
 } from '../shared/types'
 
 export type Api = {
+  /** 启动快照：同步取得，让首帧就用对的主题与视图，避免二次重排 */
+  boot: {
+    theme: 'light' | 'dark'
+    viewMode: 'list' | 'compact' | 'icon'
+    iconSize: 'sm' | 'md' | 'lg'
+    sidebarCollapsed: boolean
+    reduceMotion: boolean
+  }
   paths: () => Promise<{ desktop: string; dataDir: string; inbox: string }>
   index: {
     state: () => Promise<IndexState>
@@ -29,7 +37,7 @@ export type Api = {
     onChange: (cb: (s: { dir: string }) => void) => () => void
   }
   search: (q: string) => Promise<SearchHit[]>
-  listDir: (parent: string) => Promise<FileRow[]>
+  listDir: (parent: string) => Promise<{ rows: FileRow[]; icons: Record<string, string> }>
   recent: () => Promise<FileRow[]>
   open: (p: string) => Promise<{ ok: boolean; error?: string }>
   reveal: (p: string) => Promise<{ ok: boolean }>
@@ -75,6 +83,7 @@ export type Api = {
       apps?: FileRow[]
       folder?: string
       files?: FileRow[]
+      icons?: Record<string, string>
       todayMoved: number
     }>
     hide: (key?: string) => Promise<{ ok: boolean }>

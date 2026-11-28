@@ -26,9 +26,8 @@ export default function App(): JSX.Element {
   }, [query])
 
   useEffect(() => {
-    void window.api.settings.get().then((s) => {
-      document.documentElement.dataset['reduce'] = s.reduceMotion ? '1' : '0'
-    })
+    // 减少动效同样用启动快照，避免首帧先播动画再被关掉
+    document.documentElement.dataset['reduce'] = window.api.boot.reduceMotion ? '1' : '0'
   }, [])
 
   // 自动收纳发生时给一句不打扰的提示

@@ -4,6 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>桌面工作站 · 小窗</title>
+    <script>
+      // 同上：首帧就定主题，避免浅色闪一下变深色
+      try {
+        var b = window.api && window.api.boot
+        if (b) {
+          document.documentElement.dataset.theme = b.theme
+          document.documentElement.dataset.reduce = b.reduceMotion ? '1' : '0'
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body class="mini-body">
     <div id="root"></div>

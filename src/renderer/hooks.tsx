@@ -58,7 +58,9 @@ export type UseListResult = {
 /** 统一的列表取数：空查询走目录列举，有查询走搜索 */
 export function useList(parent: string | null, query: string): UseListResult {
   const [items, setItems] = useState<Item[]>([])
-  const [loading, setLoading] = useState(false)
+  // 初始就是「加载中」：否则首帧会先渲染一次「这个文件夹是空的」，
+  // 再过半秒被真实列表替换——用户看到的就是「刷新了一下」。
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [nonce, setNonce] = useState(0)
 
@@ -68,6 +70,8 @@ export function useList(parent: string | null, query: string): UseListResult {
     let alive = true
     const q = query.trim()
     if (!q && !parent) {
+      // 目录还没确定（启动瞬间）：保持「加载中」，让骨架屏撑着，
+      // 不要把 loading 置 false，否则会先闪一帧空状态
       setItems([])
       return
     }
@@ -75,10 +79,21 @@ export function useList(parent: string | null, query: string): UseListResult {
     setError(null)
     const run = async (): Promise<void> => {
       try {
-        const data = q ? await window.api.search(q) : await window.api.listDir(parent as string)
-        if (alive) {
-          setItems(data as Item[])
-          setLoading(false)
+        if (q) {
+          const data = await window.api.search(q)
+          if (alive) {
+            setItems(data as Item[])
+            setLoading(false)
+          }
+        } else {
+          const res = await window.api.listDir(parent as string)
+          // 列表与图标一起到达：先把图标灌进缓存，再一次性渲染，
+          // 这样首帧就有图标，不会出现「先出列表、再一块块补图标」的跳变
+          seedIcons(res.icons)
+          if (alive) {
+            setItems(res.rows as Item[])
+            setLoading(false)
+          }
         }
       } catch (e) {
         if (alive) {
@@ -116,18 +131,13 @@ export function useIndexState(): IndexState {
 
 export function useThemeSync(): void {
   useEffect(() => {
-    let alive = true
-    const apply = (resolved: 'light' | 'dark'): void => {
+    // 启动快照里已经带了主题：先同步落地，页面首帧就是对的颜色，
+    // 不再「先白后黑」闪一下；之后只跟随系统变化。
+    document.documentElement.dataset['theme'] = window.api.boot.theme
+    const off = window.api.theme.onChange(({ resolved }) => {
       document.documentElement.dataset['theme'] = resolved
-    }
-    void window.api.theme.resolved().then((r) => {
-      if (alive) apply(r)
     })
-    const off = window.api.theme.onChange(({ resolved }) => apply(resolved))
-    return () => {
-      alive = false
-      off()
-    }
+    return off
   }, [])
 }
 
@@ -135,25 +145,39 @@ export function useThemeSync(): void {
 const iconCache = new Map<string, string>()
 const iconTried = new Set<string>()
 
+/** 把「某目录的图标」一次性灌入缓存（列表接口会连图标一起返回） */
+export function seedIcons(map: Record<string, string> | undefined): void {
+  if (!map) return
+  for (const [p, url] of Object.entries(map)) {
+    if (url) iconCache.set(`normal:${p}`, url)
+  }
+}
+
 /**
- * 批量取系统图标（快捷方式会是它指向的程序图标）。
- * 分片请求，先到的先显示，拿不到的保持未命中、由扩展名徽章兜底。
+ * 批量取系统图标。
+ * 关键点：命中缓存的部分在**渲染期**直接返回，不等 effect，
+ * 这样首帧就带图标；只有未命中的才异步补。
  */
 export function useFileIcons(paths: string[], size: 'normal' | 'large'): Record<string, string> {
-  const [map, setMap] = useState<Record<string, string>>({})
+  const [extra, setExtra] = useState<Record<string, string>>({})
   const key = `${size}|${paths.join('\u0000')}`
+
+  const merged = useMemo(() => {
+    const m: Record<string, string> = {}
+    for (const p of paths) {
+      const v = iconCache.get(`${size}:${p}`)
+      if (v) m[p] = v
+    }
+    return { ...m, ...extra }
+  }, [key, extra, size])
 
   useEffect(() => {
     let alive = true
-    const hit: Record<string, string> = {}
     const need: string[] = []
     for (const p of paths) {
       const k = `${size}:${p}`
-      const v = iconCache.get(k)
-      if (v) hit[p] = v
-      else if (!iconTried.has(k)) need.push(p)
+      if (!iconCache.has(k) && !iconTried.has(k)) need.push(p)
     }
-    if (Object.keys(hit).length > 0) setMap((m) => ({ ...m, ...hit }))
     if (need.length === 0) return
 
     void (async () => {
@@ -164,7 +188,7 @@ export function useFileIcons(paths: string[], size: 'normal' | 'large'): Record<
           const got = await window.api.icons(chunk, size)
           for (const [p, v] of Object.entries(got)) iconCache.set(`${size}:${p}`, v)
           if (!alive) return
-          if (Object.keys(got).length > 0) setMap((m) => ({ ...m, ...got }))
+          if (Object.keys(got).length > 0) setExtra((m) => ({ ...m, ...got }))
         } catch {
           /* 忽略，继续下一片 */
         }
@@ -176,7 +200,7 @@ export function useFileIcons(paths: string[], size: 'normal' | 'large'): Record<
     }
   }, [key, size])
 
-  return map
+  return merged
 }
 
 export function useToast(): {

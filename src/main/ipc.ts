@@ -32,6 +32,17 @@ export type Ctx = {
 export function registerIpc(ctx: Ctx): void {
   const { db, paths } = ctx
 
+  // 同步快照：preload 在页面脚本前读走，首帧就能用对主题/视图，避免「先按默认画一遍再跳」
+  ipcMain.on('boot:snapshot', (e) => {
+    e.returnValue = {
+      theme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
+      viewMode: (getSetting(db, 'viewMode') as ViewMode) ?? 'list',
+      iconSize: (getSetting(db, 'iconSize') as IconSize) ?? 'md',
+      sidebarCollapsed: getSetting(db, 'sidebarCollapsed') === '1',
+      reduceMotion: getSetting(db, 'reduceMotion') === '1',
+    }
+  })
+
   ipcMain.handle('app:paths', () => ({
     desktop: paths.desktop,
     dataDir: paths.dataDir,
@@ -73,7 +84,7 @@ export function registerIpc(ctx: Ctx): void {
   })
 
   ipcMain.handle('file:list', async (_e, parent: unknown) => {
-    if (typeof parent !== 'string') return []
+    if (typeof parent !== 'string') return { rows: [], icons: {} }
     // 浏览一律以磁盘为准：索引只用于搜索，不能拿它当目录真相，
     // 否则删掉的文件会以「幽灵行」留在界面上。
     const live = await readDirLive(parent)
@@ -88,7 +99,22 @@ export function registerIpc(ctx: Ctx): void {
     // 隐藏/系统条目：探测一次，记库，之后一律过滤
     const hidden = await detectHidden(parent)
     if (hidden.length > 0) markHidden(db, hidden)
-    return live.filter((r) => !isHiddenPath(db, r.path))
+    const rows = live.filter((r) => !isHiddenPath(db, r.path))
+
+    // 图标随列表一起返回：避免「先出列表、再一块块补图标」的视觉刷新。
+    // 只取前 80 个文件（可见区域足够），其余滚动时再补。
+    let icons: Record<string, string> = {}
+    try {
+      const targets = rows
+        .filter((r) => !r.isDir)
+        .slice(0, 80)
+        .map((r) => r.path)
+      if (targets.length > 0) icons = await getIcons(targets, 'normal')
+    } catch {
+      icons = {}
+    }
+
+    return { rows, icons }
   })
 
   ipcMain.handle('file:icons', async (_e, paths: unknown, size: unknown) => {
@@ -171,9 +197,16 @@ export function registerIpc(ctx: Ctx): void {
     const k = typeof key === 'string' ? key : ''
     const todayMoved = countMovesToday(db)
     if (k) {
-      // 文件夹面板：只给这个文件夹的内容
+      // 文件夹面板：只给这个文件夹的内容，图标一并带回，避免面板里图标一块块补
       const files = existsSync(k) ? await readDirLive(k) : []
-      return { mode: 'folder', folder: k, files, todayMoved }
+      let icons: Record<string, string> = {}
+      try {
+        const targets = files.filter((f) => !f.isDir).slice(0, 80).map((f) => f.path)
+        if (targets.length > 0) icons = await getIcons(targets, 'normal')
+      } catch {
+        icons = {}
+      }
+      return { mode: 'folder', folder: k, files, icons, todayMoved }
     }
     const recent = recentFiles(db, 5)
     let apps: FileRow[] = []
@@ -350,6 +383,12 @@ export function registerIpc(ctx: Ctx): void {
       setSetting(db, 'miniEnabled', value ? '1' : '0')
       if (value) showPanel('')
       else hidePanel('')
+      ctx.refreshTray?.()
+      return { ok: true }
+    }
+    if (key === 'miniPinned') {
+      // 供外部/测试整体重置钉住列表；正常增删走 mini:pin / mini:unpin
+      setSetting(db, 'miniPinned', typeof value === 'string' ? value : JSON.stringify(value ?? []))
       ctx.refreshTray?.()
       return { ok: true }
     }
