@@ -1,23 +1,117 @@
-import { app, BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow, shell, nativeTheme } from 'electron'
 import { join } from 'node:path'
+import { readdir } from 'node:fs/promises'
 import { appPaths } from './paths'
+import { openDb, addBaseline, getBaseline, getSetting, upsertFiles } from './db'
+import { registerIpc, watchNativeTheme, broadcastTheme } from './ipc'
+import { scanAll } from './scanner'
+import type { IndexState, ThemeSource } from '../shared/types'
 
 let mainWindow: BrowserWindow | null = null
+const paths = appPaths(app.getPath('home'))
+const db = openDb(paths.dbPath)
+
+const state: IndexState = {
+  phase: 'idle',
+  seen: 0,
+  total: 0,
+  startedAt: null,
+  finishedAt: null,
+  error: null,
+}
+
+let scanning = false
+let lastEmit = 0
+
+async function seedBaselineOnce(): Promise<void> {
+  if (getSetting(db, 'baselineDone') === '1') return
+  try {
+    const entries = await readdir(paths.desktop, { withFileTypes: true })
+    addBaseline(
+      db,
+      entries.map((e) => join(paths.desktop, e.name)),
+    )
+    // 基线一旦记下就不再自动重建
+    const { setSetting } = await import('./db')
+    setSetting(db, 'baselineDone', '1')
+  } catch {
+    /* 桌面读不到就先不建基线，不影响启动 */
+  }
+}
+
+function startIndex(): void {
+  if (scanning) return
+  scanning = true
+  state.phase = 'scanning'
+  state.seen = 0
+  state.startedAt = Date.now()
+  state.finishedAt = null
+  state.error = null
+
+  const emit = (force = false): void => {
+    const now = Date.now()
+    if (!force && now - lastEmit < 400) return
+    lastEmit = now
+    for (const w of BrowserWindow.getAllWindows()) {
+      w.webContents.send('index:progress', { ...state })
+    }
+  }
+  emit(true)
+
+  const root = getSetting(db, 'indexScope') ?? 'C:\\'
+
+  scanAll({
+    root,
+    noRecurse: [
+      'C:\\Windows',
+      'C:\\ProgramData',
+      'C:\\$Recycle.Bin',
+      'C:\\System Volume Information',
+      'C:\\Recovery',
+      'C:\\PerfLogs',
+    ],
+    onBatch: (rows) => {
+      try {
+        upsertFiles(db, rows)
+      } catch (e) {
+        state.error = String(e)
+      }
+      emit()
+    },
+    onProgress: (seen) => {
+      state.seen = seen
+      emit()
+    },
+  })
+    .then((r) => {
+      state.phase = 'ready'
+      state.total = r.files + r.dirs
+      state.seen = state.total
+      state.finishedAt = Date.now()
+      emit(true)
+    })
+    .catch((e) => {
+      state.phase = 'error'
+      state.error = String(e)
+      emit(true)
+    })
+    .finally(() => {
+      scanning = false
+    })
+}
 
 export function createMainWindow(): BrowserWindow {
   const win = new BrowserWindow({
-    width: 1600,
-    height: 900,
-    minWidth: 1100,
-    minHeight: 720,
+    width: 1280,
+    height: 820,
+    minWidth: 960,
+    minHeight: 620,
     show: false,
-    backgroundColor: '#00000000',
-    // Windows 11 的 Mica：取桌面壁纸色调做磨砂，系统原生材质
-    backgroundMaterial: 'mica',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#000000' : '#ffffff',
     titleBarStyle: 'hidden',
     titleBarOverlay: {
       color: '#00000000',
-      symbolColor: '#8E8E93',
+      symbolColor: nativeTheme.shouldUseDarkColors ? '#c8c8cc' : '#5a5a60',
       height: 44,
     },
     webPreferences: {
@@ -31,7 +125,6 @@ export function createMainWindow(): BrowserWindow {
   win.once('ready-to-show', () => win.show())
 
   win.webContents.setWindowOpenHandler(({ url }) => {
-    // 零联网原则：外部链接一律交给系统浏览器，应用内不开新窗
     void shell.openExternal(url)
     return { action: 'deny' }
   })
@@ -57,12 +150,22 @@ if (!gotLock) {
     }
   })
 
-  void app.whenReady().then(() => {
-    // 确保用户数据目录存在（③ 层，永不随卸载删除）
-    const p = appPaths(app.getPath('home'))
-    void p
+  void app.whenReady().then(async () => {
+    const savedTheme = (getSetting(db, 'theme') as ThemeSource) ?? 'system'
+    nativeTheme.themeSource = savedTheme
+    watchNativeTheme()
+
+    await seedBaselineOnce()
+
+    registerIpc({ db, state, paths, startIndex })
 
     mainWindow = createMainWindow()
+
+    // 窗口起来之后再开始扫，避免抢启动带宽
+    setTimeout(() => {
+      startIndex()
+      broadcastTheme()
+    }, 600)
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {

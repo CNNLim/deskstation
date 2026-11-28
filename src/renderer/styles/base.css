@@ -14,55 +14,10 @@ body,
 body {
   font-family: var(--font-ui);
   color: var(--text);
-  /* 苹果天气的做法：全幅天空渐变垫底，磨砂卡片浮在上面 */
-  background: var(--sky, #1b2a4a);
-  background-attachment: fixed;
+  background: var(--bg);
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
-}
-
-/* 一天四段天色 —— 对应的就是苹果天气里「早上泛橙、正午湛蓝、黄昏偏紫、夜里深靛」 */
-body[data-sky="dawn"] {
-  --sky: linear-gradient(160deg, #f6c6a8 0%, #c99fb5 38%, #7b8fc4 100%);
-}
-body[data-sky="day"] {
-  --sky: linear-gradient(160deg, #4a9fe0 0%, #67b3e8 40%, #9fd0f0 100%);
-}
-body[data-sky="dusk"] {
-  --sky: linear-gradient(160deg, #f09a5c 0%, #b96a86 45%, #4a4a7a 100%);
-}
-body[data-sky="night"] {
-  --sky: linear-gradient(160deg, #101a33 0%, #1c2a4d 45%, #2b3a63 100%);
-}
-
-:root[data-theme="dark"] body[data-sky="day"] {
-  --sky: linear-gradient(160deg, #16324d 0%, #1d3f60 45%, #275074 100%);
-}
-
-/* 毛玻璃面板：模糊的是窗口后面真实的内容 */
-.glass {
-  background: var(--bg-card);
-  backdrop-filter: blur(var(--blur-card)) saturate(180%);
-  border: 1px solid var(--stroke);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
-  transition:
-    transform var(--dur-hover) var(--ease-standard),
-    box-shadow var(--dur-hover) var(--ease-standard),
-    background-color var(--dur-hover) var(--ease-standard);
-}
-
-.glass--panel {
-  border-radius: var(--radius-panel);
-  background: var(--bg-panel);
-  backdrop-filter: blur(var(--blur-window)) saturate(180%);
-}
-
-/* 焦点环：禁止 outline:none 而无替代 */
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: var(--radius-ctrl);
+  font-size: 13px;
 }
 
 button {
@@ -72,12 +27,125 @@ button {
   border: none;
   cursor: pointer;
 }
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+input {
+  font: inherit;
+  color: inherit;
+}
+
+/* 焦点环：禁止 outline:none 而无替代 */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-ctrl);
+}
 
 .drag-region {
   -webkit-app-region: drag;
 }
 .no-drag {
   -webkit-app-region: no-drag;
+}
+
+/* —— 通用控件 —— */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-ctrl);
+  border: 1px solid var(--stroke);
+  background: var(--bg-card);
+  color: var(--text);
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
+}
+.btn:hover:not(:disabled) {
+  background: var(--bg-card-hover);
+}
+.btn:active:not(:disabled) {
+  background: var(--bg-active);
+}
+.btn--primary {
+  background: var(--accent);
+  border-color: transparent;
+  color: #fff;
+}
+.btn--primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+  background: var(--accent);
+}
+.btn--primary:active:not(:disabled) {
+  filter: brightness(0.94);
+  background: var(--accent);
+}
+
+.field {
+  height: 34px;
+  width: 100%;
+  padding: 0 12px;
+  border-radius: var(--radius-ctrl);
+  border: 1px solid var(--stroke);
+  background: var(--bg-card);
+  color: var(--text);
+  transition: border-color var(--dur-fast) var(--ease);
+}
+.field::placeholder {
+  color: var(--text-3);
+}
+.field:hover {
+  border-color: var(--stroke-strong);
+}
+.field:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.15);
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+/* 滚动条 */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--stroke-strong);
+  border-radius: 5px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-3);
+  background-clip: content-box;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+/* 应用内「减少动效」开关 */
+:root[data-reduce="1"] * {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

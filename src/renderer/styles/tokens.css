@@ -1,51 +1,57 @@
-/* 设计令牌 —— 规格 §20.3，两套值，切主题只改 data-theme，不换样式表 */
+/* 设计令牌 —— 纯白 / 纯黑，无彩色背景 */
 
 :root {
+  /* 让原生滚动条、输入框、下拉跟随主题，避免深色下出现白条 */
+  color-scheme: light;
+
   --radius-win: 12px;
   --radius-panel: 10px;
   --radius-card: 8px;
   --radius-ctrl: 6px;
 
-  --blur-window: 32px;
-  --blur-card: 16px;
-
-  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
-  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
-
-  --dur-raise: 180ms;
-  --dur-dismiss: 140ms;
-  --dur-tab: 220ms;
-  --dur-hover: 120ms;
-  --dur-press: 80ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --dur-slow: 220ms;
 
   --accent: #0a84ff;
-  --danger: #ff453a;
-  --success: #30d158;
-  --warning: #ff9f0a;
+  --danger: #e5484d;
+  --success: #30a46c;
+  --warning: #f5a623;
 
   --font-ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
   --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
 
-  /* 浅色 */
-  --bg-window: rgba(246, 246, 248, 0.72);
-  --bg-panel: rgba(255, 255, 255, 0.6);
-  --bg-card: rgba(255, 255, 255, 0.72);
-  --bg-card-hover: rgba(255, 255, 255, 0.88);
+  /* —— 浅色：纯白 —— */
+  --bg: #ffffff;
+  --bg-sub: #f7f7f8;
+  --bg-card: #ffffff;
+  --bg-card-hover: #f2f2f4;
+  --bg-active: #ececf0;
   --stroke: rgba(0, 0, 0, 0.08);
-  --text: rgba(0, 0, 0, 0.88);
-  --text-2: rgba(0, 0, 0, 0.55);
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.08);
-  --shadow-card-hover: 0 2px 6px rgba(0, 0, 0, 0.08), 0 16px 40px rgba(0, 0, 0, 0.12);
+  --stroke-strong: rgba(0, 0, 0, 0.14);
+  --text: #111114;
+  --text-2: #6b6b73;
+  --text-3: #9a9aa2;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.08);
+  --overlay: rgba(0, 0, 0, 0.28);
 }
 
 :root[data-theme="dark"] {
-  --bg-window: rgba(28, 28, 30, 0.72);
-  --bg-panel: rgba(44, 44, 46, 0.6);
-  --bg-card: rgba(58, 58, 60, 0.66);
-  --bg-card-hover: rgba(70, 70, 72, 0.78);
+  color-scheme: dark;
+  /* —— 深色：纯黑 —— */
+  --bg: #000000;
+  --bg-sub: #0c0c0d;
+  --bg-card: #0f0f10;
+  --bg-card-hover: #1a1a1c;
+  --bg-active: #232326;
   --stroke: rgba(255, 255, 255, 0.1);
-  --text: rgba(255, 255, 255, 0.92);
-  --text-2: rgba(255, 255, 255, 0.55);
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.45);
-  --shadow-card-hover: 0 2px 6px rgba(0, 0, 0, 0.5), 0 16px 40px rgba(0, 0, 0, 0.55);
+  --stroke-strong: rgba(255, 255, 255, 0.18);
+  --text: #f2f2f4;
+  --text-2: #9a9aa2;
+  --text-3: #6b6b73;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.6);
+  --overlay: rgba(0, 0, 0, 0.6);
 }

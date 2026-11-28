@@ -1,0 +1,148 @@
+import { ipcMain, shell, nativeTheme, BrowserWindow } from 'electron'
+import { basename } from 'node:path'
+import { stat } from 'node:fs/promises'
+import type { Db } from './db'
+import { getSetting, setSetting, listMoves, countFiles, upsertFiles } from './db'
+import { readDirLive } from './scanner'
+import { searchFiles, recent } from './search'
+import { listDir } from './db'
+import { applyOrganize, listDesktopCandidates, undoMove } from './organize'
+import type { AppSettings, IndexState, OrganizeMode, ThemeSource } from '../shared/types'
+import { DEFAULT_SETTINGS } from '../shared/types'
+import { appPaths } from './paths'
+
+export type Ctx = {
+  db: Db
+  state: IndexState
+  paths: ReturnType<typeof appPaths>
+  startIndex: () => void
+}
+
+export function registerIpc(ctx: Ctx): void {
+  const { db, paths } = ctx
+
+  ipcMain.handle('app:paths', () => ({
+    desktop: paths.desktop,
+    dataDir: paths.dataDir,
+    inbox: paths.inbox,
+  }))
+
+  ipcMain.handle('index:state', () => ctx.state)
+  ipcMain.handle('index:start', () => {
+    ctx.startIndex()
+    return ctx.state
+  })
+  ipcMain.handle('index:count', () => countFiles(db))
+
+  ipcMain.handle('search:query', (_e, q: unknown) => {
+    if (typeof q !== 'string') return []
+    const query = q.slice(0, 200)
+    return searchFiles(db, query)
+  })
+
+  ipcMain.handle('file:list', async (_e, parent: unknown) => {
+    if (typeof parent !== 'string') return []
+    const fromIndex = listDir(db, parent)
+    if (fromIndex.length > 0) return fromIndex
+    // 索引还没扫到这里：实时读盘兜底，并把结果顺手入库
+    const live = await readDirLive(parent)
+    if (live.length > 0) {
+      try {
+        upsertFiles(db, live)
+      } catch {
+        /* 入库失败不影响显示 */
+      }
+    }
+    return live
+  })
+
+  ipcMain.handle('file:recent', () => recent(db, 8))
+
+  ipcMain.handle('file:open', async (_e, target: unknown) => {
+    if (typeof target !== 'string') return { ok: false, error: '路径无效' }
+    try {
+      await stat(target)
+    } catch {
+      return { ok: false, error: '文件不存在或已被移走' }
+    }
+    const err = await shell.openPath(target)
+    return err ? { ok: false, error: err } : { ok: true }
+  })
+
+  ipcMain.handle('file:reveal', async (_e, target: unknown) => {
+    if (typeof target !== 'string') return { ok: false }
+    shell.showItemInFolder(target)
+    return { ok: true }
+  })
+
+  ipcMain.handle('organize:candidates', () => listDesktopCandidates(db, paths.desktop, paths.inbox))
+
+  ipcMain.handle('organize:apply', async (_e, only: unknown) => {
+    const onlyPaths = Array.isArray(only) ? only.filter((x): x is string => typeof x === 'string') : undefined
+    return applyOrganize(db, paths.desktop, paths.inbox, onlyPaths)
+  })
+
+  ipcMain.handle('organize:list', () => listMoves(db))
+
+  ipcMain.handle('organize:undo', async (_e, id: unknown) => {
+    if (typeof id !== 'number') return { ok: false, error: '记录无效' }
+    return undoMove(db, id)
+  })
+
+  ipcMain.handle('settings:get', (): AppSettings => ({
+    theme: (getSetting(db, 'theme') as ThemeSource) ?? DEFAULT_SETTINGS.theme,
+    organizeMode: (getSetting(db, 'organizeMode') as OrganizeMode) ?? DEFAULT_SETTINGS.organizeMode,
+    reduceMotion: getSetting(db, 'reduceMotion') === '1',
+    indexScope: getSetting(db, 'indexScope') ?? DEFAULT_SETTINGS.indexScope,
+  }))
+
+  ipcMain.handle('settings:set', (_e, key: unknown, value: unknown) => {
+    if (typeof key !== 'string') return { ok: false }
+    if (key === 'theme') {
+      const v = value as ThemeSource
+      nativeTheme.themeSource = v
+      setSetting(db, 'theme', v)
+      broadcastTheme()
+      return { ok: true }
+    }
+    if (key === 'organizeMode') {
+      setSetting(db, 'organizeMode', String(value))
+      return { ok: true }
+    }
+    if (key === 'reduceMotion') {
+      setSetting(db, 'reduceMotion', value ? '1' : '0')
+      return { ok: true }
+    }
+    if (key === 'indexScope') {
+      setSetting(db, 'indexScope', String(value))
+      return { ok: true }
+    }
+    return { ok: false }
+  })
+
+  ipcMain.handle('theme:set', (_e, v: unknown) => {
+    const source = v as ThemeSource
+    if (!['light', 'dark', 'system'].includes(source)) return { ok: false }
+    nativeTheme.themeSource = source
+    setSetting(db, 'theme', source)
+    broadcastTheme()
+    return { ok: true }
+  })
+
+  ipcMain.handle('theme:resolved', () => (nativeTheme.shouldUseDarkColors ? 'dark' : 'light'))
+}
+
+export function broadcastTheme(): void {
+  const resolved = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+  for (const w of BrowserWindow.getAllWindows()) {
+    w.webContents.send('theme:changed', { resolved })
+  }
+}
+
+export function watchNativeTheme(): void {
+  nativeTheme.on('updated', broadcastTheme)
+}
+
+export function nameOf(p: string): string {
+  return basename(p)
+}

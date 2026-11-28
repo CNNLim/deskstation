@@ -1,11 +1,49 @@
-import { contextBridge } from 'electron'
+import { contextBridge, ipcRenderer } from 'electron'
 
 /**
- * 渲染进程没有任何 node 权限。
- * 这里的键在 M1 后续任务（Task 8）里逐个补齐，且必须与 src/shared/ipc.ts 一一对应。
+ * 渲染进程唯一的通道。键必须与主进程 ipc.ts 的 handler 一一对应。
  */
 const api = {
-  ping: (): string => 'pong',
+  paths: () => ipcRenderer.invoke('app:paths'),
+
+  index: {
+    state: () => ipcRenderer.invoke('index:state'),
+    start: () => ipcRenderer.invoke('index:start'),
+    count: () => ipcRenderer.invoke('index:count'),
+    onProgress: (cb: (s: unknown) => void) => {
+      const h = (_e: unknown, s: unknown): void => cb(s)
+      ipcRenderer.on('index:progress', h)
+      return () => ipcRenderer.removeListener('index:progress', h)
+    },
+  },
+
+  search: (q: string) => ipcRenderer.invoke('search:query', q),
+  listDir: (parent: string) => ipcRenderer.invoke('file:list', parent),
+  recent: () => ipcRenderer.invoke('file:recent'),
+  open: (p: string) => ipcRenderer.invoke('file:open', p),
+  reveal: (p: string) => ipcRenderer.invoke('file:reveal', p),
+
+  organize: {
+    candidates: () => ipcRenderer.invoke('organize:candidates'),
+    apply: (only?: string[]) => ipcRenderer.invoke('organize:apply', only),
+    list: () => ipcRenderer.invoke('organize:list'),
+    undo: (id: number) => ipcRenderer.invoke('organize:undo', id),
+  },
+
+  settings: {
+    get: () => ipcRenderer.invoke('settings:get'),
+    set: (k: string, v: unknown) => ipcRenderer.invoke('settings:set', k, v),
+  },
+
+  theme: {
+    set: (v: string) => ipcRenderer.invoke('theme:set', v),
+    resolved: () => ipcRenderer.invoke('theme:resolved'),
+    onChange: (cb: (s: { resolved: string }) => void) => {
+      const h = (_e: unknown, s: { resolved: string }): void => cb(s)
+      ipcRenderer.on('theme:changed', h)
+      return () => ipcRenderer.removeListener('theme:changed', h)
+    },
+  },
 }
 
 contextBridge.exposeInMainWorld('api', api)

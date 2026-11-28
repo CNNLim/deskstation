@@ -1,14 +1,10 @@
 import { useEffect, useState } from 'react'
+import Browse from './pages/Browse'
+import Organize from './pages/Organize'
+import Settings from './pages/Settings'
+import { useIndexState, useThemeSync, useToast } from './hooks'
 
-type Sky = 'dawn' | 'day' | 'dusk' | 'night'
 type Tab = 'browse' | 'organize' | 'settings'
-
-function skyOf(hour: number): Sky {
-  if (hour >= 5 && hour < 8) return 'dawn'
-  if (hour >= 8 && hour < 17) return 'day'
-  if (hour >= 17 && hour < 20) return 'dusk'
-  return 'night'
-}
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'browse', label: '浏览' },
@@ -18,81 +14,125 @@ const TABS: { id: Tab; label: string }[] = [
 
 export default function App(): JSX.Element {
   const [tab, setTab] = useState<Tab>('browse')
-  const [sky, setSky] = useState<Sky>('day')
+  const [query, setQuery] = useState('')
+  const st = useIndexState()
+  const { show, node } = useToast()
+  useThemeSync()
 
   useEffect(() => {
-    const apply = (): void => setSky(skyOf(new Date().getHours()))
-    apply()
-    const t = window.setInterval(apply, 60_000)
-    return () => window.clearInterval(t)
+    if (query.trim()) setTab('browse')
+  }, [query])
+
+  useEffect(() => {
+    void window.api.settings.get().then((s) => {
+      document.documentElement.dataset['reduce'] = s.reduceMotion ? '1' : '0'
+    })
   }, [])
 
-  useEffect(() => {
-    document.body.dataset['sky'] = sky
-  }, [sky])
+  const openFile = async (p: string): Promise<void> => {
+    const r = await window.api.open(p)
+    if (!r.ok) show(r.error ?? '打不开')
+  }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      {/* 标题栏：可拖拽，给 Win11 的系统按钮留出 138px */}
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--bg)' }}>
       <header
         className="drag-region"
         style={{
           height: 44,
+          flexShrink: 0,
           display: 'flex',
           alignItems: 'center',
+          gap: 14,
           paddingLeft: 16,
           paddingRight: 150,
-          flexShrink: 0,
+          borderBottom: '1px solid var(--stroke)',
         }}
       >
-        <span style={{ fontSize: 13, fontWeight: 600, letterSpacing: 0.2 }}>桌面工作站</span>
-        <nav className="no-drag" style={{ display: 'flex', gap: 4, marginLeft: 24 }}>
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              aria-current={tab === t.id ? 'page' : undefined}
-              style={{
-                fontSize: 13,
-                padding: '5px 12px',
-                borderRadius: 6,
-                color: tab === t.id ? 'var(--text)' : 'var(--text-2)',
-                background: tab === t.id ? 'var(--bg-card)' : 'transparent',
-                transition: 'background-color var(--dur-hover) var(--ease-standard)',
-              }}
-            >
-              {t.label}
-            </button>
-          ))}
+        <span style={{ fontSize: 12.5, fontWeight: 600, letterSpacing: 0.2, flexShrink: 0 }}>
+          桌面工作站
+        </span>
+
+        <nav className="no-drag" style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
+          {TABS.map((t) => {
+            const active = tab === t.id
+            return (
+              <button
+                key={t.id}
+                onClick={() => setTab(t.id)}
+                aria-current={active ? 'page' : undefined}
+                style={{
+                  fontSize: 12.5,
+                  padding: '5px 11px',
+                  borderRadius: 6,
+                  color: active ? 'var(--text)' : 'var(--text-2)',
+                  background: active ? 'var(--bg-active)' : 'transparent',
+                  transition: 'background-color var(--dur-fast) var(--ease)',
+                }}
+              >
+                {t.label}
+              </button>
+            )
+          })}
         </nav>
+
+        <input
+          className="no-drag field"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="搜文件、找软件…（3 个字以上更准）"
+          style={{ maxWidth: 340, height: 28, fontSize: 12.5 }}
+          spellCheck={false}
+        />
+
+        <div style={{ flex: 1 }} />
+
+        <StatusPill phase={st.phase} seen={st.seen} total={st.total} error={st.error} />
       </header>
 
-      <main style={{ flex: 1, padding: '8px 16px 16px', minHeight: 0 }}>
-        <section
-          className="glass glass--panel"
-          style={{
-            height: '100%',
-            padding: 28,
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'center',
-            alignItems: 'flex-start',
-            gap: 10,
-          }}
-        >
-          <div style={{ fontSize: 11, letterSpacing: 0.6, color: 'var(--text-2)', textTransform: 'uppercase' }}>
-            桌面工作站 · V1.0
-          </div>
-          <div style={{ fontSize: 44, fontWeight: 200, lineHeight: 1.05 }}>还没开始索引</div>
-          <div style={{ fontSize: 13, color: 'var(--text-2)', maxWidth: 520, lineHeight: 1.6 }}>
-            骨架已通。下一步接索引器与搜索：把 C 盘 650,300 个条目读进本地库，
-            之后你打两个字母就能直达盘里任何文件或程序。
-          </div>
-          <div style={{ fontSize: 12, color: 'var(--text-2)', marginTop: 6 }}>
-            当前页签：{TABS.find((t) => t.id === tab)?.label}
-          </div>
-        </section>
+      <main style={{ flex: 1, minHeight: 0 }}>
+        {tab === 'browse' && <Browse query={query} onOpen={openFile} onToast={show} />}
+        {tab === 'organize' && <Organize onToast={show} />}
+        {tab === 'settings' && <Settings onToast={show} />}
       </main>
+
+      {node}
     </div>
+  )
+}
+
+function StatusPill({
+  phase,
+  seen,
+  total,
+  error,
+}: {
+  phase: string
+  seen: number
+  total: number
+  error: string | null
+}): JSX.Element {
+  const map: Record<string, { text: string; color: string }> = {
+    idle: { text: '索引未开始', color: 'var(--text-3)' },
+    scanning: { text: `扫描中 ${seen.toLocaleString()}`, color: 'var(--warning)' },
+    ready: { text: `已索引 ${total.toLocaleString()} 项`, color: 'var(--success)' },
+    error: { text: `索引出错`, color: 'var(--danger)' },
+  }
+  const s = map[phase] ?? map['idle']!
+  return (
+    <span
+      title={error ?? s.text}
+      style={{
+        fontSize: 11,
+        color: s.color,
+        border: '1px solid var(--stroke)',
+        borderRadius: 999,
+        padding: '3px 9px',
+        whiteSpace: 'nowrap',
+        flexShrink: 0,
+      }}
+    >
+      {s.text}
+    </span>
   )
 }
