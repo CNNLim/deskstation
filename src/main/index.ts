@@ -1,6 +1,7 @@
 import { app, BrowserWindow, shell, nativeTheme } from 'electron'
 import { join } from 'node:path'
 import { readdir, stat } from 'node:fs/promises'
+import os from 'node:os'
 import { appPaths } from './paths'
 import {
   openDb,
@@ -22,10 +23,11 @@ import {
 import { registerIpc, watchNativeTheme, broadcastTheme } from './ipc'
 import { scanAll, readDirLive } from './scanner'
 import { watchMany, type WatchHandle } from './watcher'
-import type { IndexState, ThemeSource } from '../shared/types'
+import type { IndexState, IndexScope, ThemeSource } from '../shared/types'
+import { profileForCores } from '../shared/types'
 
 let mainWindow: BrowserWindow | null = null
-const paths = appPaths(app.getPath('home'))
+const paths = appPaths(app.getPath('home'), process.env['DESKSTATION_DATA'] || undefined)
 const db = openDb(paths.dbPath)
 
 const state: IndexState = {
@@ -41,6 +43,7 @@ let scanning = false
 let lastEmit = 0
 let abortFlag = { aborted: false }
 let watcher: WatchHandle | null = null
+let normalPriority = 0
 
 const SKIP_DIRS = [
   'C:\\Windows',
@@ -57,6 +60,61 @@ async function exists(p: string): Promise<boolean> {
     return true
   } catch {
     return false
+  }
+}
+
+/**
+ * 索引范围。
+ * 默认 common：只扫你自己的目录，几十秒内完成，弱机器也扛得住。
+ * full：整盘，用户显式选择才做。
+ */
+function rootsForScope(): string[] {
+  const scope = (getSetting(db, 'indexScope') as IndexScope) ?? 'common'
+  const home = paths.home
+
+  if (scope === 'full') return ['C:\\']
+
+  if (scope === 'custom') {
+    return (getSetting(db, 'customPaths') ?? '')
+      .split(/[\n;]/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+  }
+
+  return [
+    paths.desktop,
+    join(home, 'Downloads'),
+    join(home, 'Documents'),
+    join(home, 'Pictures'),
+    join(home, 'Videos'),
+    join(home, 'Music'),
+    'C:\\File',
+  ]
+}
+
+/**
+ * 降载档位：按核数取档（纯函数在 shared 里，有单测覆盖）。
+ * 弱机器（≤4 核）：并发 2、批量 600、每批停 20ms —— 磁盘让给别的程序。
+ */
+function throttleProfile(): { concurrency: number; batchSize: number; yieldMs: number } {
+  const auto = getSetting(db, 'scanThrottle') !== 'off'
+  return profileForCores(os.cpus().length || 4, auto)
+}
+
+function lowerProcessPriority(): void {
+  try {
+    normalPriority = os.getPriority(process.pid)
+    os.setPriority(process.pid, os.constants.priority.PRIORITY_BELOW_NORMAL)
+  } catch {
+    /* 某些环境不允许改优先级，忽略即可 */
+  }
+}
+
+function restoreProcessPriority(): void {
+  try {
+    os.setPriority(process.pid, normalPriority || os.constants.priority.PRIORITY_NORMAL)
+  } catch {
+    /* ignore */
   }
 }
 
@@ -83,17 +141,16 @@ function emit(force = false): void {
   }
 }
 
-/** 扫一批根目录。force=true 时忽略目录台账，全量重扫。 */
 async function scanRoots(roots: string[], force: boolean): Promise<{ files: number; dirs: number }> {
   let files = 0
   let dirs = 0
   let batches = 0
+  const prof = throttleProfile()
 
   const onBatch = (rows: Parameters<typeof upsertFiles>[1]): void => {
     try {
       upsertFiles(db, rows)
       batches++
-      // 每 10 批（约 2 万条）追平一次全文索引，扫描期间也能走 FTS
       if (batches % 10 === 0) catchUpFts(db)
     } catch (e) {
       state.error = String(e)
@@ -109,6 +166,9 @@ async function scanRoots(roots: string[], force: boolean): Promise<{ files: numb
       noRecurse: SKIP_DIRS,
       force,
       signal: abortFlag,
+      concurrency: prof.concurrency,
+      batchSize: prof.batchSize,
+      yieldMs: prof.yieldMs,
       getDirMtime: (p) => getDirMtime(db, p),
       childDirs: (p) => listChildDirs(db, p),
       onDir: (p, parent, mtime, aliveDirs, aliveFiles) => {
@@ -138,25 +198,21 @@ async function scanRoots(roots: string[], force: boolean): Promise<{ files: numb
 
 /**
  * 索引。
- * 三种模式：
- *  - auto        启动时用。12 小时内扫过就跳过，避免每次都卡。
- *  - incremental 增量刷新。靠目录 mtime 台账，没变过的层不读盘。
- *  - full        全量重建。忽略台账，逐层重读。
+ *  - auto        启动时用。上次扫过且未过期就跳过；否则增量。
+ *  - incremental 增量刷新（靠目录 mtime 台账，没变过的层不读盘）。
+ *  - full        忽略台账，逐层重读。
  */
 function startIndex(mode: 'auto' | 'incremental' | 'full' = 'auto'): void {
   if (scanning) return
 
-  const last = Number(getSetting(db, 'lastScanAt') ?? '0')
   const have = countFiles(db)
-  const fresh = Date.now() - last < 12 * 3600 * 1000
 
-  if (mode === 'auto' && have > 1000 && fresh) {
-    state.phase = 'ready'
-    state.total = have
-    state.seen = have
-    state.finishedAt = last
-    emit(true)
-    return
+  // auto = 每次都做增量。
+  // 曾经有过「12 小时内跳过」的规则，那是全盘重扫时代的权宜之计：
+  // 它会让「应用关闭期间新建的文件」在启动后查不到，是正确性 bug。
+  // 现在增量只要一秒左右（只 stat 目录、只重读变化的层），没有必要再跳过。
+  if (mode === 'auto' && have === 0) {
+    // 全新机器：直接走首次扫描
   }
 
   const force = mode === 'full'
@@ -168,19 +224,16 @@ function startIndex(mode: 'auto' | 'incremental' | 'full' = 'auto'): void {
   state.startedAt = Date.now()
   state.finishedAt = null
   state.error = null
+  lowerProcessPriority()
   emit(true)
-
-  const home = paths.home
-  const priority = [paths.desktop, join(home, 'Downloads'), join(home, 'Documents'), 'C:\\File']
 
   const run = async (): Promise<void> => {
     const t0 = Date.now()
+    const roots = rootsForScope()
 
-    const first = await scanRoots(priority, force)
-    state.seen = first.files + first.dirs
+    const r1 = await scanRoots(roots, force)
+    state.seen = r1.files + r1.dirs
     emit(true)
-
-    const all = await scanRoots([getSetting(db, 'indexScope') ?? 'C:\\'], force)
 
     try {
       if (countFiles(db) > 0 && ftsCount(db) === 0) rebuildFts(db)
@@ -190,12 +243,13 @@ function startIndex(mode: 'auto' | 'incremental' | 'full' = 'auto'): void {
     }
 
     setSetting(db, 'lastScanAt', String(Date.now()))
-    state.phase = 'ready'
-    state.total = first.files + first.dirs + all.files + all.dirs
-    state.seen = state.total
-    state.finishedAt = Date.now()
     setSetting(db, 'lastScanMs', String(Date.now() - t0))
     setSetting(db, 'lastScanMode', mode)
+    state.phase = 'ready'
+    // 注意：增量只扫到变化的层，所以不能用本次扫到的条数当总数，要读库
+    state.total = countFiles(db)
+    state.seen = state.total
+    state.finishedAt = Date.now()
     emit(true)
   }
 
@@ -208,10 +262,18 @@ function startIndex(mode: 'auto' | 'incremental' | 'full' = 'auto'): void {
     .finally(() => {
       scanning = false
       abortFlag = { aborted: false }
+      restoreProcessPriority()
     })
 }
 
-/** 只刷新一个目录（监测到变化时用），代价是毫秒级 */
+/** 暂停当前扫描（中断；「继续」= 再来一次增量） */
+function pauseIndex(): void {
+  abortFlag.aborted = true
+  state.phase = 'idle'
+  state.error = '已暂停'
+  emit(true)
+}
+
 async function refreshDir(dir: string): Promise<void> {
   const rows = await readDirLive(dir)
   try {
@@ -232,7 +294,7 @@ function startWatcher(): void {
   if (getSetting(db, 'watchDesktop') === '0') return
 
   const home = paths.home
-  const dirs = [paths.desktop, join(home, 'Downloads'), 'C:\\File'].filter(Boolean)
+  const dirs = [paths.desktop, join(home, 'Downloads'), 'C:\\File']
   watcher = watchMany(dirs, (dir) => void refreshDir(dir), 1500)
 }
 
@@ -298,17 +360,17 @@ if (!gotLock) {
       state,
       paths,
       startIndex: (mode?: 'auto' | 'incremental' | 'full') => startIndex(mode ?? 'incremental'),
+      pauseIndex,
       restartWatcher: startWatcher,
     })
 
     mainWindow = createMainWindow()
 
     setTimeout(() => {
-      // 首次启动全量；之后靠 mtime 台账走增量
       startIndex('auto')
       startWatcher()
       broadcastTheme()
-    }, 500)
+    }, 800)
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {

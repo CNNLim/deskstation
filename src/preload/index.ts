@@ -9,6 +9,7 @@ const api = {
   index: {
     state: () => ipcRenderer.invoke('index:state'),
     start: (mode?: 'auto' | 'incremental' | 'full') => ipcRenderer.invoke('index:start', mode),
+    pause: () => ipcRenderer.invoke('index:pause'),
     count: () => ipcRenderer.invoke('index:count'),
     stats: () => ipcRenderer.invoke('index:stats'),
     onProgress: (cb: (s: unknown) => void) => {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { AppSettings } from '../../shared/types'
+import type { AppSettings, IndexScope } from '../../shared/types'
 import type { IndexState } from '../../shared/types'
 import { fmtSize, useIndexState } from '../hooks'
 
@@ -15,7 +15,14 @@ export default function Settings({ onToast }: Props): JSX.Element {
   const [s, setS] = useState<AppSettings | null>(null)
   const [paths, setPaths] = useState<{ desktop: string; dataDir: string; inbox: string } | null>(null)
   const [count, setCount] = useState<number>(0)
-  const [stats, setStats] = useState<{ rows: number; fts: number; dirs: number; lastScanMs: number } | null>(null)
+  const [stats, setStats] = useState<{
+    rows: number
+    fts: number
+    dirs: number
+    lastScanMs: number
+    lastScanMode: string
+    cores: number
+  } | null>(null)
   const st: IndexState = useIndexState()
 
   const load = async (): Promise<void> => {
@@ -83,10 +90,61 @@ export default function Settings({ onToast }: Props): JSX.Element {
         />
       </Row>
 
-      <Row label="索引范围" desc="默认整盘 C:，系统目录只记录不深入">
-        <div className="mono" style={{ fontSize: 12, color: 'var(--text-2)' }}>
-          {s.indexScope}
+      <Row
+        label="索引范围"
+        desc={
+          s.indexScope === 'common'
+            ? '只扫桌面、下载、文档、图片、视频、音乐和 C:\\File。首扫几十秒内完成，弱机器也扛得住'
+            : s.indexScope === 'full'
+              ? '整盘 C:（跳过系统目录）。条目多，首扫较久，建议性能好的机器再用'
+              : '只用你下面填的路径'
+        }
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-end' }}>
+          <Segmented
+            value={s.indexScope}
+            options={[
+              { id: 'common', label: '常用目录' },
+              { id: 'full', label: '整盘' },
+              { id: 'custom', label: '自定义' },
+            ]}
+            onChange={async (v) => {
+              await window.api.settings.set('indexScope', v)
+              setS({ ...s, indexScope: v as IndexScope })
+              onToast('已切换索引范围，点「增量刷新」生效')
+            }}
+          />
+          {s.indexScope === 'custom' && (
+            <input
+              className="field mono"
+              style={{ width: 380, fontSize: 11.5 }}
+              placeholder="每行一个路径，例如 C:\工作"
+              value={s.customPaths}
+              onChange={(e) => setS({ ...s, customPaths: e.target.value })}
+              onBlur={async () => {
+                await window.api.settings.set('customPaths', s.customPaths)
+                onToast('自定义路径已保存')
+              }}
+            />
+          )}
         </div>
+      </Row>
+
+      <Row
+        label="扫描降载"
+        desc={`按 CPU 核数自动降低并发与批量，扫描时把磁盘让给别的程序。本机 ${stats?.cores ?? '—'} 核`}
+      >
+        <Segmented
+          value={s.scanThrottle}
+          options={[
+            { id: 'auto', label: '自动降载（推荐）' },
+            { id: 'off', label: '全速' },
+          ]}
+          onChange={async (v) => {
+            await window.api.settings.set('scanThrottle', v)
+            setS({ ...s, scanThrottle: v as 'auto' | 'off' })
+          }}
+        />
       </Row>
 
       <Row
@@ -98,7 +156,9 @@ export default function Settings({ onToast }: Props): JSX.Element {
               ? `已完成，共 ${st.total.toLocaleString()} 项`
               : st.phase === 'error'
                 ? `出错：${st.error ?? ''}`
-                : '尚未开始'
+                : st.error === '已暂停'
+                  ? '已暂停。点「继续」会做一次增量，只补变化的目录'
+                  : '尚未开始'
         }
       >
         <div style={{ textAlign: 'right' }}>
@@ -106,23 +166,29 @@ export default function Settings({ onToast }: Props): JSX.Element {
           {stats && (
             <div style={{ fontSize: 11, color: 'var(--text-3)', marginBottom: 6 }}>
               目录台账 {stats.dirs.toLocaleString()} 层 · 全文索引 {stats.fts.toLocaleString()} 条
-              {stats.lastScanMs > 0 ? ` · 上轮耗时 ${(stats.lastScanMs / 1000).toFixed(1)}s` : ''}
+              {stats.lastScanMs > 0
+                ? ` · 上轮 ${stats.lastScanMode || ''} 耗时 ${(stats.lastScanMs / 1000).toFixed(1)}s`
+                : ''}
             </div>
           )}
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+            {st.phase === 'scanning' ? (
+              <button className="btn" onClick={() => void window.api.index.pause().then(() => onToast('已暂停扫描'))}>
+                暂停
+              </button>
+            ) : (
+              <button
+                className="btn"
+                onClick={() =>
+                  void window.api.index.start('incremental').then(() => onToast('开始增量刷新（只重读有变化的目录）'))
+                }
+              >
+                增量刷新
+              </button>
+            )}
             <button
               className="btn"
-              onClick={() =>
-                void window.api.index.start('incremental').then(() => onToast('开始增量刷新（只重读有变化的目录）'))
-              }
-            >
-              增量刷新
-            </button>
-            <button
-              className="btn"
-              onClick={() =>
-                void window.api.index.start('full').then(() => onToast('开始全量重建（会慢一些）'))
-              }
+              onClick={() => void window.api.index.start('full').then(() => onToast('开始全量重建（会慢一些）'))}
             >
               全量重建
             </button>

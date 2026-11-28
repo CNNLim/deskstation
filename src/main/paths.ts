@@ -21,9 +21,11 @@ export type AppPaths = {
  *
  * 本函数只负责算出 ③ 与桌面的真实位置。
  * 不 import electron —— 这样纯 node 环境（vitest）也能直接跑。
+ *
+ * dataRootOverride 用于测试：让一次运行使用独立数据目录，完全不碰真实索引。
  */
-export function appPaths(home: string = os.homedir()): AppPaths {
-  const dataRoot = path.join(home, 'DeskStation')
+export function appPaths(home: string = os.homedir(), dataRootOverride?: string): AppPaths {
+  const dataRoot = dataRootOverride ?? path.join(home, 'DeskStation')
   const dataDir = path.join(dataRoot, 'data')
   return {
     home,

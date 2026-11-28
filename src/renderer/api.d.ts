@@ -12,8 +12,16 @@ export type Api = {
   index: {
     state: () => Promise<IndexState>
     start: (mode?: 'auto' | 'incremental' | 'full') => Promise<IndexState>
+    pause: () => Promise<IndexState>
     count: () => Promise<number>
-    stats: () => Promise<{ rows: number; fts: number; dirs: number; lastScanMs: number }>
+    stats: () => Promise<{
+      rows: number
+      fts: number
+      dirs: number
+      lastScanMs: number
+      lastScanMode: string
+      cores: number
+    }>
     onProgress: (cb: (s: IndexState) => void) => () => void
   }
   fs: {

@@ -43,27 +43,50 @@ export type ThemeSource = 'light' | 'dark' | 'system'
 export type OrganizeMode = 'shadow' | 'auto'
 export type ViewMode = 'list' | 'compact' | 'icon'
 export type IconSize = 'sm' | 'md' | 'lg'
+/** common = 只扫用户常用目录（默认）；full = 整盘；custom = 自定义路径列表 */
+export type IndexScope = 'common' | 'full' | 'custom'
+
+export type ScanProfile = { concurrency: number; batchSize: number; yieldMs: number }
+
+/**
+ * 按 CPU 核数决定扫描档位。纯函数，可单测。
+ * 原则：核数越少，同时发起的磁盘请求越少、批量越小、批间停顿越长，
+ * 把磁盘让给用户的其他程序。这是「装到弱机器上也不卡」的具体手段。
+ */
+export function profileForCores(cores: number, auto: boolean): ScanProfile {
+  if (!auto) return { concurrency: 4, batchSize: 2000, yieldMs: 0 }
+  const n = Number.isFinite(cores) && cores > 0 ? Math.floor(cores) : 4
+  if (n <= 2) return { concurrency: 1, batchSize: 300, yieldMs: 40 }
+  if (n <= 4) return { concurrency: 2, batchSize: 600, yieldMs: 20 }
+  if (n <= 8) return { concurrency: 3, batchSize: 1500, yieldMs: 10 }
+  return { concurrency: 4, batchSize: 2000, yieldMs: 8 }
+}
 
 export type AppSettings = {
   theme: ThemeSource
   organizeMode: OrganizeMode
   reduceMotion: boolean
-  indexScope: string
+  indexScope: IndexScope
+  customPaths: string
   viewMode: ViewMode
   iconSize: IconSize
   watchDesktop: boolean
   sidebarCollapsed: boolean
+  /** auto = 按 CPU 核数自动降载；off = 全速 */
+  scanThrottle: 'auto' | 'off'
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'system',
   organizeMode: 'shadow',
   reduceMotion: false,
-  indexScope: 'C:\\',
+  indexScope: 'common',
+  customPaths: '',
   viewMode: 'list',
   iconSize: 'md',
   watchDesktop: true,
   sidebarCollapsed: false,
+  scanThrottle: 'auto',
 }
 
 /** 收纳白名单决策的纯函数输入 */

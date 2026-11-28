@@ -23,6 +23,12 @@ export type ScanOpts = {
   onBatch: (rows: FileRow[]) => void
   onProgress: (seen: number) => void
   signal?: { aborted: boolean }
+  /** 并发目录数。弱机器上应调小，避免同时发起大量磁盘请求 */
+  concurrency?: number
+  /** 每批入库行数 */
+  batchSize?: number
+  /** 每批之间主动停顿的毫秒数，把磁盘让给用户的其他程序 */
+  yieldMs?: number
 }
 
 export type ScanResult = {
@@ -38,7 +44,8 @@ const PROGRESS_EVERY = 1000
 const CONCURRENCY = 4
 
 /** 让出事件循环，避免长时间占用主线程导致界面卡顿 */
-const yieldToLoop = (): Promise<void> => new Promise((res) => setImmediate(res))
+const yieldToLoop = (ms = 0): Promise<void> =>
+  new Promise((res) => (ms > 0 ? setTimeout(res, ms) : setImmediate(res)))
 
 function toRow(
   full: string,
@@ -68,6 +75,9 @@ function toRow(
  */
 export async function scanAll(opts: ScanOpts): Promise<ScanResult> {
   const noRecurse = new Set((opts.noRecurse ?? []).map((p) => p.toLowerCase()))
+  const batchSize = Math.max(200, opts.batchSize ?? BATCH)
+  const concurrency = Math.max(1, Math.min(16, opts.concurrency ?? CONCURRENCY))
+  const yieldMs = Math.max(0, opts.yieldMs ?? 0)
   let files = 0
   let dirs = 0
   let skipped = 0
@@ -146,9 +156,9 @@ export async function scanAll(opts: ScanOpts): Promise<ScanResult> {
           aliveFiles.push(full)
           buffer.push(toRow(full, e.name, false, { size: st.size, mtimeMs: st.mtimeMs }, job.depth))
         }
-        if (buffer.length >= BATCH) {
+        if (buffer.length >= batchSize) {
           flush()
-          await yieldToLoop()
+          await yieldToLoop(yieldMs)
         }
         if (seen % PROGRESS_EVERY === 0) opts.onProgress(seen)
       }
@@ -168,7 +178,7 @@ export async function scanAll(opts: ScanOpts): Promise<ScanResult> {
 
   while (queue.length > 0) {
     if (opts.signal?.aborted) break
-    const batch = queue.splice(0, CONCURRENCY)
+    const batch = queue.splice(0, concurrency)
     const results = await Promise.all(batch.map(readDir))
     for (const r of results) queue.push(...r)
     if (queue.length > 300000) queue = queue.slice(0, 300000)

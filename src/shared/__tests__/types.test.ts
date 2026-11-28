@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { decideOrganize, pickSearchMode, toFtsQuery } from '../types'
+import { decideOrganize, pickSearchMode, toFtsQuery, profileForCores } from '../types'
 
 const ctx = {
   baseline: new Set<string>(['c:\\users\\u\\desktop\\旧文件.docx']),
@@ -74,5 +74,40 @@ describe('toFtsQuery', () => {
   })
   it('去首尾空白', () => {
     expect(toFtsQuery('  tem  ')).toBe('"tem"')
+  })
+})
+
+describe('profileForCores（弱机器不卡的具体保障）', () => {
+  it('2 核：最轻档，并发 1、批量 300、停顿 40ms', () => {
+    expect(profileForCores(2, true)).toEqual({ concurrency: 1, batchSize: 300, yieldMs: 40 })
+  })
+
+  it('4 核：并发 2、批量 600、停顿 20ms', () => {
+    expect(profileForCores(4, true)).toEqual({ concurrency: 2, batchSize: 600, yieldMs: 20 })
+  })
+
+  it('核数越少，并发越小、停顿越长', () => {
+    const a = profileForCores(2, true)
+    const b = profileForCores(4, true)
+    const c = profileForCores(8, true)
+    const d = profileForCores(16, true)
+    expect(a.concurrency).toBeLessThanOrEqual(b.concurrency)
+    expect(b.concurrency).toBeLessThanOrEqual(c.concurrency)
+    expect(c.concurrency).toBeLessThanOrEqual(d.concurrency)
+    expect(a.yieldMs).toBeGreaterThan(b.yieldMs)
+    expect(b.yieldMs).toBeGreaterThan(c.yieldMs)
+  })
+
+  it('强机器封顶并发 4，不无限加', () => {
+    expect(profileForCores(64, true).concurrency).toBe(4)
+  })
+
+  it('关闭降载时全速：不停顿', () => {
+    expect(profileForCores(2, false)).toEqual({ concurrency: 4, batchSize: 2000, yieldMs: 0 })
+  })
+
+  it('核数非法时回退到保守值', () => {
+    expect(profileForCores(0, true)).toEqual(profileForCores(4, true))
+    expect(profileForCores(NaN, true)).toEqual(profileForCores(4, true))
   })
 })

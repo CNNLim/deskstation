@@ -1,4 +1,5 @@
 import { ipcMain, shell, nativeTheme, BrowserWindow } from 'electron'
+import os from 'node:os'
 import { basename } from 'node:path'
 import { stat } from 'node:fs/promises'
 import type { Db } from './db'
@@ -7,7 +8,7 @@ import { readDirLive } from './scanner'
 import { searchFiles, recent } from './search'
 import { listDir } from './db'
 import { applyOrganize, listDesktopCandidates, undoMove } from './organize'
-import type { AppSettings, IndexState, OrganizeMode, ThemeSource, ViewMode, IconSize } from '../shared/types'
+import type { AppSettings, IndexState, OrganizeMode, ThemeSource, ViewMode, IconSize, IndexScope } from '../shared/types'
 import { DEFAULT_SETTINGS } from '../shared/types'
 import { appPaths } from './paths'
 
@@ -16,6 +17,7 @@ export type Ctx = {
   state: IndexState
   paths: ReturnType<typeof appPaths>
   startIndex: (mode?: 'auto' | 'incremental' | 'full') => void
+  pauseIndex: () => void
   restartWatcher?: () => void
 }
 
@@ -35,11 +37,18 @@ export function registerIpc(ctx: Ctx): void {
     return ctx.state
   })
   ipcMain.handle('index:count', () => countFiles(db))
+  ipcMain.handle('index:pause', () => {
+    ctx.pauseIndex()
+    return ctx.state
+  })
+
   ipcMain.handle('index:stats', () => ({
     rows: countFiles(db),
     fts: ftsCount(db),
     dirs: countDirs(db),
     lastScanMs: Number(getSetting(db, 'lastScanMs') ?? '0'),
+    lastScanMode: getSetting(db, 'lastScanMode') ?? '',
+    cores: os.cpus().length,
   }))
 
   ipcMain.handle('search:query', (_e, q: unknown) => {
@@ -101,11 +110,13 @@ export function registerIpc(ctx: Ctx): void {
     theme: (getSetting(db, 'theme') as ThemeSource) ?? DEFAULT_SETTINGS.theme,
     organizeMode: (getSetting(db, 'organizeMode') as OrganizeMode) ?? DEFAULT_SETTINGS.organizeMode,
     reduceMotion: getSetting(db, 'reduceMotion') === '1',
-    indexScope: getSetting(db, 'indexScope') ?? DEFAULT_SETTINGS.indexScope,
+    indexScope: (getSetting(db, 'indexScope') as IndexScope) ?? DEFAULT_SETTINGS.indexScope,
+    customPaths: getSetting(db, 'customPaths') ?? DEFAULT_SETTINGS.customPaths,
     viewMode: (getSetting(db, 'viewMode') as ViewMode) ?? DEFAULT_SETTINGS.viewMode,
     iconSize: (getSetting(db, 'iconSize') as IconSize) ?? DEFAULT_SETTINGS.iconSize,
     watchDesktop: getSetting(db, 'watchDesktop') !== '0',
     sidebarCollapsed: getSetting(db, 'sidebarCollapsed') === '1',
+    scanThrottle: getSetting(db, 'scanThrottle') === 'off' ? 'off' : 'auto',
   }))
 
   ipcMain.handle('settings:set', (_e, key: unknown, value: unknown) => {
@@ -126,7 +137,17 @@ export function registerIpc(ctx: Ctx): void {
       return { ok: true }
     }
     if (key === 'indexScope') {
-      setSetting(db, 'indexScope', String(value))
+      const v = String(value)
+      if (!['common', 'full', 'custom'].includes(v)) return { ok: false }
+      setSetting(db, 'indexScope', v)
+      return { ok: true }
+    }
+    if (key === 'customPaths') {
+      setSetting(db, 'customPaths', String(value))
+      return { ok: true }
+    }
+    if (key === 'scanThrottle') {
+      setSetting(db, 'scanThrottle', value === 'off' ? 'off' : 'auto')
       return { ok: true }
     }
     if (key === 'watchDesktop') {
