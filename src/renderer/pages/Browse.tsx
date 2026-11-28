@@ -20,6 +20,9 @@ const rowStyle: React.CSSProperties = {
   border: '1px solid transparent',
 }
 
+/** 一次最多渲染多少行。超过就提示用搜索，避免超大目录把界面拖死 */
+const ROW_CAP = 400
+
 export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
   const [paths, setPaths] = useState<{ desktop: string; inbox: string } | null>(null)
   const [stack, setStack] = useState<string[]>([])
@@ -133,7 +136,7 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
           <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>{items.length} 项</span>
         </div>
 
-        <div style={{ flex: 1, overflowY: 'auto', padding: 8 }}>
+        <div className="scroll-area" style={{ flex: 1, padding: 8 }}>
           {loading && <Skeleton />}
 
           {!loading && error && (
@@ -153,9 +156,10 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
 
           {!loading &&
             !error &&
-            items.map((it, i) => (
+            items.slice(0, ROW_CAP).map((it, i) => (
               <div
                 key={it.path}
+                className="list-row"
                 onClick={() => void handleClick(it)}
                 onMouseEnter={() => setSelected(i)}
                 onMouseLeave={() => setSelected(-1)}
@@ -203,6 +207,12 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
                 </span>
               </div>
             ))}
+
+          {!loading && !error && items.length > ROW_CAP && (
+            <div style={{ padding: '12px 14px', fontSize: 11.5, color: 'var(--text-3)' }}>
+              只显示前 {ROW_CAP} 项（共 {items.length} 项）。用顶部搜索框缩小范围会更快。
+            </div>
+          )}
         </div>
       </section>
     </div>

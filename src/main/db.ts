@@ -8,6 +8,9 @@ export type Db = DatabaseSync
 const SCHEMA = `
 PRAGMA journal_mode = WAL;
 PRAGMA synchronous = NORMAL;
+PRAGMA cache_size = -64000;
+PRAGMA mmap_size = 268435456;
+PRAGMA temp_store = MEMORY;
 
 CREATE TABLE IF NOT EXISTS files (
   id      INTEGER PRIMARY KEY,
@@ -23,6 +26,7 @@ CREATE TABLE IF NOT EXISTS files (
 CREATE INDEX IF NOT EXISTS idx_files_parent ON files(parent);
 CREATE INDEX IF NOT EXISTS idx_files_mtime  ON files(mtime);
 CREATE INDEX IF NOT EXISTS idx_files_ext    ON files(ext);
+CREATE INDEX IF NOT EXISTS idx_files_name   ON files(name);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS files_fts USING fts5(
   name, path, tokenize='trigram'
@@ -70,7 +74,14 @@ export function setSetting(db: Db, key: string, value: string): void {
   ).run(key, value)
 }
 
+/**
+ * 批量入库。
+ * 性能要点：
+ *  1. 整个批次包在一个事务里（之前是自动提交，每条一次 fsync，这是卡顿主因）
+ *  2. 扫描期间不维护 FTS —— 扫描结束后用一条 SQL 整体重建（见 rebuildFts）
+ */
 export function upsertFiles(db: Db, rows: FileRow[]): void {
+  if (rows.length === 0) return
   const stmt = db.prepare(
     `INSERT INTO files(path, name, ext, size, mtime, is_dir, parent, depth)
      VALUES(?, ?, ?, ?, ?, ?, ?, ?)
@@ -79,18 +90,80 @@ export function upsertFiles(db: Db, rows: FileRow[]): void {
        mtime=excluded.mtime, is_dir=excluded.is_dir,
        parent=excluded.parent, depth=excluded.depth`,
   )
-  const getId = db.prepare('SELECT id FROM files WHERE path = ?')
-  const delFts = db.prepare('DELETE FROM files_fts WHERE rowid = ?')
-  const insFts = db.prepare('INSERT INTO files_fts(rowid, name, path) VALUES(?, ?, ?)')
-
-  for (const r of rows) {
-    stmt.run(r.path, r.name, r.ext, r.size, r.mtime, r.isDir ? 1 : 0, r.parent, r.depth)
-    const got = getId.get(r.path) as { id: number } | undefined
-    if (got) {
-      delFts.run(got.id)
-      insFts.run(got.id, r.name, r.path)
+  db.exec('BEGIN')
+  try {
+    for (const r of rows) {
+      stmt.run(r.path, r.name, r.ext, r.size, r.mtime, r.isDir ? 1 : 0, r.parent, r.depth)
     }
+    db.exec('COMMIT')
+  } catch (e) {
+    try {
+      db.exec('ROLLBACK')
+    } catch {
+      /* ignore */
+    }
+    throw e
   }
+}
+
+/**
+ * 把全文索引追平到最新。
+ * 利用「files.id 单调递增、只增不改」这一点，只补 rowid 大于当前水位线的行，
+ * 所以扫描期间可以反复调用，成本只与新增行数成正比。
+ */
+export function catchUpFts(db: Db, chunk = 50_000): number {
+  db.exec('BEGIN')
+  try {
+    db.exec(
+      `INSERT INTO files_fts(rowid, name, path)
+       SELECT id, name, path FROM files
+       WHERE id > (SELECT COALESCE(MAX(rowid), 0) FROM files_fts)
+       ORDER BY id
+       LIMIT ${Math.max(1, chunk)}`,
+    )
+    db.exec('COMMIT')
+  } catch (e) {
+    try {
+      db.exec('ROLLBACK')
+    } catch {
+      /* ignore */
+    }
+    throw e
+  }
+  return ftsCount(db)
+}
+
+/** 反复追平直到水位线不再前进，保证收尾时索引是完整的 */
+export function drainFts(db: Db, chunk = 50_000): number {
+  for (let i = 0; i < 200; i++) {
+    const before = ftsCount(db)
+    const after = catchUpFts(db, chunk)
+    if (after === before) return after
+  }
+  return ftsCount(db)
+}
+
+/** 扫描结束后一次性重建全文索引。650k 条大约 2–5 秒，集中付出一次。 */
+export function rebuildFts(db: Db): number {
+  db.exec('BEGIN')
+  try {
+    db.exec('DELETE FROM files_fts')
+    db.exec('INSERT INTO files_fts(rowid, name, path) SELECT id, name, path FROM files')
+    db.exec('COMMIT')
+  } catch (e) {
+    try {
+      db.exec('ROLLBACK')
+    } catch {
+      /* ignore */
+    }
+    throw e
+  }
+  return ftsCount(db)
+}
+
+export function ftsCount(db: Db): number {
+  const r = db.prepare('SELECT COUNT(*) AS n FROM files_fts').get() as { n: number }
+  return r.n
 }
 
 export function removeFile(db: Db, path: string): void {
