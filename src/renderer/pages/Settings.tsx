@@ -5,7 +5,7 @@ import { fmtSize, useIndexState } from '../hooks'
 
 type Props = { onToast: (m: string) => void }
 
-type SectionId = 'appearance' | 'index' | 'organize' | 'storage'
+type SectionId = 'appearance' | 'index' | 'organize' | 'storage' | 'about'
 
 const THEMES: { id: 'light' | 'dark' | 'system'; label: string }[] = [
   { id: 'light', label: '浅色' },
@@ -13,11 +13,15 @@ const THEMES: { id: 'light' | 'dark' | 'system'; label: string }[] = [
   { id: 'system', label: '跟随系统' },
 ]
 
+/** 反馈邮箱：所有用户的意见都汇到这里 */
+const FEEDBACK_EMAIL = 'feedback@example.com'
+
 const SECTIONS: { id: SectionId; label: string; desc: string }[] = [
   { id: 'appearance', label: '外观', desc: '主题、动效' },
   { id: 'index', label: '索引', desc: '范围、速度、监测' },
   { id: 'organize', label: '收纳', desc: '影子 / 自动' },
   { id: 'storage', label: '存储与卸载', desc: '你的文件在哪' },
+  { id: 'about', label: '关于与致谢', desc: '反馈、致谢、恢复默认' },
 ]
 
 /** 数据没读完时给个占位，避免布局跳动 */
@@ -354,9 +358,146 @@ export default function Settings({ onToast }: Props): JSX.Element {
               </Group>
             </>
           )}
+
+          {section === 'about' && (
+            <>
+              <Head title="关于与致谢" desc="它是谁做的、怎么反馈、以及该感谢谁" />
+
+              <Group>
+                <Row label="桌面管理工作站" desc="只归置桌面、只读全盘的 Windows 桌面工具">
+                  <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-2)' }}>0.1.0</span>
+                </Row>
+
+                <Row
+                  label="反馈意见"
+                  desc="遇到问题、想要什么功能、或者哪个地方用着别扭，都欢迎写信。你的反馈会直接决定下一版做什么"
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    <span className="mono" style={{ fontSize: 12, color: 'var(--text)' }}>
+                      {FEEDBACK_EMAIL}
+                    </span>
+                    <button
+                      className="btn"
+                      onClick={async () => {
+                        await window.api.copyText(FEEDBACK_EMAIL)
+                        onToast('邮箱已复制')
+                      }}
+                    >
+                      复制
+                    </button>
+                    <button
+                      className="btn"
+                      onClick={async () => {
+                        await window.api.openExternal(
+                          `mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent('桌面管理工作站 反馈')}`,
+                        )
+                      }}
+                    >
+                      写邮件
+                    </button>
+                  </div>
+                </Row>
+
+                <Row label="隐私" desc="零联网、不收集、不上传。索引只存路径与元数据，从不读取文件内容">
+                  <span style={{ fontSize: 11.5, color: 'var(--text-2)', textAlign: 'right' }}>
+                    无任何网络请求
+                  </span>
+                </Row>
+
+                <Row
+                  label="恢复默认设置"
+                  desc="把主题、索引范围、视图、收纳模式、侧栏位置等全部恢复为出厂值。不会删除你的文件，也不会清空索引"
+                >
+                  <ResetSettingsButton
+                    onToast={onToast}
+                    onDone={async () => {
+                      await load()
+                      document.documentElement.dataset['reduce'] = '0'
+                    }}
+                  />
+                </Row>
+              </Group>
+
+              <div className="set-head" style={{ paddingTop: 22 }}>
+                <div style={{ fontSize: 15, fontWeight: 600 }}>致谢</div>
+                <div style={{ fontSize: 11.5, color: 'var(--text-2)', marginTop: 3 }}>
+                  这个软件站在这些开源项目的肩膀上
+                </div>
+              </div>
+
+              <div
+                style={{
+                  border: '1px solid var(--stroke)',
+                  borderRadius: 10,
+                  padding: '14px 16px',
+                  fontSize: 11.5,
+                  lineHeight: 2,
+                  color: 'var(--text-2)',
+                }}
+              >
+                {[
+                  ['Electron', '桌面外壳、系统托盘、文件图标'],
+                  ['React', '界面'],
+                  ['Vite / electron-vite', '构建与热更新'],
+                  ['TypeScript', '类型安全'],
+                  ['SQLite（Node 内置 node:sqlite）', '索引与全文搜索，含 FTS5 trigram'],
+                  ['electron-builder', 'Windows 安装包'],
+                  ['Playwright', '端到端测试'],
+                ].map(([name, role]) => (
+                  <div key={name} style={{ display: 'flex', gap: 12 }}>
+                    <span style={{ width: 260, flexShrink: 0, color: 'var(--text)' }}>{name}</span>
+                    <span>{role}</span>
+                  </div>
+                ))}
+                <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--stroke)' }}>
+                  以及 Windows 提供的原生能力：ExtractAssociatedIcon、文件系统变更通知、Mica 材质。
+                </div>
+              </div>
+            </>
+          )}
         </div>
       </section>
     </div>
+  )
+}
+
+function ResetSettingsButton({
+  onToast,
+  onDone,
+}: {
+  onToast: (m: string) => void
+  onDone: () => void | Promise<void>
+}): JSX.Element {
+  const [armed, setArmed] = useState(false)
+
+  useEffect(() => {
+    if (!armed) return
+    const t = setTimeout(() => setArmed(false), 4000)
+    return () => clearTimeout(t)
+  }, [armed])
+
+  return (
+    <button
+      className="btn"
+      style={armed ? { borderColor: 'var(--danger)', color: 'var(--danger)' } : undefined}
+      title="只改设置，不删文件、不清索引"
+      onClick={async () => {
+        if (!armed) {
+          setArmed(true)
+          return
+        }
+        setArmed(false)
+        const r = await window.api.settings.reset()
+        if (r.ok) {
+          onToast('已恢复默认设置（你的文件和索引都还在）')
+          await onDone()
+        } else {
+          onToast('恢复失败')
+        }
+      }}
+    >
+      {armed ? '再点一次确认恢复' : '恢复默认设置'}
+    </button>
   )
 }
 

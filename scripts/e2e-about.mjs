@@ -1,0 +1,85 @@
+/**
+ * 关于与致谢 / 恢复默认设置 验证。
+ */
+import { _electron as electron } from 'playwright'
+
+const app = await electron.launch({
+  args: ['.'],
+  cwd: process.cwd(),
+  env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined },
+})
+const page = await app.firstWindow()
+await page.waitForLoadState('domcontentloaded')
+await page.waitForTimeout(2200)
+
+await page.getByRole('button', { name: '设置', exact: true }).click()
+await page.waitForTimeout(500)
+await page.locator('aside').getByRole('button', { name: /^关于与致谢/ }).click()
+await page.waitForTimeout(700)
+
+const text = await page.evaluate(() => document.body.innerText)
+const checks = {
+  hasEmail: text.includes('feedback@example.com'),
+  hasAboutTitle: text.includes('关于与致谢'),
+  hasAckTitle: text.includes('致谢'),
+  hasElectron: text.includes('Electron'),
+  hasReact: text.includes('React'),
+  hasSqlite: text.includes('node:sqlite'),
+  hasPrivacy: text.includes('零联网'),
+  hasReset: text.includes('恢复默认设置'),
+  hasVersion: text.includes('0.1.0'),
+  navCount: await page.locator('aside').getByRole('button').count(),
+}
+console.log('[about] 内容检查:', JSON.stringify(checks))
+await page.screenshot({ path: 'test-results/about.png' })
+
+// 复制邮箱 → 应出现提示
+await page.getByRole('button', { name: '复制', exact: true }).click()
+await page.waitForTimeout(600)
+const toastText = await page.evaluate(() => {
+  const t = document.body.innerText
+  return t.includes('邮箱已复制')
+})
+console.log('[about] 复制后出现提示:', toastText)
+
+// 先把设置改乱：深色 + 图标视图 + 整盘
+await page.evaluate(async () => {
+  await window.api.theme.set('dark')
+  await window.api.settings.set('viewMode', 'icon')
+  await window.api.settings.set('indexScope', 'full')
+  await window.api.settings.set('iconSize', 'lg')
+})
+await page.waitForTimeout(500)
+const before = await page.evaluate(() => window.api.settings.get())
+console.log('[about] 恢复前:', JSON.stringify({ theme: before.theme, view: before.viewMode, scope: before.indexScope, size: before.iconSize }))
+
+// 两次点击恢复默认
+await page.getByRole('button', { name: /恢复默认设置/ }).click()
+await page.waitForTimeout(300)
+const armed = await page.getByRole('button', { name: /再点一次确认恢复/ }).count()
+console.log('[about] 第一次点击后进入确认态:', armed === 1)
+await page.getByRole('button', { name: /再点一次确认恢复/ }).click()
+await page.waitForTimeout(1200)
+
+const after = await page.evaluate(() => window.api.settings.get())
+const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+console.log('[about] 恢复后:', JSON.stringify({ theme: after.theme, view: after.viewMode, scope: after.indexScope, size: after.iconSize, watch: after.watchDesktop, sidebar: after.sidebarCollapsed }))
+console.log('[about] 恢复后背景色:', bg)
+await page.screenshot({ path: 'test-results/about-after-reset.png' })
+
+await app.close()
+console.log('\n=== SUMMARY ===')
+console.log(
+  JSON.stringify(
+    {
+      checks,
+      copiedToast: toastText,
+      confirmStep: armed === 1,
+      before: { theme: before.theme, view: before.viewMode, scope: before.indexScope, size: before.iconSize },
+      after: { theme: after.theme, view: after.viewMode, scope: after.indexScope, size: after.iconSize },
+      bgAfterReset: bg,
+    },
+    null,
+    2,
+  ),
+)

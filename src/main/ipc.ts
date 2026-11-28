@@ -1,4 +1,4 @@
-import { ipcMain, shell, nativeTheme, BrowserWindow, dialog } from 'electron'
+import { ipcMain, shell, nativeTheme, BrowserWindow, dialog, clipboard } from 'electron'
 import os from 'node:os'
 import { basename } from 'node:path'
 import { stat } from 'node:fs/promises'
@@ -134,6 +134,43 @@ export function registerIpc(ctx: Ctx): void {
     return undoMove(db, id)
   })
 
+  ipcMain.handle('settings:reset', () => {
+    // 把所有设置项恢复为默认值（不碰用户文件、不碰索引）
+    const d = DEFAULT_SETTINGS
+    setSetting(db, 'theme', d.theme)
+    setSetting(db, 'organizeMode', d.organizeMode)
+    setSetting(db, 'reduceMotion', d.reduceMotion ? '1' : '0')
+    setSetting(db, 'indexScope', d.indexScope)
+    setSetting(db, 'customPaths', d.customPaths)
+    setSetting(db, 'viewMode', d.viewMode)
+    setSetting(db, 'iconSize', d.iconSize)
+    setSetting(db, 'watchDesktop', d.watchDesktop ? '1' : '0')
+    setSetting(db, 'sidebarCollapsed', d.sidebarCollapsed ? '1' : '0')
+    setSetting(db, 'scanThrottle', d.scanThrottle)
+    setSetting(db, 'sidebarLocations', d.sidebarLocations)
+
+    nativeTheme.themeSource = d.theme
+    broadcastTheme()
+    setTimeout(broadcastTheme, 0)
+    setTimeout(broadcastTheme, 120)
+    ctx.restartWatcher?.()
+    return { ok: true, settings: d }
+  })
+
+  ipcMain.handle('clipboard:write', (_e, text: unknown) => {
+    if (typeof text !== 'string') return { ok: false }
+    clipboard.writeText(text)
+    return { ok: true }
+  })
+
+  ipcMain.handle('shell:openExternal', async (_e, url: unknown) => {
+    if (typeof url !== 'string') return { ok: false }
+    const safe = /^(mailto:|https?:\/\/)/i.test(url)
+    if (!safe) return { ok: false }
+    await shell.openExternal(url)
+    return { ok: true }
+  })
+
   ipcMain.handle('settings:get', (): AppSettings => ({
     theme: (getSetting(db, 'theme') as ThemeSource) ?? DEFAULT_SETTINGS.theme,
     organizeMode: (getSetting(db, 'organizeMode') as OrganizeMode) ?? DEFAULT_SETTINGS.organizeMode,
@@ -152,9 +189,8 @@ export function registerIpc(ctx: Ctx): void {
     if (typeof key !== 'string') return { ok: false }
     if (key === 'theme') {
       const v = value as ThemeSource
-      nativeTheme.themeSource = v
+      applyThemeSource(v)
       setSetting(db, 'theme', v)
-      broadcastTheme()
       return { ok: true }
     }
     if (key === 'organizeMode') {
@@ -210,9 +246,8 @@ export function registerIpc(ctx: Ctx): void {
   ipcMain.handle('theme:set', (_e, v: unknown) => {
     const source = v as ThemeSource
     if (!['light', 'dark', 'system'].includes(source)) return { ok: false }
-    nativeTheme.themeSource = source
+    applyThemeSource(source)
     setSetting(db, 'theme', source)
-    broadcastTheme()
     return { ok: true }
   })
 
@@ -224,6 +259,19 @@ export function broadcastTheme(): void {
   for (const w of BrowserWindow.getAllWindows()) {
     w.webContents.send('theme:changed', { resolved })
   }
+}
+
+/**
+ * 改主题源并广播。
+ * 坑：nativeTheme.themeSource 赋值后，shouldUseDarkColors 在同一 tick 里可能还是旧值，
+ * 此时广播出去的是错的主题；而 system 与之前有效值相同时系统又不会再发 updated 事件。
+ * 所以先立即广播一次，再在下两个 tick 各补一次，确保界面收到的是最终值。
+ */
+export function applyThemeSource(v: ThemeSource): void {
+  nativeTheme.themeSource = v
+  broadcastTheme()
+  setTimeout(broadcastTheme, 0)
+  setTimeout(broadcastTheme, 120)
 }
 
 export function watchNativeTheme(): void {

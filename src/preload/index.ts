@@ -46,7 +46,11 @@ const api = {
   settings: {
     get: () => ipcRenderer.invoke('settings:get'),
     set: (k: string, v: unknown) => ipcRenderer.invoke('settings:set', k, v),
+    reset: () => ipcRenderer.invoke('settings:reset'),
   },
+
+  openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url),
+  copyText: (text: string) => ipcRenderer.invoke('clipboard:write', text),
 
   theme: {
     set: (v: string) => ipcRenderer.invoke('theme:set', v),

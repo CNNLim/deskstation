@@ -49,7 +49,11 @@ export type Api = {
   settings: {
     get: () => Promise<AppSettings>
     set: (k: string, v: unknown) => Promise<{ ok: boolean }>
+    reset: () => Promise<{ ok: boolean; settings: AppSettings }>
   }
+
+  openExternal: (url: string) => Promise<{ ok: boolean }>
+  copyText: (text: string) => Promise<{ ok: boolean }>
   theme: {
     set: (v: string) => Promise<{ ok: boolean }>
     resolved: () => Promise<'light' | 'dark'>
