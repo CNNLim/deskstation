@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { decideOrganize, pickSearchMode, toFtsQuery, profileForCores } from '../types'
+import { decideOrganize, pickSearchMode, toFtsQuery, profileForCores, normalizeScope } from '../types'
 
 const ctx = {
   baseline: new Set<string>(['c:\\users\\u\\desktop\\旧文件.docx']),
@@ -109,5 +109,31 @@ describe('profileForCores（弱机器不卡的具体保障）', () => {
   it('核数非法时回退到保守值', () => {
     expect(profileForCores(0, true)).toEqual(profileForCores(4, true))
     expect(profileForCores(NaN, true)).toEqual(profileForCores(4, true))
+  })
+})
+
+describe('normalizeScope（旧版本设置迁移）', () => {
+  it('新值原样通过', () => {
+    expect(normalizeScope('common')).toEqual({ scope: 'common' })
+    expect(normalizeScope('full')).toEqual({ scope: 'full' })
+    expect(normalizeScope('custom')).toEqual({ scope: 'custom' })
+  })
+
+  it('旧默认值 C:\\ 迁移为新默认「常用目录」，不再默认整盘', () => {
+    expect(normalizeScope('C:\\')).toEqual({ scope: 'common' })
+    expect(normalizeScope('c:')).toEqual({ scope: 'common' })
+  })
+
+  it('其他历史路径当作自定义路径保留下来，不丢用户设置', () => {
+    expect(normalizeScope('D:\\工作')).toEqual({ scope: 'custom', customPaths: 'D:\\工作' })
+    expect(normalizeScope('C:\\File;D:\\lab')).toEqual({
+      scope: 'custom',
+      customPaths: 'C:\\File;D:\\lab',
+    })
+  })
+
+  it('空值走默认', () => {
+    expect(normalizeScope(null)).toEqual({ scope: 'common' })
+    expect(normalizeScope('')).toEqual({ scope: 'common' })
   })
 })

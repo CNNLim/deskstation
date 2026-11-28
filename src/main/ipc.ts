@@ -3,7 +3,7 @@ import os from 'node:os'
 import { basename } from 'node:path'
 import { stat } from 'node:fs/promises'
 import type { Db } from './db'
-import { getSetting, setSetting, listMoves, countFiles, countDirs, ftsCount, upsertFiles, removeMissingIn } from './db'
+import { getSetting, setSetting, listMoves, countFiles, countDirs, ftsCount, upsertFiles, removeMissingIn, clearIndex } from './db'
 import { readDirLive } from './scanner'
 import { searchFiles, recent } from './search'
 import { listDir } from './db'
@@ -40,6 +40,13 @@ export function registerIpc(ctx: Ctx): void {
   ipcMain.handle('index:pause', () => {
     ctx.pauseIndex()
     return ctx.state
+  })
+
+  ipcMain.handle('index:reset', () => {
+    // 只清索引元数据，不碰用户文件
+    clearIndex(db)
+    ctx.startIndex('incremental')
+    return { ok: true, state: ctx.state }
   })
 
   ipcMain.handle('index:stats', () => ({

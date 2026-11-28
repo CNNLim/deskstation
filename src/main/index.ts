@@ -24,7 +24,7 @@ import { registerIpc, watchNativeTheme, broadcastTheme } from './ipc'
 import { scanAll, readDirLive } from './scanner'
 import { watchMany, type WatchHandle } from './watcher'
 import type { IndexState, IndexScope, ThemeSource } from '../shared/types'
-import { profileForCores } from '../shared/types'
+import { profileForCores, normalizeScope } from '../shared/types'
 
 let mainWindow: BrowserWindow | null = null
 const paths = appPaths(app.getPath('home'), process.env['DESKSTATION_DATA'] || undefined)
@@ -115,6 +115,19 @@ function restoreProcessPriority(): void {
     os.setPriority(process.pid, normalPriority || os.constants.priority.PRIORITY_NORMAL)
   } catch {
     /* ignore */
+  }
+}
+
+/**
+ * 设置迁移：把旧版本存的 indexScope（路径字符串）规整成新枚举，
+ * 否则设置页会因为值不匹配而显示成空。
+ */
+function migrateSettingsOnce(): void {
+  const raw = getSetting(db, 'indexScope')
+  const fixed = normalizeScope(raw)
+  if (raw !== fixed.scope) setSetting(db, 'indexScope', fixed.scope)
+  if (fixed.customPaths && !getSetting(db, 'customPaths')) {
+    setSetting(db, 'customPaths', fixed.customPaths)
   }
 }
 
@@ -354,6 +367,7 @@ if (!gotLock) {
     watchNativeTheme()
 
     await seedBaselineOnce()
+    migrateSettingsOnce()
 
     registerIpc({
       db,

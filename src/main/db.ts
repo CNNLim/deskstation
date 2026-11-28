@@ -175,6 +175,27 @@ export function ftsCount(db: Db): number {
   return r.n
 }
 
+/**
+ * 清空索引（只清元数据，绝不碰任何用户文件）。
+ * 用于「换了索引范围之后，把旧范围的记录清掉」。
+ */
+export function clearIndex(db: Db): void {
+  db.exec('BEGIN')
+  try {
+    db.exec('DELETE FROM files_fts')
+    db.exec('DELETE FROM files')
+    db.exec('DELETE FROM dirs')
+    db.exec('COMMIT')
+  } catch (e) {
+    try {
+      db.exec('ROLLBACK')
+    } catch {
+      /* ignore */
+    }
+    throw e
+  }
+}
+
 export function removeFile(db: Db, path: string): void {
   const got = db.prepare('SELECT id FROM files WHERE path = ?').get(path) as
     | { id: number }

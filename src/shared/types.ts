@@ -49,6 +49,21 @@ export type IndexScope = 'common' | 'full' | 'custom'
 export type ScanProfile = { concurrency: number; batchSize: number; yieldMs: number }
 
 /**
+ * 把历史版本存在 settings 里的 indexScope 值规整成新枚举。
+ * 旧版本存的是路径字符串（默认 'C:\'），新版本是 common|full|custom。
+ * 纯函数，可单测。
+ */
+export function normalizeScope(raw: string | null): { scope: IndexScope; customPaths?: string } {
+  if (!raw) return { scope: 'common' }
+  const v = raw.trim()
+  if (v === 'common' || v === 'full' || v === 'custom') return { scope: v }
+  // 只是一个盘符根（旧默认值）→ 采用新默认「常用目录」，不再默认整盘
+  if (/^[a-zA-Z]:\\?$/.test(v)) return { scope: 'common' }
+  // 其他历史值当作自定义路径
+  return { scope: 'custom', customPaths: v }
+}
+
+/**
  * 按 CPU 核数决定扫描档位。纯函数，可单测。
  * 原则：核数越少，同时发起的磁盘请求越少、批量越小、批间停顿越长，
  * 把磁盘让给用户的其他程序。这是「装到弱机器上也不卡」的具体手段。

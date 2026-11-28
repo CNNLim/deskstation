@@ -13,6 +13,7 @@ export type Api = {
     state: () => Promise<IndexState>
     start: (mode?: 'auto' | 'incremental' | 'full') => Promise<IndexState>
     pause: () => Promise<IndexState>
+    reset: () => Promise<{ ok: boolean; state: IndexState }>
     count: () => Promise<number>
     stats: () => Promise<{
       rows: number
