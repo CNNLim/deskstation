@@ -44,6 +44,10 @@ const api = {
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
   icons: (paths: string[], size: 'normal' | 'large') => ipcRenderer.invoke('file:icons', paths, size),
 
+  apps: {
+    list: () => ipcRenderer.invoke('apps:list'),
+  },
+
   organize: {
     candidates: () => ipcRenderer.invoke('organize:candidates'),
     apply: (only?: string[]) => ipcRenderer.invoke('organize:apply', only),
@@ -81,6 +85,9 @@ const api = {
     pin: (folder: string) => ipcRenderer.invoke('mini:pin', folder),
     unpin: (folder: string) => ipcRenderer.invoke('mini:unpin', folder),
     pinned: () => ipcRenderer.invoke('mini:pinned'),
+    resetPos: (key: string) => ipcRenderer.invoke('mini:resetPos', key),
+    close: (key: string) => ipcRenderer.invoke('mini:close', key),
+    reveal: (p: string) => ipcRenderer.invoke('mini:reveal', p),
   },
 
   nav: {

@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from 'react'
 import type { MoveRecord, OrganizeCandidate } from '../../shared/types'
 import ExtBadge from '../components/ExtBadge'
 import FileIcon from '../components/FileIcon'
-import { fmtDate, fmtSize, useFileIcons } from '../hooks'
+import { fmtDate, fmtSize, useFileIcons, seedIcons } from '../hooks'
+import { docCategory } from '../../shared/types'
+import type { FileRow } from '../../shared/types'
 import { Empty } from './Browse'
 
 type Props = { onToast: (m: string) => void }
@@ -36,6 +38,22 @@ export default function Organize({ onToast }: Props): JSX.Element {
 
   const movable = cands.filter((c) => c.decision === 'move')
   const candIcons = useFileIcons(cands.slice(0, 120).map((c) => c.path), 'normal')
+
+  const [apps, setApps] = useState<FileRow[]>([])
+  const [appIcons, setAppIcons] = useState<Record<string, string>>({})
+
+  useEffect(() => {
+    let alive = true
+    void window.api.apps.list().then((res) => {
+      if (!alive) return
+      seedIcons(res.icons)
+      setApps(res.apps)
+      setAppIcons(res.icons)
+    })
+    return () => {
+      alive = false
+    }
+  }, [])
 
   const doApply = async (): Promise<void> => {
     if (movable.length === 0) {
@@ -97,6 +115,63 @@ export default function Organize({ onToast }: Props): JSX.Element {
         </header>
 
         <div style={{ flex: 1, overflowY: 'auto', padding: 8 }}>
+          {/* 软件与游戏：桌面 + 收纳箱里的快捷方式，一键启动 */}
+          <div
+            style={{
+              border: '1px solid var(--stroke)',
+              borderRadius: 10,
+              padding: '10px 12px',
+              marginBottom: 10,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: apps.length ? 8 : 0 }}>
+              <strong style={{ fontSize: 12.5 }}>软件与游戏</strong>
+              <span style={{ fontSize: 11, color: 'var(--text-3)' }}>
+                {apps.length > 0 ? `${apps.length} 个 · 点一下直接启动` : '桌面或收纳箱里还没有快捷方式'}
+              </span>
+            </div>
+            {apps.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {apps.map((a) => (
+                  <button
+                    key={a.path}
+                    onClick={async () => {
+                      const r = await window.api.open(a.path)
+                      if (!r.ok) onToast(r.error ?? '打不开这个程序')
+                    }}
+                    title={`${a.name}\n${a.target ?? a.path}`}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      padding: '5px 9px',
+                      borderRadius: 8,
+                      border: '1px solid var(--stroke)',
+                      background: 'var(--bg-card)',
+                      fontSize: 11.5,
+                      maxWidth: 190,
+                      minWidth: 0,
+                    }}
+                  >
+                    <FileIcon url={appIcons[a.path]} ext={a.ext} isDir={false} size={18} />
+                    <span
+                      style={{
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {a.name.replace(/\.(lnk|url)$/i, '')}
+                    </span>
+                    {docCategory(a.ext, a.name, a.target) === 'game' && (
+                      <span style={{ fontSize: 9.5, color: 'var(--text-3)', flexShrink: 0 }}>游戏</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
           {loading && <div style={{ padding: 24, color: 'var(--text-2)', fontSize: 12.5 }}>正在读取桌面…</div>}
 
           {!loading && cands.length === 0 && (

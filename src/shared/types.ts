@@ -7,6 +7,8 @@ export type FileRow = {
   isDir: boolean
   parent: string
   depth: number
+  /** 快捷方式指向的程序路径（.lnk 才有），用于区分软件与游戏 */
+  target?: string
 }
 
 export type SearchHit = FileRow & { score: number }
@@ -130,37 +132,44 @@ export function serializeLocations(list: SidebarLocation[]): string {
   return JSON.stringify(list.map((x) => ({ label: x.label, path: x.path })))
 }
 
-// ── 文档分类（收纳箱里按类型分组，方便直接拿取）──
-export const CATEGORY_ORDER = ['pdf', 'word', 'excel', 'ppt', 'image', 'archive', 'other'] as const
+// ── 收纳分类 ──
+export const CATEGORY_ORDER = ['office', 'app', 'game', 'image', 'archive', 'other'] as const
 export type DocCategory = (typeof CATEGORY_ORDER)[number]
 
 export const CATEGORY_LABEL: Record<DocCategory, string> = {
-  pdf: 'PDF',
-  word: 'Word 文档',
-  excel: 'Excel 表格',
-  ppt: 'PPT 演示',
+  office: '办公文档',
+  app: '软件',
+  game: '游戏',
   image: '图片',
   archive: '压缩包',
   other: '其他',
 }
 
 const EXT_TO_CATEGORY: Record<string, DocCategory> = {
-  '.pdf': 'pdf',
-  '.doc': 'word',
-  '.docx': 'word',
-  '.rtf': 'word',
-  '.odt': 'word',
-  '.wps': 'word',
-  '.xls': 'excel',
-  '.xlsx': 'excel',
-  '.xlsm': 'excel',
-  '.csv': 'excel',
-  '.et': 'excel',
-  '.ppt': 'ppt',
-  '.pptx': 'ppt',
-  '.pps': 'ppt',
-  '.ppsx': 'ppt',
-  '.dps': 'ppt',
+  // 办公文档：PDF / Word / Excel / PPT 都归这里
+  '.pdf': 'office',
+  '.doc': 'office',
+  '.docx': 'office',
+  '.rtf': 'office',
+  '.odt': 'office',
+  '.wps': 'office',
+  '.xls': 'office',
+  '.xlsx': 'office',
+  '.xlsm': 'office',
+  '.csv': 'office',
+  '.et': 'office',
+  '.ppt': 'office',
+  '.pptx': 'office',
+  '.pps': 'office',
+  '.ppsx': 'office',
+  '.dps': 'office',
+  // 程序与快捷方式
+  '.lnk': 'app',
+  '.url': 'app',
+  '.exe': 'app',
+  '.bat': 'app',
+  '.cmd': 'app',
+  // 图片 / 压缩包
   '.png': 'image',
   '.jpg': 'image',
   '.jpeg': 'image',
@@ -178,17 +187,29 @@ const EXT_TO_CATEGORY: Record<string, DocCategory> = {
   '.gz': 'archive',
 }
 
-export function docCategory(ext: string): DocCategory {
-  return EXT_TO_CATEGORY[ext.toLowerCase()] ?? 'other'
+/** 游戏识别的关键词：命中快捷方式名字或它指向的程序路径 */
+const GAME_HINT =
+  /steam|epicgames|epic games|battle\.net|blizzard|origin|uplay|wegame|riot|gog galaxy|minecraft|valorant|league of legends|genshin|原神|游戏|game|csgo|cs2|dota|pubg|warcraft|hearthstone|diablo|overwatch/i
+
+/**
+ * 判断一个条目属于哪一类。
+ * 游戏与软件的区分靠「快捷方式名字」和「它指向的程序路径」两个线索，
+ * 因为 .lnk 本身看不出是游戏还是普通软件。
+ */
+export function docCategory(ext: string, name = '', target = ''): DocCategory {
+  const byExt = EXT_TO_CATEGORY[ext.toLowerCase()] ?? 'other'
+  if (byExt !== 'app') return byExt
+  const hay = `${name} ${target}`
+  return GAME_HINT.test(hay) ? 'game' : 'app'
 }
 
 /** 把文件按类分组，保持 CATEGORY_ORDER 顺序，空组不返回 */
-export function groupByCategory<T extends { ext: string; isDir: boolean }>(
+export function groupByCategory<T extends { ext: string; isDir: boolean; name?: string; target?: string }>(
   items: T[],
 ): { category: DocCategory; label: string; items: T[] }[] {
   const buckets = new Map<DocCategory, T[]>()
   for (const it of items) {
-    const c: DocCategory = it.isDir ? 'other' : docCategory(it.ext)
+    const c: DocCategory = it.isDir ? 'other' : docCategory(it.ext, it.name ?? '', it.target ?? '')
     const arr = buckets.get(c)
     if (arr) arr.push(it)
     else buckets.set(c, [it])

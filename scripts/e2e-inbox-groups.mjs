@@ -1,35 +1,47 @@
 /**
- * 收纳箱分类验证：PDF / Word / Excel / PPT / 图片 / 压缩包 各自成组。
+ * 收纳箱分类 + 软件快速启动 验证
+ *  1. 办公文档（PDF/Excel/PPT/Word 归一类）
+ *  2. 软件（普通快捷方式）/ 游戏（名字像游戏的快捷方式）
+ *  3. 图片 / 压缩包 / 其他
+ *  4. 收纳页顶部「软件与游戏」区能看到快捷方式，点一下能启动
  */
 import { _electron as electron } from 'playwright'
 import { writeFileSync, rmSync, readdirSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
 
 const inbox = join(process.env.USERPROFILE, 'DeskStation', 'inbox')
+const desk = join(process.env.USERPROFILE, 'Desktop')
 const checks = []
 const check = (n, ok, d) => {
   console.log(`  ${ok ? '[ok]  ' : '[FAIL]'} ${n}${d ? ' — ' + d : ''}`)
   checks.push({ n, ok })
 }
 
-// 造 6 类各一个（用 ZZTEST 前缀，便于清理）
+// 用 WScript.Shell 造两个真快捷方式（一个像软件、一个像游戏）
+const notepad = 'C:\\Windows\\System32\\notepad.exe'
+function makeLnk(dir, name, target) {
+  const p = join(dir, name)
+  const ps = `$w = New-Object -ComObject WScript.Shell; $s = $w.CreateShortcut('${p.replace(/'/g, "''")}'); $s.TargetPath = '${target.replace(/'/g, "''")}'; $s.Save()`
+  execFileSync('powershell.exe', ['-NoProfile', '-Command', ps], { stdio: 'ignore' })
+  return p
+}
+
 const made = []
-const specs = [
-  ['ZZTEST-分类-pdf.pdf', 'pdf'],
-  ['ZZTEST-分类-word.docx', 'word'],
-  ['ZZTEST-分类-excel.xlsx', 'excel'],
-  ['ZZTEST-分类-ppt.pptx', 'ppt'],
-  ['ZZTEST-分类-图.png', 'image'],
-  ['ZZTEST-分类-包.zip', 'archive'],
-]
-for (const [name] of specs) {
-  const p = join(inbox, name)
-  try {
-    writeFileSync(p, 'x')
-    made.push(p)
-  } catch (e) {
-    console.log('  写文件失败（收纳箱可能不存在）:', String(e).slice(0, 80))
-  }
+made.push(makeLnk(inbox, 'ZZTEST-软件-记事本.lnk', notepad))
+made.push(makeLnk(inbox, 'ZZTEST-Steam.lnk', notepad))
+for (const [n] of [
+  ['ZZTEST-办公.pdf'],
+  ['ZZTEST-办公.xlsx'],
+  ['ZZTEST-办公.pptx'],
+  ['ZZTEST-办公.docx'],
+  ['ZZTEST-图.png'],
+  ['ZZTEST-包.zip'],
+  ['ZZTEST-杂.txt'],
+]) {
+  const p = join(inbox, n)
+  writeFileSync(p, 'x')
+  made.push(p)
 }
 console.log('[inbox] 已造测试文件:', made.length)
 
@@ -40,60 +52,77 @@ const app = await electron.launch({
 })
 const page = await app.firstWindow()
 await page.waitForLoadState('domcontentloaded')
-await page.waitForTimeout(2500)
+await page.waitForTimeout(2600)
 
 await page.locator('aside').getByRole('button', { name: /^收纳箱/ }).first().click()
-await page.waitForTimeout(2000)
+await page.waitForTimeout(2200)
 
-const info = await page.evaluate(() => {
-  const heads = Array.from(document.querySelectorAll('button'))
-    .map((b) => b.innerText.trim())
-    .filter((t) => /^(PDF|Word 文档|Excel 表格|PPT 演示|图片|压缩包|其他)\s*\n?\d+/.test(t) || /^(PDF|Word 文档|Excel 表格|PPT 演示|图片|压缩包|其他)\b/.test(t))
-  const rows = Array.from(document.querySelectorAll('.list-row')).map((r) => r.innerText.split('\n')[0].trim())
-  const summary = document.body.innerText.includes('按类型分组')
-  return { heads, rows, summary, rowCount: rows.length }
+const groups = await page.evaluate(() =>
+  Array.from(document.querySelectorAll('button'))
+    .map((b) => b.innerText.replace(/\n/g, ' ').trim())
+    .filter((t) => /^(办公文档|软件|游戏|图片|压缩包|其他)\s/.test(t)),
+)
+console.log('[inbox] 分组:', JSON.stringify(groups))
+check('出现「办公文档」组', groups.some((g) => g.startsWith('办公文档')))
+check('办公文档组含 4 个', groups.some((g) => /^办公文档\s*4/.test(g)), groups.find((g) => g.startsWith('办公文档')) ?? '')
+check('出现「软件」组', groups.some((g) => g.startsWith('软件')))
+check('出现「游戏」组', groups.some((g) => g.startsWith('游戏')), groups.find((g) => g.startsWith('游戏')) ?? '')
+check('出现「图片」组', groups.some((g) => g.startsWith('图片')))
+check('出现「压缩包」组', groups.some((g) => g.startsWith('压缩包')))
+await page.screenshot({ path: 'test-results/inbox-office-game.png' })
+
+// 收纳页的「软件与游戏」区
+await page.getByRole('button', { name: '收纳', exact: true }).click()
+await page.waitForTimeout(2500)
+const appsBlock = await page.evaluate(() => {
+  const t = document.body.innerText
+  const has = t.includes('软件与游戏')
+  // title 是「文件名\n路径」，所以取第一行再判断
+  const names = Array.from(document.querySelectorAll('button[title]'))
+    .map((b) => (b.title || '').split('\n')[0])
+    .filter((x) => /\.lnk$/i.test(x))
+  return { has, tiles: names.length, names }
 })
-console.log('[inbox] 分组标题:', JSON.stringify(info.heads))
-console.log('[inbox] 行:', JSON.stringify(info.rows))
-console.log('[inbox] 有汇总行:', info.summary)
+console.log('[apps] 软件与游戏区:', JSON.stringify(appsBlock))
+check('收纳页有「软件与游戏」区', appsBlock.has === true)
+check('区里列出快捷方式', appsBlock.tiles > 0, `${appsBlock.tiles} 个`)
+check('能看到 Steam（游戏）', appsBlock.names.some((n) => /Steam/i.test(n)), appsBlock.names.join(', '))
+await page.screenshot({ path: 'test-results/organize-apps.png' })
 
-check('出现分组标题', info.heads.length >= 6, `${info.heads.length} 组`)
-check('PDF 组存在', info.heads.some((t) => t.startsWith('PDF')))
-check('Word 组存在', info.heads.some((t) => t.includes('Word')))
-check('Excel 组存在', info.heads.some((t) => t.includes('Excel')))
-check('PPT 组存在', info.heads.some((t) => t.includes('PPT')))
-check('图片 组存在', info.heads.some((t) => t.includes('图片')))
-check('压缩包 组存在', info.heads.some((t) => t.includes('压缩包')))
-check('6 个文件都列出', info.rowCount >= 6, `${info.rowCount} 行`)
-check('显示分类汇总', info.summary === true)
-
-await page.screenshot({ path: 'test-results/inbox-grouped.png' })
-
-// 折叠一组，验证可收起
-const firstHead = page.locator('button').filter({ hasText: /^PDF/ }).first()
-if ((await firstHead.count()) > 0) {
-  await firstHead.click()
-  await page.waitForTimeout(500)
-  const afterCollapse = await page.evaluate(
-    () => Array.from(document.querySelectorAll('.list-row')).length,
-  )
-  check('点标题可折叠该组', afterCollapse < info.rowCount, `折叠后 ${afterCollapse} 行`)
+// 点一个快捷方式应能启动（记事本 → 进程应出现 notepad）
+const before = await page.evaluate(() => 1)
+await page.evaluate(async () => {
+  const res = await window.api.apps.list()
+  const notepadApp = res.apps.find((a) => /记事本/.test(a.name))
+  if (notepadApp) await window.api.open(notepadApp.path)
+})
+await page.waitForTimeout(1800)
+let notepadRunning = false
+try {
+  const out = execFileSync('powershell.exe', ['-NoProfile', '-Command', '(Get-Process notepad -ErrorAction SilentlyContinue | Measure-Object).Count'], { encoding: 'utf8' })
+  notepadRunning = Number(out.trim()) > 0
+} catch {
+  notepadRunning = false
+}
+check('点快捷方式能启动程序', notepadRunning === true, `notepad 进程=${notepadRunning}`)
+try {
+  execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force'], { stdio: 'ignore' })
+} catch {
+  /* ignore */
 }
 
 await app.close()
 
 // 清理
-let cleaned = true
 for (const p of made) {
   try {
     rmSync(p, { force: true })
   } catch {
-    cleaned = false
+    /* ignore */
   }
 }
 const left = existsSync(inbox) ? readdirSync(inbox).filter((n) => n.startsWith('ZZTEST')) : []
-console.log('[inbox] 清理后残留:', left.length)
-check('测试文件已清理', left.length === 0 && cleaned)
+check('测试文件已清理', left.length === 0, left.join(', '))
 
 const failed = checks.filter((c) => !c.ok)
 console.log('\n=== SUMMARY ===')

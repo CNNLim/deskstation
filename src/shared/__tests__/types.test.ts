@@ -7,6 +7,8 @@ import {
   normalizeScope,
   parseLocations,
   serializeLocations,
+  docCategory,
+  groupByCategory,
 } from '../types'
 
 const ctx = {
@@ -143,6 +145,47 @@ describe('normalizeScope（旧版本设置迁移）', () => {
   it('空值走默认', () => {
     expect(normalizeScope(null)).toEqual({ scope: 'common' })
     expect(normalizeScope('')).toEqual({ scope: 'common' })
+  })
+})
+
+describe('收纳分类', () => {
+  it('办公文档：PDF / Word / Excel / PPT 都归到 office', () => {
+    expect(docCategory('.pdf')).toBe('office')
+    expect(docCategory('.docx')).toBe('office')
+    expect(docCategory('.xlsx')).toBe('office')
+    expect(docCategory('.pptx')).toBe('office')
+    expect(docCategory('.csv')).toBe('office')
+  })
+
+  it('图片 / 压缩包 / 未知类型', () => {
+    expect(docCategory('.png')).toBe('image')
+    expect(docCategory('.zip')).toBe('archive')
+    expect(docCategory('.weird')).toBe('other')
+  })
+
+  it('普通快捷方式算软件', () => {
+    expect(docCategory('.lnk', 'DeskStation.lnk', 'C:\\App\\DeskStation.exe')).toBe('app')
+    expect(docCategory('.exe')).toBe('app')
+  })
+
+  it('名字或目标像游戏的算游戏', () => {
+    expect(docCategory('.lnk', 'Steam.lnk', 'C:\\Program Files\\Steam\\steam.exe')).toBe('game')
+    expect(docCategory('.lnk', '原神.lnk', '')).toBe('game')
+    expect(docCategory('.lnk', 'xxx.lnk', 'D:\\Games\\foo\\foo.exe')).toBe('game')
+  })
+
+  it('分组顺序固定，空组不返回', () => {
+    const items = [
+      { ext: '.zip', isDir: false, name: 'a.zip' },
+      { ext: '.pdf', isDir: false, name: 'b.pdf' },
+      { ext: '.lnk', isDir: false, name: 'c.lnk', target: 'C:\\x.exe' },
+      { ext: '.lnk', isDir: false, name: 'Steam.lnk', target: '' },
+      { ext: '', isDir: true, name: 'dir' },
+    ]
+    const groups = groupByCategory(items)
+    expect(groups.map((g) => g.category)).toEqual(['office', 'app', 'game', 'archive', 'other'])
+    expect(groups[0]!.items).toHaveLength(1)
+    expect(groups.find((g) => g.category === 'game')!.items[0]!.name).toBe('Steam.lnk')
   })
 })
 

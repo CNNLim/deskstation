@@ -29,6 +29,19 @@ export type Ctx = {
   refreshTray?: () => void
 }
 
+/** 给 .lnk 补上它指向的程序路径：分类「软件 / 游戏」和快速启动都要用 */
+function withShortcutTargets(rows: FileRow[]): FileRow[] {
+  return rows.map((r) => {
+    if (r.ext !== '.lnk') return r
+    try {
+      const link = shell.readShortcutLink(r.path)
+      return { ...r, target: link.target || '' }
+    } catch {
+      return r
+    }
+  })
+}
+
 export function registerIpc(ctx: Ctx): void {
   const { db, paths } = ctx
 
@@ -99,7 +112,7 @@ export function registerIpc(ctx: Ctx): void {
     // 隐藏/系统条目：探测一次，记库，之后一律过滤
     const hidden = await detectHidden(parent)
     if (hidden.length > 0) markHidden(db, hidden)
-    const rows = live.filter((r) => !isHiddenPath(db, r.path))
+    const rows = withShortcutTargets(live.filter((r) => !isHiddenPath(db, r.path)))
 
     // 图标随列表一起返回：避免「先出列表、再一块块补图标」的视觉刷新。
     // 只取前 80 个文件（可见区域足够），其余滚动时再补。
@@ -267,6 +280,51 @@ export function registerIpc(ctx: Ctx): void {
     if (typeof folder !== 'string') return { ok: false }
     closePanel(folder.toLowerCase())
     ctx.refreshTray?.()
+    return { ok: true }
+  })
+
+  // 软件与游戏：桌面 + 收纳箱里的快捷方式，供「快速启动」使用
+  ipcMain.handle('apps:list', async () => {
+    const dirs = [paths.desktop, paths.inbox]
+    const out: FileRow[] = []
+    for (const d of dirs) {
+      try {
+        const rows = await readDirLive(d)
+        for (const r of rows) {
+          if (r.isDir) continue
+          if (!['.lnk', '.url'].includes(r.ext)) continue
+          if (isHiddenPath(db, r.path)) continue
+          out.push(r)
+        }
+      } catch {
+        /* 目录不存在就跳过 */
+      }
+    }
+    const withTarget = withShortcutTargets(out)
+    let icons: Record<string, string> = {}
+    try {
+      icons = await getIcons(withTarget.slice(0, 60).map((r) => r.path), 'normal')
+    } catch {
+      icons = {}
+    }
+    return { apps: withTarget, icons }
+  })
+
+  // 真正关闭一个面板（文件夹面板用）：销毁窗口并取消钉住，不然重启又会冒出来
+  ipcMain.handle('mini:close', (_e, key: unknown) => {
+    closePanel(typeof key === 'string' ? key : '')
+    ctx.refreshTray?.()
+    return { ok: true }
+  })
+
+  ipcMain.handle('mini:resetPos', (_e, key: unknown) => {
+    resetMiniPos(db, typeof key === 'string' ? key : '')
+    return { ok: true }
+  })
+
+  ipcMain.handle('mini:reveal', (_e, target: unknown) => {
+    if (typeof target !== 'string' || !target) return { ok: false }
+    shell.showItemInFolder(target)
     return { ok: true }
   })
 

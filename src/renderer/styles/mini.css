@@ -168,11 +168,18 @@ body.mini-body {
   padding: 8px 12px 2px;
 }
 
+.mini-title-count {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--text-3);
+  flex-shrink: 0;
+}
+
 .mini-foot {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 10px;
+  padding: 5px 10px;
   border-top: 1px solid var(--mini-stroke);
   font-size: 11px;
   color: var(--text-2);

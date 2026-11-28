@@ -43,6 +43,10 @@ export type Api = {
   reveal: (p: string) => Promise<{ ok: boolean }>
   pickFolder: () => Promise<string | null>
   icons: (paths: string[], size: 'normal' | 'large') => Promise<Record<string, string>>
+  apps: {
+    list: () => Promise<{ apps: FileRow[]; icons: Record<string, string> }>
+  }
+
   organize: {
     candidates: () => Promise<OrganizeCandidate[]>
     apply: (only?: string[]) => Promise<{
@@ -93,6 +97,9 @@ export type Api = {
     pin: (folder: string) => Promise<{ ok: boolean; error?: string }>
     unpin: (folder: string) => Promise<{ ok: boolean }>
     pinned: () => Promise<string[]>
+    resetPos: (key: string) => Promise<{ ok: boolean }>
+    close: (key: string) => Promise<{ ok: boolean }>
+    reveal: (p: string) => Promise<{ ok: boolean }>
   }
 
   nav: {

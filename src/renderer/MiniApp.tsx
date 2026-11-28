@@ -26,6 +26,7 @@ export default function Mini(): JSX.Element {
   const [active, setActive] = useState(0)
   const [ready, setReady] = useState(false)
   const [err, setErr] = useState('')
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
 
   const inputRef = useRef<HTMLInputElement>(null)
   const headerRef = useRef<HTMLDivElement>(null)
@@ -162,9 +163,58 @@ export default function Mini(): JSX.Element {
 
   const folderName = folder.split('\\').filter(Boolean).slice(-1)[0] || folder
 
+  // 顶部右键菜单：不放底栏，调整项都收在这里
+  useEffect(() => {
+    if (!menu) return
+    const close = (): void => setMenu(null)
+    window.addEventListener('click', close)
+    window.addEventListener('blur', close)
+    window.addEventListener('keydown', close)
+    return () => {
+      window.removeEventListener('click', close)
+      window.removeEventListener('blur', close)
+      window.removeEventListener('keydown', close)
+    }
+  }, [menu])
+
+  const menuItem = (label: string, onClick: () => void): JSX.Element => (
+    <button
+      role="menuitem"
+      onClick={(e) => {
+        e.stopPropagation()
+        setMenu(null)
+        onClick()
+      }}
+      style={{
+        display: 'block',
+        width: '100%',
+        textAlign: 'left',
+        padding: '6px 10px',
+        borderRadius: 6,
+        fontSize: 12,
+        color: 'var(--text)',
+      }}
+      onMouseEnter={(e) => {
+        e.currentTarget.style.background = 'var(--mini-hover)'
+      }}
+      onMouseLeave={(e) => {
+        e.currentTarget.style.background = 'transparent'
+      }}
+    >
+      {label}
+    </button>
+  )
+
   return (
     <div className="mini-shell">
-      <div className="mini-drag" ref={headerRef}>
+      <div
+        className="mini-drag"
+        ref={headerRef}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          setMenu({ x: Math.min(e.clientX, 300 - 176), y: e.clientY })
+        }}
+      >
         {isFolderPanel ? (
           <div className="mini-title" title={folder}>
             <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden style={{ flexShrink: 0 }}>
@@ -177,6 +227,7 @@ export default function Mini(): JSX.Element {
               />
             </svg>
             <span className="mini-title-text">{folderName}</span>
+            <span className="mini-title-count">{files.length}</span>
           </div>
         ) : searchOpen ? (
           <div className="mini-search">
@@ -274,23 +325,50 @@ export default function Mini(): JSX.Element {
         </div>
       )}
 
-      <div className="mini-foot" ref={footRef}>
-        <span>
-          {isFolderPanel
-            ? `${files.length} 项`
-            : todayMoved > 0
-              ? `今天收了 ${todayMoved} 件`
-              : '今天还没收东西'}
-        </span>
-        <span style={{ flex: 1 }} />
-        <button
-          onClick={() => void window.api.mini.openInMain(isFolderPanel ? folder : undefined)}
-          style={{ fontSize: 11, color: 'var(--accent)', flexShrink: 0 }}
-          title="打开主界面"
+      {/* 底栏只给默认面板：文件夹小窗不需要「打开主界面」，调整项都在顶部右键菜单里 */}
+      {!isFolderPanel && (
+        <div className="mini-foot" ref={footRef}>
+          <span>{todayMoved > 0 ? `今天收了 ${todayMoved} 件` : '今天还没收东西'}</span>
+          <span style={{ flex: 1 }} />
+          <button
+            onClick={() => void window.api.mini.openInMain()}
+            style={{ fontSize: 11, color: 'var(--accent)', flexShrink: 0 }}
+            title="打开主界面"
+          >
+            打开主界面
+          </button>
+        </div>
+      )}
+
+      {/* 顶部右键菜单 */}
+      {menu && (
+        <div
+          role="menu"
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            position: 'fixed',
+            left: menu.x,
+            top: menu.y,
+            zIndex: 50,
+            minWidth: 168,
+            padding: 4,
+            borderRadius: 8,
+            border: '1px solid var(--mini-stroke)',
+            background: 'var(--mini-bg)',
+            backdropFilter: 'blur(24px)',
+            boxShadow: '0 6px 24px rgba(0,0,0,0.35)',
+          }}
         >
-          打开主界面
-        </button>
-      </div>
+          {menuItem('打开主界面', () => void window.api.mini.openInMain(isFolderPanel ? folder : undefined))}
+          {isFolderPanel && menuItem('在资源管理器中打开', () => void window.api.mini.reveal(folder))}
+          {isFolderPanel && menuItem('复制文件夹路径', () => void window.api.copyText(folder))}
+          {isFolderPanel && menuItem('取消钉住', () => void window.api.mini.unpin(folder))}
+          {menuItem('位置复位', () => void window.api.mini.resetPos(key))}
+          {isFolderPanel
+            ? menuItem('关闭这个小窗', () => void window.api.mini.close(folder))
+            : menuItem('收起小窗', () => void window.api.mini.hide(key))}
+        </div>
+      )}
     </div>
   )
 }
