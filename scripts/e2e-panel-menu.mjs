@@ -67,7 +67,9 @@ check('标题显示数量', dom.countText === String(dom.rows), `${dom.countText
 check('仍列出文件', dom.rows >= 3, `${dom.rows} 行`)
 
 // 顶部右键
-await panel.locator('.mini-drag').click({ button: 'right' })
+await panel.keyboard.press('Escape')
+await panel.waitForTimeout(250)
+await panel.locator('.mini-list').click({ button: 'right' })
 await panel.waitForTimeout(600)
 const menuText = await panel.evaluate(() => document.querySelector('[role="menu"]')?.innerText ?? '')
 console.log('  菜单:', menuText.replace(/\n/g, ' | '))
@@ -76,6 +78,12 @@ check('菜单含「打开主界面」', menuText.includes('打开主界面'))
 check('菜单含「在资源管理器中打开」', menuText.includes('在资源管理器中打开'))
 check('菜单含「位置复位」', menuText.includes('位置复位'))
 check('菜单含「关闭这个小窗」', menuText.includes('关闭这个小窗'))
+
+// Esc 应能关闭菜单（在关掉窗口之前验证）
+await panel.keyboard.press('Escape')
+await panel.waitForTimeout(400)
+const menuClosed = await panel.evaluate(() => !document.querySelector('[role=\"menu\"]'))
+check('Esc 能关闭右键菜单', menuClosed === true)
 await panel.screenshot({ path: 'test-results/folder-panel-menu.png' })
 
 // 点「打开主界面」应把主界面显示出来
@@ -84,7 +92,9 @@ await app.evaluate(({ BrowserWindow }) => {
   w?.hide()
 })
 await main.waitForTimeout(500)
-await panel.locator('.mini-drag').click({ button: 'right' })
+await panel.keyboard.press('Escape')
+await panel.waitForTimeout(250)
+await panel.locator('.mini-list').click({ button: 'right' })
 await panel.waitForTimeout(400)
 await panel.getByRole('menuitem', { name: '打开主界面', exact: true }).click()
 await panel.waitForTimeout(1200)
@@ -95,7 +105,9 @@ const mainVisible = await app.evaluate(({ BrowserWindow }) => {
 check('点菜单能打开主界面', mainVisible !== false, `visible=${mainVisible}`)
 
 // 关闭这个小窗（点完窗口就被销毁，后面不能再操作 panel 页面，改用主窗口等待）
-await panel.locator('.mini-drag').click({ button: 'right' })
+await panel.keyboard.press('Escape')
+await panel.waitForTimeout(250)
+await panel.locator('.mini-list').click({ button: 'right' })
 await panel.waitForTimeout(400)
 await panel.getByRole('menuitem', { name: '关闭这个小窗' }).click()
 await main.waitForTimeout(1500)

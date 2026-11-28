@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { FileRow } from '../shared/types'
 import FileIcon from './components/FileIcon'
 import { FolderGlyph } from './components/Glyph'
@@ -175,11 +176,12 @@ export default function Mini(): JSX.Element {
   useEffect(() => {
     if (!menu) return
     const close = (): void => setMenu(null)
-    window.addEventListener('click', close)
+    // 用 mousedown 而不是 click：右键不触发 click，会导致旧菜单一直挂着挡住列表
+    window.addEventListener('mousedown', close)
     window.addEventListener('blur', close)
     window.addEventListener('keydown', close)
     return () => {
-      window.removeEventListener('click', close)
+      window.removeEventListener('mousedown', close)
       window.removeEventListener('blur', close)
       window.removeEventListener('keydown', close)
     }
@@ -220,9 +222,24 @@ export default function Mini(): JSX.Element {
         ref={headerRef}
         onContextMenu={(e) => {
           e.preventDefault()
-          setMenu({ x: Math.min(e.clientX, 300 - 176), y: e.clientY })
+          setMenu({ x: Math.min(e.clientX, 120), y: e.clientY })
         }}
       >
+        {/* 拖拽把手：只有这里能拖窗口，其余区域正常接收鼠标事件 */}
+        <div
+          className="mini-grip"
+          title="按住这里可拖动小窗"
+          onContextMenu={(e) => {
+            e.preventDefault()
+            setMenu({ x: Math.min(e.clientX, 120), y: e.clientY })
+          }}
+        >
+          <svg width="8" height="12" viewBox="0 0 8 12" aria-hidden>
+            {[0, 4, 8].map((y) =>
+              [1.5, 6].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y + 1.5} r="1.1" fill="currentColor" />),
+            )}
+          </svg>
+        </div>
         {isFolderPanel ? (
           <div className="mini-title" title={folder}>
             <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden style={{ flexShrink: 0 }}>
@@ -283,7 +300,16 @@ export default function Mini(): JSX.Element {
         </button>
       </div>
 
-      <div className="mini-list" ref={listRef} role="listbox" aria-label={isFolderPanel ? folderName : '最近动过'}>
+      <div
+        className="mini-list"
+        ref={listRef}
+        role="listbox"
+        aria-label={isFolderPanel ? folderName : '最近动过'}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          setMenu({ x: Math.min(e.clientX, 120), y: e.clientY })
+        }}
+      >
         {!isFolderPanel && !query.trim() && list.length > 0 && <div className="mini-sub">最近动过</div>}
 
         {ready && list.length === 0 && (
@@ -348,43 +374,59 @@ export default function Mini(): JSX.Element {
         </div>
       )}
 
-      {/* 顶部右键菜单 */}
-      {menu && (
-        <div
-          role="menu"
-          onClick={(e) => e.stopPropagation()}
-          style={{
-            position: 'fixed',
-            left: menu.x,
-            top: menu.y,
-            zIndex: 50,
-            minWidth: 168,
-            padding: 4,
-            borderRadius: 8,
-            border: '1px solid var(--mini-stroke)',
-            background: 'var(--mini-bg)',
-            backdropFilter: 'blur(24px)',
-            boxShadow: '0 6px 24px rgba(0,0,0,0.35)',
-          }}
-        >
-          {menuItem('打开主界面', () => void window.api.mini.openInMain(isFolderPanel ? folder : undefined))}
-          {isFolderPanel && menuItem('在资源管理器中打开', () => void window.api.mini.reveal(folder))}
-          {isFolderPanel && menuItem('复制文件夹路径', () => void window.api.copyText(folder))}
-          {isFolderPanel && menuItem('取消钉住', () => void window.api.mini.unpin(folder))}
-          {menuItem('大小适应内容', () => {
-            void window.api.mini.fitContent(key).then(() => {
-              // 清掉「手动调过」标记并立即重新贴合一次
-              fittedRef.current = false
-              setUserSized(false)
-              setFitNonce((n) => n + 1)
-            })
-          })}
-          {menuItem('位置复位', () => void window.api.mini.resetPos(key))}
-          {isFolderPanel
-            ? menuItem('关闭这个小窗', () => void window.api.mini.close(folder))
-            : menuItem('收起小窗', () => void window.api.mini.hide(key))}
-        </div>
-      )}
+      {/* 顶部右键菜单：挂到 body 上渲染，避免被 .mini-shell 的 overflow:hidden 裁掉 */}
+      {menu &&
+        createPortal(
+          (() => {
+            // 菜单必须完整落在窗口内：小窗可能只有 300 多高，
+            // 按项数估算高度并把 top 夹住，否则下面的项会被挤出窗口点不到。
+            const itemCount = isFolderPanel ? 6 : 4
+            const estH = itemCount * 29 + 8
+            const vh = window.innerHeight
+            const vw = window.innerWidth
+            return (
+              <div
+                role="menu"
+                onClick={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+                onContextMenu={(e) => e.preventDefault()}
+                style={{
+                  position: 'fixed',
+                  left: Math.max(4, Math.min(menu.x, vw - 176)),
+                  top: Math.max(4, Math.min(menu.y, Math.max(4, vh - estH - 4))),
+                  zIndex: 9999,
+                  minWidth: 168,
+                  maxHeight: vh - 8,
+                  overflowY: 'auto',
+                  padding: 4,
+                  borderRadius: 8,
+                  border: '1px solid var(--mini-stroke)',
+                  background: 'var(--mini-bg)',
+                  backdropFilter: 'blur(24px)',
+                  boxShadow: '0 6px 24px rgba(0,0,0,0.35)',
+                }}
+              >
+            {menuItem('打开主界面', () => void window.api.mini.openInMain(isFolderPanel ? folder : undefined))}
+            {isFolderPanel && menuItem('在资源管理器中打开', () => void window.api.mini.reveal(folder))}
+            {isFolderPanel && menuItem('复制文件夹路径', () => void window.api.copyText(folder))}
+            {isFolderPanel && menuItem('取消钉住', () => void window.api.mini.unpin(folder))}
+            {menuItem('大小适应内容', () => {
+              void window.api.mini.fitContent(key).then(() => {
+                // 清掉「手动调过」标记并立即重新贴合一次
+                fittedRef.current = false
+                setUserSized(false)
+                setFitNonce((n) => n + 1)
+              })
+            })}
+            {menuItem('位置复位', () => void window.api.mini.resetPos(key))}
+            {isFolderPanel
+              ? menuItem('关闭这个小窗', () => void window.api.mini.close(folder))
+              : menuItem('收起小窗', () => void window.api.mini.hide(key))}
+              </div>
+            )
+          })(),
+          document.body,
+        )}
     </div>
   )
 }

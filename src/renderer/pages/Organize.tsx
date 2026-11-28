@@ -12,6 +12,43 @@ type Props = { onToast: (m: string) => void }
 export default function Organize({ onToast }: Props): JSX.Element {
   const [cands, setCands] = useState<OrganizeCandidate[]>([])
   const [moves, setMoves] = useState<MoveRecord[]>([])
+  const [undoAllArmed, setUndoAllArmed] = useState(false)
+  const [undoAllBusy, setUndoAllBusy] = useState(false)
+  const pendingCount = moves.filter((m) => !m.undoneAt).length
+
+  // 二次确认：5 秒内不再点就自动撤销，避免误触
+  useEffect(() => {
+    if (!undoAllArmed) return
+    const t = setTimeout(() => setUndoAllArmed(false), 5000)
+    return () => clearTimeout(t)
+  }, [undoAllArmed])
+
+  const doUndoAll = async (): Promise<void> => {
+    if (!undoAllArmed) {
+      setUndoAllArmed(true)
+      return
+    }
+    setUndoAllArmed(false)
+    setUndoAllBusy(true)
+    try {
+      const r = await window.api.organize.undoAll()
+      if (r.restored > 0) {
+        onToast(`已还原 ${r.restored} 个文件`)
+      }
+      if (r.failed > 0) {
+        const first = r.skipped[0]
+        onToast(`${r.restored} 个已还原，${r.failed} 个跳过：${first?.name ?? ''} ${first?.reason ?? ''}`)
+      }
+      if (r.restored === 0 && r.failed === 0) {
+        onToast('没有需要还原的记录')
+      }
+      await load()
+    } catch (e) {
+      onToast('还原失败：' + String(e).slice(0, 60))
+    } finally {
+      setUndoAllBusy(false)
+    }
+  }
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [inbox, setInbox] = useState('')
@@ -229,9 +266,33 @@ export default function Organize({ onToast }: Props): JSX.Element {
 
       {/* 右：账本 */}
       <section style={{ width: 380, flexShrink: 0, display: 'flex', flexDirection: 'column' }}>
-        <header style={{ padding: '10px 14px', borderBottom: '1px solid var(--stroke)' }}>
+        <header
+          style={{
+            padding: '10px 14px',
+            borderBottom: '1px solid var(--stroke)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+          }}
+        >
           <strong style={{ fontSize: 13 }}>搬运账本</strong>
-          <span style={{ fontSize: 11.5, color: 'var(--text-3)', marginLeft: 8 }}>{moves.length} 条</span>
+          <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>{moves.length} 条</span>
+          <div style={{ flex: 1 }} />
+          {pendingCount > 0 && (
+            <button
+              className="btn"
+              style={undoAllArmed ? { borderColor: 'var(--danger)', color: 'var(--danger)' } : undefined}
+              disabled={undoAllBusy}
+              title="把账本里所有还没还原的记录一次性搬回原处；不会覆盖原位置已有的同名文件"
+              onClick={() => void doUndoAll()}
+            >
+              {undoAllBusy
+                ? '正在还原…'
+                : undoAllArmed
+                  ? `再点一次确认还原 ${pendingCount} 个`
+                  : `一键全部还原（${pendingCount}）`}
+            </button>
+          )}
         </header>
         <div style={{ flex: 1, overflowY: 'auto', padding: 8 }}>
           {moves.length === 0 && (

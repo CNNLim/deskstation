@@ -68,8 +68,18 @@ await page.waitForTimeout(1800)
 const sidebarText = await page.evaluate(() => document.querySelector('aside')?.innerText ?? '')
 const rightText = await page.evaluate(() => document.body.innerText)
 
+// 搜索依赖索引：新文件要等被扫进库才会命中。
+// 独立数据目录下首次启动要扫一遍（约 10 秒），所以这里轮询等待，而不是固定睡几秒。
+let searchVisible = 0
+let waited = 0
+for (let i = 0; i < 60; i++) {
+  searchVisible = await page.evaluate(() => window.api.search('ZZTEST-VISIBLE').then((r) => r.length))
+  if (searchVisible >= 1) break
+  await page.waitForTimeout(500)
+  waited += 500
+}
+console.log('[hidden] 等待索引命中普通文件用时:', waited, 'ms')
 const searchHidden = await page.evaluate(() => window.api.search('ZZTEST-HIDDEN').then((r) => r.length))
-const searchVisible = await page.evaluate(() => window.api.search('ZZTEST-VISIBLE').then((r) => r.length))
 
 const cands = await page.evaluate(() => window.api.organize.candidates())
 const candNames = cands.map((c) => c.name)

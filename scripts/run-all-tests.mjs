@@ -10,18 +10,43 @@
  * 用法：node scripts/run-all-tests.mjs [套件名片段...]
  */
 import { spawnSync } from 'node:child_process'
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync, mkdirSync, rmSync, copyFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 
-const ATTEMPTS = 3
+const ATTEMPTS = 1
 const GAP_MS = 3000
+// 是否给每套测试独立数据目录。默认关闭：现有套件假设索引已就绪，
+// 独立空库会让搜索类断言失败（那是测试前提问题，不是功能问题）。
+const ISOLATE_DATA = process.env.ISOLATE_DATA === '1'
+
+/** 把真实索引库复制成一份「种子」，供每套测试各自使用（互不干扰，也不动用户的真实库） */
+function seedDir() {
+  const root = join(tmpdir(), 'deskstation-test-seed')
+  rmSync(root, { recursive: true, force: true })
+  mkdirSync(join(root, 'data'), { recursive: true })
+  const real = join(process.env.USERPROFILE, 'DeskStation', 'data')
+  for (const f of ['index.db', 'index.db-wal', 'index.db-shm']) {
+    const src = join(real, f)
+    if (existsSync(src)) {
+      try {
+        copyFileSync(src, join(root, 'data', f))
+      } catch (e) {
+        console.log('[seed] 复制失败', f, String(e).slice(0, 60))
+      }
+    }
+  }
+  return root
+}
 
 // 有真实判定的套件（顺序即执行顺序：先安全类，再功能类）
 const SUITES = [
   'e2e-hidden.mjs',
   'e2e-auto.mjs',
+  'e2e-undo-all.mjs',
   'e2e-mini.mjs',
   'e2e-mini-resize.mjs',
+  'e2e-mini-realclick.mjs',
   'e2e-panel-menu.mjs',
   'e2e-folder-panel.mjs',
   'e2e-inbox-groups.mjs',
@@ -56,7 +81,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const only = process.argv.slice(2)
 const suites = only.length > 0 ? SUITES.filter((s) => only.some((o) => s.includes(o))) : SUITES
 
-const results = []
+main()
+
+async function main() {
+  const seedRoot = seedDir()
+  console.log('[seed] 已生成索引种子:', seedRoot)
+
+  const results = []
 
 for (const suite of suites) {
   if (!hasJudgment(suite)) {
@@ -71,12 +102,28 @@ for (const suite of suites) {
     attempts = i
     killApp()
     await sleep(GAP_MS)
-    console.log(`\n━━━ ${suite}（第 ${i}/${ATTEMPTS} 次）━━━`)
+    // 每套用独立数据目录：复制一份索引种子，测试结束整目录删掉。
+    // 这样套件之间零污染，也绝不写用户的真实索引库。
+    const dataDir = join(tmpdir(), `deskstation-test-${suite.replace('.mjs', '')}-${i}`)
+    rmSync(dataDir, { recursive: true, force: true })
+    mkdirSync(join(dataDir, 'data'), { recursive: true })
+    const seed = join(seedRoot, 'data')
+    for (const f of ['index.db', 'index.db-wal', 'index.db-shm']) {
+      const src = join(seed, f)
+      if (existsSync(src)) copyFileSync(src, join(dataDir, 'data', f))
+    }
+
+    console.log(`\n━━━ ${suite}（第 ${i}/${ATTEMPTS} 次${dataDir ? "，独立数据目录" : "，共用索引库"}）━━━`)
     const r = spawnSync(process.execPath, [join('scripts', suite)], {
       stdio: 'inherit',
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined },
+      env: {
+        ...process.env,
+        ELECTRON_RUN_AS_NODE: undefined,
+        DESKSTATION_DATA: dataDir ?? undefined,
+      },
     })
     ok = r.status === 0
+    if (dataDir) rmSync(dataDir, { recursive: true, force: true })
     if (!ok) {
       console.log(`  ↳ 退出码 ${r.status}，${i < ATTEMPTS ? '将重跑' : '已达重试上限'}`)
     }
@@ -101,4 +148,4 @@ if (bad.length > 0) {
 console.log('全部通过')
 process.exit(0)
 
-void readdirSync
+}

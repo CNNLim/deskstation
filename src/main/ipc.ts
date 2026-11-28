@@ -13,7 +13,7 @@ import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openP
 import { trayInfo } from './tray'
 import { readDirLive } from './scanner'
 import { searchFiles, recent } from './search'
-import { applyOrganize, listDesktopCandidates, undoMove } from './organize'
+import { applyOrganize, listDesktopCandidates, undoMove, undoAllMoves } from './organize'
 import type { AppSettings, IndexState, OrganizeMode, ThemeSource, ViewMode, IconSize, IndexScope, FileRow } from '../shared/types'
 import { DEFAULT_SETTINGS } from '../shared/types'
 import { appPaths } from './paths'
@@ -170,6 +170,13 @@ export function registerIpc(ctx: Ctx): void {
   ipcMain.handle('organize:apply', async (_e, only: unknown) => {
     const onlyPaths = Array.isArray(only) ? only.filter((x): x is string => typeof x === 'string') : undefined
     return applyOrganize(db, paths.desktop, paths.inbox, onlyPaths)
+  })
+
+  ipcMain.handle('organize:undoAll', async () => {
+    const r = await undoAllMoves(db)
+    // 还原后桌面内容变了，通知所有窗口刷新
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.send('fs:changed', { dir: paths.desktop })
+    return r
   })
 
   ipcMain.handle('organize:list', () => listMoves(db))

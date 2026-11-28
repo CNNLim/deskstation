@@ -53,6 +53,7 @@ const api = {
     apply: (only?: string[]) => ipcRenderer.invoke('organize:apply', only),
     list: () => ipcRenderer.invoke('organize:list'),
     undo: (id: number) => ipcRenderer.invoke('organize:undo', id),
+    undoAll: () => ipcRenderer.invoke('organize:undoAll'),
     onAuto: (cb: (s: { moved: number }) => void) => {
       const h = (_e: unknown, s: { moved: number }): void => cb(s)
       ipcRenderer.on('organize:auto', h)

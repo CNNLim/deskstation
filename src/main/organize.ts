@@ -184,6 +184,35 @@ export async function applyOrganize(
 }
 
 /** 还原一次搬运 */
+/**
+ * 一键还原全部：把账本里所有「未还原」的记录逐条还原。
+ *
+ * 逐条复用 undoMove 而不是自己搬文件，这样「原位置已有同名文件」「收纳箱里已不在」
+ * 这些安全判断与单条还原完全一致，不会因为批量而绕过保护。
+ */
+export async function undoAllMoves(
+  db: Db,
+): Promise<{ ok: boolean; restored: number; failed: number; skipped: { name: string; reason: string }[] }> {
+  const rows = listMoves(db, 5000)
+  const pending = rows.filter((r) => !r.undoneAt)
+  let restored = 0
+  let failed = 0
+  const skipped: { name: string; reason: string }[] = []
+
+  for (const rec of pending) {
+    const r = await undoMove(db, rec.id)
+    if (r.ok) {
+      restored++
+    } else {
+      failed++
+      skipped.push({ name: rec.name, reason: r.error ?? '未知原因' })
+    }
+  }
+
+  return { ok: failed === 0, restored, failed, skipped }
+}
+
+/** 单条还原 */
 export async function undoMove(db: Db, id: number): Promise<{ ok: boolean; error?: string }> {
   const rows = listMoves(db, 1000)
   const rec = rows.find((r) => r.id === id)

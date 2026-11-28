@@ -57,6 +57,12 @@ export type Api = {
     }>
     list: () => Promise<MoveRecord[]>
     undo: (id: number) => Promise<{ ok: boolean; error?: string }>
+    undoAll: () => Promise<{
+      ok: boolean
+      restored: number
+      failed: number
+      skipped: { name: string; reason: string }[]
+    }>
     onAuto: (cb: (s: { moved: number }) => void) => () => void
   }
   settings: {
