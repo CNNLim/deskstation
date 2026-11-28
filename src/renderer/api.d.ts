@@ -34,6 +34,7 @@ export type Api = {
   open: (p: string) => Promise<{ ok: boolean; error?: string }>
   reveal: (p: string) => Promise<{ ok: boolean }>
   pickFolder: () => Promise<string | null>
+  icons: (paths: string[], size: 'normal' | 'large') => Promise<Record<string, string>>
   organize: {
     candidates: () => Promise<OrganizeCandidate[]>
     apply: (only?: string[]) => Promise<{

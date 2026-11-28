@@ -131,6 +131,54 @@ export function useThemeSync(): void {
   }, [])
 }
 
+// ── 系统真实图标 ─────────────────────────────
+const iconCache = new Map<string, string>()
+const iconTried = new Set<string>()
+
+/**
+ * 批量取系统图标（快捷方式会是它指向的程序图标）。
+ * 分片请求，先到的先显示，拿不到的保持未命中、由扩展名徽章兜底。
+ */
+export function useFileIcons(paths: string[], size: 'normal' | 'large'): Record<string, string> {
+  const [map, setMap] = useState<Record<string, string>>({})
+  const key = `${size}|${paths.join('\u0000')}`
+
+  useEffect(() => {
+    let alive = true
+    const hit: Record<string, string> = {}
+    const need: string[] = []
+    for (const p of paths) {
+      const k = `${size}:${p}`
+      const v = iconCache.get(k)
+      if (v) hit[p] = v
+      else if (!iconTried.has(k)) need.push(p)
+    }
+    if (Object.keys(hit).length > 0) setMap((m) => ({ ...m, ...hit }))
+    if (need.length === 0) return
+
+    void (async () => {
+      for (let i = 0; i < need.length; i += 40) {
+        const chunk = need.slice(i, i + 40)
+        for (const p of chunk) iconTried.add(`${size}:${p}`)
+        try {
+          const got = await window.api.icons(chunk, size)
+          for (const [p, v] of Object.entries(got)) iconCache.set(`${size}:${p}`, v)
+          if (!alive) return
+          if (Object.keys(got).length > 0) setMap((m) => ({ ...m, ...got }))
+        } catch {
+          /* 忽略，继续下一片 */
+        }
+      }
+    })()
+
+    return () => {
+      alive = false
+    }
+  }, [key, size])
+
+  return map
+}
+
 export function useToast(): {
   toast: string | null
   show: (m: string) => void

@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FileRow, SearchHit, ViewMode, IconSize, SidebarLocation } from '../../shared/types'
 import { parseLocations, serializeLocations } from '../../shared/types'
 import ExtBadge from '../components/ExtBadge'
-import { Glyph } from '../components/Glyph'
-import { useList, fmtSize, fmtDate } from '../hooks'
+import FileIcon from '../components/FileIcon'
+import { FileGlyph, FolderGlyph } from '../components/Glyph'
+import { useList, fmtSize, fmtDate, useFileIcons } from '../hooks'
 
 type Props = {
   query: string
@@ -141,6 +142,25 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
   const g = GRID[iconSize]
   const isDesktop = !!paths && parent === paths.desktop
 
+  // 系统真实图标：只对文件取（ExtractAssociatedIcon 对目录取不到），
+  // 文件夹用 SVG 文件夹图形，既好看也不用白问一次系统
+  const fileTargets = shown
+    .filter((i) => !i.isDir)
+    .slice(0, view === 'icon' ? 160 : 150)
+    .map((i) => i.path)
+  const rowIcons = useFileIcons(fileTargets, view === 'icon' ? 'large' : 'normal')
+  const sideIcons = useFileIcons(
+    desktopEntries.filter((i) => !i.isDir).slice(0, 20).map((i) => i.path),
+    'normal',
+  )
+
+  const renderIcon = (it: FileRow | SearchHit, size: number): JSX.Element => {
+    if (it.isDir) return <FolderGlyph size={size} />
+    const url = rowIcons[it.path]
+    if (url) return <FileIcon url={url} ext={it.ext} isDir={false} size={size} />
+    return size >= 28 ? <FileGlyph ext={it.ext} size={size} /> : <ExtBadge ext={it.ext} isDir={false} size={size} />
+  }
+
   const sidebarItem = (label: string, onClick: () => void, active: boolean, indent = 0, hint?: string): JSX.Element => (
     <button
       key={label + hint}
@@ -262,7 +282,11 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
                     marginBottom: 1,
                   }}
                 >
-                  <ExtBadge ext={it.ext} isDir={it.isDir} size={15} />
+                  {it.isDir ? (
+                    <FolderGlyph size={15} />
+                  ) : (
+                    <FileIcon url={sideIcons[it.path]} ext={it.ext} isDir={false} size={15} />
+                  )}
                   <span
                     style={{
                       overflow: 'hidden',
@@ -546,7 +570,7 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
                     minWidth: 0,
                   }}
                 >
-                  <Glyph ext={it.ext} isDir={it.isDir} size={g.glyph} />
+                  {renderIcon(it, g.glyph)}
                   <div
                     style={{
                       fontSize: g.font,
@@ -615,7 +639,16 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
                       background: selected === i ? 'var(--bg-card-hover)' : 'transparent',
                     }}
                   >
-                    <ExtBadge ext={it.ext} isDir={it.isDir} size={compact ? 18 : 26} />
+                    {it.isDir ? (
+                      <FolderGlyph size={compact ? 18 : 26} />
+                    ) : (
+                      <FileIcon
+                        url={rowIcons[it.path]}
+                        ext={it.ext}
+                        isDir={false}
+                        size={compact ? 18 : 26}
+                      />
+                    )}
                     <div style={{ minWidth: 0 }}>
                       <div
                         style={{

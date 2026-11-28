@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { MoveRecord, OrganizeCandidate } from '../../shared/types'
 import ExtBadge from '../components/ExtBadge'
-import { fmtDate, fmtSize } from '../hooks'
+import FileIcon from '../components/FileIcon'
+import { fmtDate, fmtSize, useFileIcons } from '../hooks'
 import { Empty } from './Browse'
 
 type Props = { onToast: (m: string) => void }
@@ -34,6 +35,7 @@ export default function Organize({ onToast }: Props): JSX.Element {
   }, [load])
 
   const movable = cands.filter((c) => c.decision === 'move')
+  const candIcons = useFileIcons(cands.slice(0, 120).map((c) => c.path), 'normal')
 
   const doApply = async (): Promise<void> => {
     if (movable.length === 0) {
@@ -115,7 +117,7 @@ export default function Organize({ onToast }: Props): JSX.Element {
                 }}
                 title={c.path}
               >
-                <ExtBadge ext={c.ext} isDir={false} size={24} />
+                <FileIcon url={candIcons[c.path]} ext={c.ext} isDir={false} size={24} />
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 12.5, wordBreak: 'break-all' }}>{c.name}</div>
                   <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>

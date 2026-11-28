@@ -23,6 +23,7 @@ import {
 import { registerIpc, watchNativeTheme, broadcastTheme } from './ipc'
 import { scanAll, readDirLive } from './scanner'
 import { watchMany, type WatchHandle } from './watcher'
+import { forgetIconsIn } from './icons'
 import type { IndexState, IndexScope, ThemeSource } from '../shared/types'
 import { profileForCores, normalizeScope } from '../shared/types'
 
@@ -311,6 +312,7 @@ async function refreshDir(dir: string): Promise<void> {
   } catch (e) {
     state.error = String(e)
   }
+  forgetIconsIn(dir)
   for (const w of BrowserWindow.getAllWindows()) {
     w.webContents.send('fs:changed', { dir })
   }

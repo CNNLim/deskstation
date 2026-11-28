@@ -5,6 +5,7 @@ import { stat } from 'node:fs/promises'
 import type { Db } from './db'
 import { getSetting, setSetting, listMoves, countFiles, countDirs, ftsCount, upsertFiles, removeMissingIn, clearIndex, markHidden, isHiddenPath } from './db'
 import { detectHidden, forgetHidden } from './hidden'
+import { getIcons, forgetIconsIn } from './icons'
 import { readDirLive } from './scanner'
 import { searchFiles, recent } from './search'
 import { listDir } from './db'
@@ -82,6 +83,13 @@ export function registerIpc(ctx: Ctx): void {
     const hidden = await detectHidden(parent)
     if (hidden.length > 0) markHidden(db, hidden)
     return live.filter((r) => !isHiddenPath(db, r.path))
+  })
+
+  ipcMain.handle('file:icons', async (_e, paths: unknown, size: unknown) => {
+    if (!Array.isArray(paths)) return {}
+    const list = paths.filter((p): p is string => typeof p === 'string').slice(0, 200)
+    const sz = size === 'large' ? 'large' : 'normal'
+    return getIcons(list, sz)
   })
 
   ipcMain.handle('dialog:pickFolder', async () => {
