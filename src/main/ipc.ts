@@ -9,7 +9,7 @@ import type { Db } from './db'
 import { getSetting, setSetting, listMoves, countFiles, countDirs, ftsCount, upsertFiles, removeMissingIn, clearIndex, markHidden, isHiddenPath, recentFiles, listDir, countMovesToday } from './db'
 import { detectHidden, forgetHidden } from './hidden'
 import { getIcons, forgetIconsIn } from './icons'
-import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels } from './mini'
+import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing } from './mini'
 import { trayInfo } from './tray'
 import { readDirLive } from './scanner'
 import { searchFiles, recent } from './search'
@@ -209,6 +209,8 @@ export function registerIpc(ctx: Ctx): void {
   ipcMain.handle('mini:data', async (_e, key: unknown) => {
     const k = typeof key === 'string' ? key : ''
     const todayMoved = countMovesToday(db)
+    // 用户手动调过大小就不再自动贴合内容
+    const userSized = getSetting(db, `miniUserSized:${k.toLowerCase()}`) === '1'
     if (k) {
       // 文件夹面板：只给这个文件夹的内容，图标一并带回，避免面板里图标一块块补
       const files = existsSync(k) ? await readDirLive(k) : []
@@ -219,7 +221,7 @@ export function registerIpc(ctx: Ctx): void {
       } catch {
         icons = {}
       }
-      return { mode: 'folder', folder: k, files, icons, todayMoved }
+      return { mode: 'folder', folder: k, files, icons, todayMoved, userSized }
     }
     const recent = recentFiles(db, 5)
     let apps: FileRow[] = []
@@ -228,7 +230,7 @@ export function registerIpc(ctx: Ctx): void {
     } catch {
       apps = []
     }
-    return { mode: 'default', recent, apps: apps.slice(0, 6), todayMoved }
+    return { mode: 'default', recent, apps: apps.slice(0, 6), todayMoved, userSized }
   })
 
   ipcMain.handle('mini:hide', (_e, key?: unknown) => {
@@ -314,6 +316,11 @@ export function registerIpc(ctx: Ctx): void {
   ipcMain.handle('mini:close', (_e, key: unknown) => {
     closePanel(typeof key === 'string' ? key : '')
     ctx.refreshTray?.()
+    return { ok: true }
+  })
+
+  ipcMain.handle('mini:fitContent', (_e, key: unknown) => {
+    resetMiniSizing(db, typeof key === 'string' ? key : '')
     return { ok: true }
   })
 

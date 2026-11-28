@@ -83,7 +83,8 @@ const flags = await app.evaluate(({ BrowserWindow, screen }) => {
 })
 console.log('  ' + JSON.stringify(flags))
 check('置顶 alwaysOnTop', flags?.alwaysOnTop === true)
-check('不可缩放', flags?.resizable === false)
+// 需求变更：小窗要能用鼠标拖边缘缩放，但有范围限制（详见 e2e-mini-resize）
+check('可缩放（可拖边缘调大小）', flags?.resizable === true)
 check('可拖动', flags?.movable === true)
 check('不可最小化/最大化', flags?.minimizable === false && flags?.maximizable === false)
 check('不主动抢焦点（启动时未聚焦）', flags?.focused === false, `focused=${flags?.focused}`)

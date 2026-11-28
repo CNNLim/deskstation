@@ -44,6 +44,7 @@ export default function Mini(): JSX.Element {
       setApps(d.apps ?? [])
     }
     setTodayMoved(d.todayMoved ?? 0)
+    setUserSized(!!d.userSized)
     setReady(true)
   }, [key])
 
@@ -114,17 +115,24 @@ export default function Mini(): JSX.Element {
     }
   }, [list, apps, icons])
 
-  // 高度自适应（主进程钳在 180–480）
+  // 高度自适应：只在「用户没手动调过大小」且仅首次加载时贴合一次。
+  // 之后再变内容也不改窗口大小（内容超出就在列表里滚动），
+  // 否则用户自己拖好的尺寸会被每次刷新强行改回去。
+  const fittedRef = useRef(false)
+  const [userSized, setUserSized] = useState(false)
+  const [fitNonce, setFitNonce] = useState(0)
   useEffect(() => {
+    if (fittedRef.current || userSized || !ready) return
     const t = setTimeout(() => {
       const header = headerRef.current?.offsetHeight ?? 0
       const foot = footRef.current?.offsetHeight ?? 0
       const appsH = appsRef.current?.offsetHeight ?? 0
       const listContent = listRef.current ? Math.min(listRef.current.scrollHeight, 480) : 0
       void window.api.mini.fit(key, header + foot + appsH + listContent + 4)
-    }, 40)
+      fittedRef.current = true
+    }, 60)
     return () => clearTimeout(t)
-  }, [list, apps, query, icons, err, key])
+  }, [ready, userSized, key, fitNonce])
 
   const openItem = async (f: FileRow): Promise<void> => {
     setErr('')
@@ -363,6 +371,14 @@ export default function Mini(): JSX.Element {
           {isFolderPanel && menuItem('在资源管理器中打开', () => void window.api.mini.reveal(folder))}
           {isFolderPanel && menuItem('复制文件夹路径', () => void window.api.copyText(folder))}
           {isFolderPanel && menuItem('取消钉住', () => void window.api.mini.unpin(folder))}
+          {menuItem('大小适应内容', () => {
+            void window.api.mini.fitContent(key).then(() => {
+              // 清掉「手动调过」标记并立即重新贴合一次
+              fittedRef.current = false
+              setUserSized(false)
+              setFitNonce((n) => n + 1)
+            })
+          })}
           {menuItem('位置复位', () => void window.api.mini.resetPos(key))}
           {isFolderPanel
             ? menuItem('关闭这个小窗', () => void window.api.mini.close(folder))

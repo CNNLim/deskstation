@@ -89,6 +89,7 @@ export type Api = {
       files?: FileRow[]
       icons?: Record<string, string>
       todayMoved: number
+      userSized?: boolean
     }>
     hide: (key?: string) => Promise<{ ok: boolean }>
     show: (key?: string) => Promise<{ ok: boolean }>
@@ -98,6 +99,7 @@ export type Api = {
     unpin: (folder: string) => Promise<{ ok: boolean }>
     pinned: () => Promise<string[]>
     resetPos: (key: string) => Promise<{ ok: boolean }>
+    fitContent: (key: string) => Promise<{ ok: boolean }>
     close: (key: string) => Promise<{ ok: boolean }>
     reveal: (p: string) => Promise<{ ok: boolean }>
   }

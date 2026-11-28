@@ -86,6 +86,7 @@ const api = {
     unpin: (folder: string) => ipcRenderer.invoke('mini:unpin', folder),
     pinned: () => ipcRenderer.invoke('mini:pinned'),
     resetPos: (key: string) => ipcRenderer.invoke('mini:resetPos', key),
+    fitContent: (key: string) => ipcRenderer.invoke('mini:fitContent', key),
     close: (key: string) => ipcRenderer.invoke('mini:close', key),
     reveal: (p: string) => ipcRenderer.invoke('mini:reveal', p),
   },

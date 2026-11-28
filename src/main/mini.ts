@@ -13,14 +13,18 @@ import { getSetting, setSetting, type Db } from './db'
  */
 
 const WIDTH = 300
-const MIN_H = 180
-const MAX_H = 480
+const MIN_W = 240
+const MAX_W = 560
+const MIN_H = 120
+const MAX_H = 640
 const MARGIN = 24
 
 type Ctx = { db: Db; preloadPath: string; rendererUrl?: string }
 
 const wins = new Map<string, BrowserWindow>()
 const saveTimers = new Map<string, NodeJS.Timeout>()
+/** 每个面板最后一次「自动贴合」的高度，用来判断当前高度是不是用户手动改的 */
+const lastFitHeight = new Map<string, number>()
 let stateCtx: Ctx | null = null
 
 export type MiniTarget = { key: string; folder?: string }
@@ -32,6 +36,20 @@ function keyOf(folder?: string): string {
 function clampH(h: number): number {
   if (!Number.isFinite(h)) return 320
   return Math.max(MIN_H, Math.min(MAX_H, Math.round(h)))
+}
+
+function clampW(w: number): number {
+  if (!Number.isFinite(w)) return WIDTH
+  return Math.max(MIN_W, Math.min(MAX_W, Math.round(w)))
+}
+
+/** 用户手动拖过边缘之后，就不再自动贴合内容（否则会被强行改回去） */
+function userSized(db: Db, key: string): boolean {
+  return getSetting(db, `miniUserSized:${key}`) === '1'
+}
+
+function setUserSized(db: Db, key: string, v: boolean): void {
+  setSetting(db, `miniUserSized:${key}`, v ? '1' : '0')
 }
 
 function readPos(db: Db, key: string): { x: number; y: number } | null {
@@ -46,19 +64,25 @@ function readPos(db: Db, key: string): { x: number; y: number } | null {
   return null
 }
 
-function defaultPos(h: number, offsetIndex = 0): { x: number; y: number } {
+function defaultPos(h: number, offsetIndex = 0, width = WIDTH): { x: number; y: number } {
   const area = screen.getPrimaryDisplay().workArea
   return {
-    x: area.x + area.width - WIDTH - MARGIN - offsetIndex * (WIDTH + 12),
+    x: area.x + area.width - width - MARGIN - offsetIndex * (width + 12),
     y: Math.round(area.y + (area.height - h) / 2),
   }
 }
 
-function ensureOnScreen(x: number, y: number, h: number, offsetIndex: number): { x: number; y: number } {
+function ensureOnScreen(
+  x: number,
+  y: number,
+  h: number,
+  offsetIndex: number,
+  width = WIDTH,
+): { x: number; y: number } {
   const area = screen.getPrimaryDisplay().workArea
-  const inX = x >= area.x && x + WIDTH <= area.x + area.width
+  const inX = x >= area.x && x + width <= area.x + area.width
   const inY = y >= area.y && y + h <= area.y + area.height
-  return inX && inY ? { x, y } : defaultPos(h, offsetIndex)
+  return inX && inY ? { x, y } : defaultPos(h, offsetIndex, width)
 }
 
 export function pinnedFolders(db: Db): string[] {
@@ -87,20 +111,30 @@ export function openPanel(ctx: Ctx, folder?: string): BrowserWindow {
   }
 
   const heightKey = `miniHeight:${key}`
+  const widthKey = `miniWidth:${key}`
   const h = clampH(Number(getSetting(ctx.db, heightKey) ?? getSetting(ctx.db, 'miniHeight') ?? 320))
+  const w = clampW(Number(getSetting(ctx.db, widthKey) ?? WIDTH))
   const saved = readPos(ctx.db, key)
   const offsetIndex = wins.size
-  const pos = saved ? ensureOnScreen(saved.x, saved.y, h, offsetIndex) : defaultPos(h, offsetIndex)
+  const pos = saved ? ensureOnScreen(saved.x, saved.y, h, offsetIndex, w) : defaultPos(h, offsetIndex, w)
+
+  const workArea = screen.getPrimaryDisplay().workArea
 
   const win = new BrowserWindow({
-    width: WIDTH,
+    width: w,
     height: h,
     x: pos.x,
     y: pos.y,
     show: false,
     frame: false,
     transparent: true,
-    resizable: false,
+    // 允许拖动边缘缩放，但用 min/max 夹住范围，避免缩成一个点或铺满屏幕
+    resizable: true,
+    minWidth: MIN_W,
+    maxWidth: MAX_W,
+    minHeight: MIN_H,
+    // 上限取「内容上限」和「屏幕能放下的高度」两者较小值
+    maxHeight: Math.min(MAX_H, Math.max(MIN_H, workArea.height - 80)),
     movable: true,
     minimizable: false,
     maximizable: false,
@@ -144,6 +178,14 @@ export function openPanel(ctx: Ctx, folder?: string): BrowserWindow {
       }, 400),
     )
   }
+  // 用户拖边缘改过大小：记住尺寸，并停止自动贴合内容
+  win.on('resized', () => {
+    if (win.isDestroyed()) return
+    const b = win.getBounds()
+    setSetting(ctx.db, `miniHeight:${key}`, String(clampH(b.height)))
+    setSetting(ctx.db, `miniWidth:${key}`, String(clampW(b.width)))
+    setUserSized(ctx.db, key, true)
+  })
   win.on('moved', saveLater)
   win.on('closed', () => {
     wins.delete(key)
@@ -209,17 +251,31 @@ export function closePanel(key: string): void {
   wins.delete(keyOf(key))
 }
 
-export function fitMiniHeight(key: string, h: number): { ok: boolean; height?: number } {
+export function fitMiniHeight(key: string, h: number): { ok: boolean; height?: number; skipped?: boolean } {
   const w = getMiniWindow(key)
   if (!w) return { ok: false }
+  // 用户手动拖过大小就不自动改，否则每刷新一次内容窗口就被强行改回去
+  if (stateCtx && userSized(stateCtx.db, keyOf(key))) return { ok: true, skipped: true }
   const next = clampH(h)
   const b = w.getBounds()
   if (b.height === next) return { ok: true, height: next }
   // 固定顶边：内容变高/变矮时窗口向下伸缩，y 保持不变。
-  // 若固定底边，高度每次变化都会带动 y 漂移，导致「记住的位置」对不上。
-  w.setBounds({ x: b.x, y: b.y, width: WIDTH, height: next })
+  // 固定顶边：内容变高/变矮时窗口向下伸缩，y 保持不变。
+  w.setBounds({ x: b.x, y: b.y, width: b.width, height: next })
+  lastFitHeight.set(keyOf(key), next)
   if (stateCtx) setSetting(stateCtx.db, `miniHeight:${keyOf(key)}`, String(next))
   return { ok: true, height: next }
+}
+
+/** 恢复「按内容自适应」：清掉手动缩放的标记，允许重新贴合 */
+export function resetMiniSizing(db: Db, key = ''): void {
+  const k = keyOf(key)
+  setUserSized(db, k, false)
+  const w = getMiniWindow(key)
+  if (w && !w.isDestroyed()) {
+    const b = w.getBounds()
+    w.setBounds({ x: b.x, y: b.y, width: WIDTH, height: clampH(Number(getSetting(db, `miniHeight:${k}`) ?? 320)) })
+  }
 }
 
 /** 立即把位置写库（不防抖）：隐藏面板、退出应用时调用 */
@@ -231,6 +287,11 @@ export function saveBoundsNow(key?: string): void {
     const b = w.getBounds()
     setSetting(stateCtx.db, `miniPos:${k}`, JSON.stringify({ x: b.x, y: b.y }))
     setSetting(stateCtx.db, `miniHeight:${k}`, String(b.height))
+    setSetting(stateCtx.db, `miniWidth:${k}`, String(b.width))
+    // 记住的是「用户自己调过」这件事：高度与最后一次自动贴合值不同，就认为他手动调过。
+    // 不能只依赖窗口 resized 事件——程序化 setBounds 不一定触发它。
+    const fit = lastFitHeight.get(k)
+    if (fit === undefined || Math.abs(fit - b.height) > 1) setUserSized(stateCtx.db, k, true)
   }
 }
 
