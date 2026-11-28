@@ -14,6 +14,8 @@ const TABS: { id: Tab; label: string }[] = [
 
 export default function App(): JSX.Element {
   const [tab, setTab] = useState<Tab>('browse')
+  // 小窗点文件夹 → 主界面跳过去；n 递增保证同一路径也能再次触发
+  const [goto, setGoto] = useState<{ path: string; n: number } | undefined>(undefined)
   const [query, setQuery] = useState('')
   const st = useIndexState()
   const { show, node } = useToast()
@@ -36,6 +38,15 @@ export default function App(): JSX.Element {
     })
     return off
   }, [show])
+
+  // 从小窗跳过来：切到「浏览」并把路径交给 Browse
+  useEffect(() => {
+    const off = window.api.nav.onGoto(({ path }) => {
+      setTab('browse')
+      setGoto((g) => ({ path, n: (g?.n ?? 0) + 1 }))
+    })
+    return off
+  }, [])
 
   const openFile = async (p: string): Promise<void> => {
     const r = await window.api.open(p)
@@ -100,7 +111,9 @@ export default function App(): JSX.Element {
 
       <main style={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden' }}>
         <div key={tab} className="page-enter" style={{ height: '100%' }}>
-          {tab === 'browse' && <Browse query={query} onOpen={openFile} onToast={show} />}
+          {tab === 'browse' && (
+          <Browse query={query} onOpen={openFile} onToast={show} goto={goto} />
+        )}
           {tab === 'organize' && <Organize onToast={show} />}
           {tab === 'settings' && <Settings onToast={show} />}
         </div>

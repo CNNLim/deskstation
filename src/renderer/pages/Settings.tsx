@@ -145,6 +145,30 @@ export default function Settings({ onToast }: Props): JSX.Element {
                     }}
                   />
                 </Row>
+                <Row
+                  label="桌面小窗"
+                  desc="常驻在屏幕右侧的小面板：搜文件、看最近动过、打开常用软件。Ctrl+Shift+D 随时显隐"
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <button
+                      className="btn"
+                      onClick={async () => {
+                        await window.api.settings.set('miniResetPos', true)
+                        onToast('小窗位置已复位到右侧中部')
+                      }}
+                      title="把被拖到屏幕外的小窗拉回默认位置"
+                    >
+                      位置复位
+                    </button>
+                    <Toggle
+                      on={s.miniEnabled}
+                      onChange={async (v) => {
+                        await window.api.settings.set('miniEnabled', v)
+                        setS({ ...s, miniEnabled: v })
+                      }}
+                    />
+                  </div>
+                </Row>
               </Group>
             </>
           )}

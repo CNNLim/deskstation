@@ -60,6 +60,18 @@ export type Api = {
     info: () => Promise<{ packaged: boolean; exeDir: string; uninstaller: string | null }>
     run: () => Promise<{ ok: boolean; error?: string }>
   }
+
+  mini: {
+    data: () => Promise<{ recent: FileRow[]; apps: FileRow[]; todayMoved: number }>
+    hide: () => Promise<{ ok: boolean }>
+    show: () => Promise<{ ok: boolean }>
+    fit: (h: number) => Promise<{ ok: boolean; height?: number }>
+    openInMain: (p?: string) => Promise<{ ok: boolean }>
+  }
+
+  nav: {
+    onGoto: (cb: (s: { path: string }) => void) => () => void
+  }
   theme: {
     set: (v: string) => Promise<{ ok: boolean }>
     resolved: () => Promise<'light' | 'dark'>

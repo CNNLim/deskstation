@@ -92,6 +92,8 @@ export type AppSettings = {
   scanThrottle: 'auto' | 'off'
   /** 左栏自定义位置，JSON 字符串：[{ label, path }] */
   sidebarLocations: string
+  /** 桌面小窗是否显示 */
+  miniEnabled: boolean
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -106,6 +108,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sidebarCollapsed: false,
   scanThrottle: 'auto',
   sidebarLocations: '',
+  miniEnabled: true,
 }
 
 export type SidebarLocation = { label: string; path: string }

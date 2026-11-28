@@ -1,4 +1,4 @@
-import { app, BrowserWindow, shell, nativeTheme } from 'electron'
+import { app, BrowserWindow, shell, nativeTheme, globalShortcut } from 'electron'
 import { join } from 'node:path'
 import { readdir, stat } from 'node:fs/promises'
 import os from 'node:os'
@@ -23,6 +23,14 @@ import {
 import { registerIpc, watchNativeTheme, broadcastTheme } from './ipc'
 import { scanAll, readDirLive } from './scanner'
 import { applyOrganize } from './organize'
+import {
+  createMiniWindow,
+  destroyMini,
+  showMini,
+  toggleMini,
+  saveBoundsNow as saveMiniBoundsNow,
+} from './mini'
+import { createTray, refreshTray, destroyTray, hasTray, type TrayCtx } from './tray'
 import { watchMany, type WatchHandle } from './watcher'
 import { forgetIconsIn } from './icons'
 import type { IndexState, IndexScope, ThemeSource } from '../shared/types'
@@ -46,6 +54,8 @@ let lastEmit = 0
 let abortFlag = { aborted: false }
 let watcher: WatchHandle | null = null
 let normalPriority = 0
+/** 真正退出时才允许窗口关闭；平时关主界面只是收起来 */
+let isQuitting = false
 /** 监测启动那一刻桌面上已有的东西：自动模式下永不搬它们 */
 let autoSnapshot: Set<string> | null = null
 let organizeTimer: NodeJS.Timeout | null = null
@@ -411,6 +421,14 @@ export function createMainWindow(): BrowserWindow {
 
   win.once('ready-to-show', () => win.show())
 
+  // 有托盘时，关掉主界面只是收起（常驻工具的正常行为），退出走托盘菜单
+  win.on('close', (e) => {
+    if (!isQuitting && hasTray()) {
+      e.preventDefault()
+      win.hide()
+    }
+  })
+
   win.webContents.setWindowOpenHandler(({ url }) => {
     void shell.openExternal(url)
     return { action: 'deny' }
@@ -423,6 +441,65 @@ export function createMainWindow(): BrowserWindow {
   }
 
   return win
+}
+
+/** 主界面：关掉只是收起来，不退出——托盘里还能叫回来 */
+function showMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    mainWindow = createMainWindow()
+    return
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
+
+function createMini(): void {
+  const w = createMiniWindow({ db, preloadPath: join(__dirname, '../preload/index.js'), rendererUrl: process.env['ELECTRON_RENDERER_URL'] })
+  // 只在用户开启时显示，且不抢焦点
+  if (getSetting(db, 'miniEnabled') !== '0') {
+    w.once('ready-to-show', () => showMini())
+  }
+}
+
+function trayCtx(): TrayCtx {
+  return {
+    db,
+    showMain: showMainWindow,
+    onOrganizeModeChange: () => {
+      for (const w of BrowserWindow.getAllWindows()) w.webContents.send('settings:changed', {})
+    },
+    onQuit: () => {
+      isQuitting = true
+      app.quit()
+    },
+  }
+}
+
+function createTrayWithApi(): void {
+  createTray(trayCtx())
+}
+
+function refreshTrayWithApi(): void {
+  refreshTray(trayCtx())
+}
+
+function registerHotkeys(): void {
+  // Ctrl+Shift+D 显隐小窗；Ctrl+Shift+Space 唤起主界面（设计 U5）
+  for (const [accel, fn] of [
+    ['Control+Shift+D', () => {
+      toggleMini()
+      refreshTrayWithApi()
+    }],
+    ['Control+Shift+Space', showMainWindow],
+  ] as [string, () => void][]) {
+    try {
+      const ok = globalShortcut.register(accel, fn)
+      if (!ok) console.warn('[hotkey] 注册失败，可能被其他软件占用:', accel)
+    } catch (e) {
+      console.warn('[hotkey] 注册异常:', accel, e)
+    }
+  }
 }
 
 const gotLock = app.requestSingleInstanceLock()
@@ -446,6 +523,8 @@ if (!gotLock) {
     await seedSidebarLocationsOnce()
     migrateSettingsOnce()
 
+    // 注意顺序：这里不能调 showMainWindow()，它会在 mainWindow 为空时先建一个，
+    // 紧接着下面又建一个 → 出现两个一模一样的窗口。主窗口只在这里建一次。
     registerIpc({
       db,
       state,
@@ -453,9 +532,16 @@ if (!gotLock) {
       startIndex: (mode?: 'auto' | 'incremental' | 'full') => startIndex(mode ?? 'incremental'),
       pauseIndex,
       restartWatcher: startWatcher,
+      showMainWindow,
+      refreshTray: () => refreshTrayWithApi(),
     })
 
     mainWindow = createMainWindow()
+
+    // 主窗口就绪后再建小窗 / 托盘 / 热键（这三样都只建一次）
+    createMini()
+    createTrayWithApi()
+    registerHotkeys()
 
     setTimeout(() => {
       startIndex('auto')
@@ -472,6 +558,17 @@ if (!gotLock) {
 
   app.on('window-all-closed', () => {
     watcher?.close()
+    // 有托盘就是常驻应用：窗口全关也不退出，靠托盘菜单退出
+    if (hasTray()) return
     if (process.platform !== 'darwin') app.quit()
+  })
+
+  app.on('before-quit', () => {
+    isQuitting = true
+    // 退出前把小窗位置强制落盘（不能只靠 moved 事件）
+    saveMiniBoundsNow()
+    globalShortcut.unregisterAll()
+    destroyTray()
+    destroyMini()
   })
 }

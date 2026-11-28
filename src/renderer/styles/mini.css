@@ -1,0 +1,189 @@
+/* 小窗专用：透明无边框，圆角 + 磨砂，文字颜色跟随主题 */
+html,
+body.mini-body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  overflow: hidden;
+  height: 100%;
+  border-radius: 14px;
+}
+
+body.mini-body {
+  font-family: -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  color: var(--text);
+}
+
+.mini-shell {
+  height: 100vh;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--mini-stroke);
+  background: var(--mini-bg);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.26);
+  animation: miniIn 180ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+[data-reduce='1'] .mini-shell {
+  animation: none;
+}
+
+@keyframes miniIn {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* 顶栏可拖动 */
+.mini-drag {
+  -webkit-app-region: drag;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px 7px 12px;
+  flex-shrink: 0;
+}
+
+.mini-drag button,
+.mini-drag input,
+.mini-nodrag {
+  -webkit-app-region: no-drag;
+}
+
+.mini-search {
+  -webkit-app-region: no-drag;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: var(--mini-input);
+  border: 1px solid var(--mini-stroke);
+}
+
+.mini-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 12px;
+  color: var(--text);
+  font-family: inherit;
+}
+
+.mini-search input::placeholder {
+  color: var(--text-3);
+}
+
+.mini-list {
+  /* 不用 flex:1 撑满：让它按内容高度走，窗口才会贴合内容、不留空档。
+     内容多时由主进程把窗口钳在 480 以内，超出部分在这里滚动。 */
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 6px 6px;
+}
+
+.mini-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 6px 6px;
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--text);
+  background: transparent;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.mini-row:hover {
+  background: var(--mini-hover);
+}
+
+.mini-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mini-sub {
+  font-size: 10px;
+  color: var(--text-3);
+  letter-spacing: 0.3px;
+  padding: 8px 12px 2px;
+}
+
+.mini-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-top: 1px solid var(--mini-stroke);
+  font-size: 11px;
+  color: var(--text-2);
+  flex-shrink: 0;
+}
+
+.mini-apps {
+  /* 用 flex 按内容排：1 个软件时不会被挤成 1/6 宽导致文字被截 */
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 8px 8px;
+}
+
+.mini-app {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 4px;
+  border-radius: 7px;
+  font-size: 9px;
+  color: var(--text-2);
+  width: 56px;
+  max-width: 56px;
+  min-width: 0;
+}
+
+.mini-app:hover {
+  background: var(--mini-hover);
+}
+
+.mini-app span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 滚动条细一点，别在小窗里抢眼 */
+.mini-list::-webkit-scrollbar {
+  width: 6px;
+}
+.mini-list::-webkit-scrollbar-thumb {
+  background: var(--mini-stroke);
+  border-radius: 3px;
+}
+.mini-list::-webkit-scrollbar-track {
+  background: transparent;
+}

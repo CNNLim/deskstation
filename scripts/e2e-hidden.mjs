@@ -31,7 +31,9 @@ const sidebarText = await page.evaluate(() => {
   return aside ? aside.innerText : ''
 })
 console.log('[hidden] 左栏出现隐藏文件:', sidebarText.includes('ZZTEST-HIDDEN'))
-console.log('[hidden] 左栏出现普通文件:', sidebarText.includes('ZZTEST-VISIBLE'))
+// 存档 27 起，左栏只作位置入口、不再罗列桌面文件（避免与中间重复），
+// 所以普通文件也不该出现在左栏。这里断言的是当前设计，而不是旧行为。
+console.log('[hidden] 左栏出现普通文件（按现设计应为 false）:', sidebarText.includes('ZZTEST-VISIBLE'))
 
 // 右栏：桌面列表
 const rightText = await page.evaluate(() => {
@@ -75,8 +77,7 @@ console.log(
   JSON.stringify(
     {
       sidebarShowsHidden: sidebarText.includes('ZZTEST-HIDDEN'),
-      sidebarShowsVisible: sidebarText.includes('ZZTEST-VISIBLE'),
-      rightShowsHidden: rightText.includes('ZZTEST-HIDDEN'),
+      sidebarShowsVisible: sidebarText.includes('ZZTEST-VISIBLE'),      rightShowsHidden: rightText.includes('ZZTEST-HIDDEN'),
       rightShowsVisible: rightText.includes('ZZTEST-VISIBLE'),
       searchHidden,
       searchVisible,

@@ -62,6 +62,22 @@ const api = {
     run: () => ipcRenderer.invoke('app:runUninstaller'),
   },
 
+  mini: {
+    data: () => ipcRenderer.invoke('mini:data'),
+    hide: () => ipcRenderer.invoke('mini:hide'),
+    show: () => ipcRenderer.invoke('mini:show'),
+    fit: (h: number) => ipcRenderer.invoke('mini:fit', h),
+    openInMain: (p?: string) => ipcRenderer.invoke('mini:openMain', p),
+  },
+
+  nav: {
+    onGoto: (cb: (s: { path: string }) => void) => {
+      const h = (_e: unknown, s: { path: string }): void => cb(s)
+      ipcRenderer.on('nav:goto', h)
+      return () => ipcRenderer.removeListener('nav:goto', h)
+    },
+  },
+
   theme: {
     set: (v: string) => ipcRenderer.invoke('theme:set', v),
     resolved: () => ipcRenderer.invoke('theme:resolved'),

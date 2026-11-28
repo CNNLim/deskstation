@@ -379,6 +379,16 @@ export function markUndone(db: Db, id: number): void {
   db.prepare('UPDATE moves SET undone_at = ? WHERE id = ?').run(Date.now(), id)
 }
 
+/** 今天已经收纳了多少件（不含已还原的），小窗底栏用 */
+export function countMovesToday(db: Db): number {
+  const d = new Date()
+  d.setHours(0, 0, 0, 0)
+  const r = db
+    .prepare('SELECT COUNT(*) AS n FROM moves WHERE created_at >= ? AND undone_at IS NULL')
+    .get(d.getTime()) as { n: number } | undefined
+  return r?.n ?? 0
+}
+
 export function getBaseline(db: Db): Set<string> {
   const rows = db.prepare('SELECT path FROM baseline').all() as { path: string }[]
   return new Set(rows.map((r) => r.path.toLowerCase()))

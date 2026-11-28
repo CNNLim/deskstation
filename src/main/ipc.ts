@@ -6,14 +6,14 @@ import os from 'node:os'
 import { basename } from 'node:path'
 import { stat } from 'node:fs/promises'
 import type { Db } from './db'
-import { getSetting, setSetting, listMoves, countFiles, countDirs, ftsCount, upsertFiles, removeMissingIn, clearIndex, markHidden, isHiddenPath } from './db'
+import { getSetting, setSetting, listMoves, countFiles, countDirs, ftsCount, upsertFiles, removeMissingIn, clearIndex, markHidden, isHiddenPath, recentFiles, listDir, countMovesToday } from './db'
 import { detectHidden, forgetHidden } from './hidden'
 import { getIcons, forgetIconsIn } from './icons'
+import { hideMini, showMini, fitMiniHeight, getMiniWindow, resetMiniPos } from './mini'
 import { readDirLive } from './scanner'
 import { searchFiles, recent } from './search'
-import { listDir } from './db'
 import { applyOrganize, listDesktopCandidates, undoMove } from './organize'
-import type { AppSettings, IndexState, OrganizeMode, ThemeSource, ViewMode, IconSize, IndexScope } from '../shared/types'
+import type { AppSettings, IndexState, OrganizeMode, ThemeSource, ViewMode, IconSize, IndexScope, FileRow } from '../shared/types'
 import { DEFAULT_SETTINGS } from '../shared/types'
 import { appPaths } from './paths'
 
@@ -24,6 +24,8 @@ export type Ctx = {
   startIndex: (mode?: 'auto' | 'incremental' | 'full') => void
   pauseIndex: () => void
   restartWatcher?: () => void
+  showMainWindow?: () => void
+  refreshTray?: () => void
 }
 
 export function registerIpc(ctx: Ctx): void {
@@ -161,6 +163,42 @@ export function registerIpc(ctx: Ctx): void {
     }
   })
 
+  // ── 桌面小窗 ──
+  ipcMain.handle('mini:data', () => {
+    const recent = recentFiles(db, 5)
+    // 常用软件：桌面上的快捷方式
+    let apps: FileRow[] = []
+    try {
+      apps = listDir(db, paths.desktop).filter((f) => f.ext === '.lnk' && !isHiddenPath(db, f.path))
+    } catch {
+      apps = []
+    }
+    return { recent, apps: apps.slice(0, 6), todayMoved: countMovesToday(db) }
+  })
+
+  ipcMain.handle('mini:hide', () => {
+    hideMini()
+    ctx.refreshTray?.()
+    return { ok: true }
+  })
+
+  ipcMain.handle('mini:show', () => {
+    showMini()
+    ctx.refreshTray?.()
+    return { ok: true }
+  })
+
+  ipcMain.handle('mini:fit', (_e, h: unknown) => fitMiniHeight(Number(h)))
+
+  ipcMain.handle('mini:openMain', (_e, target?: unknown) => {
+    ctx.showMainWindow?.()
+    if (typeof target === 'string' && target) {
+      const w = BrowserWindow.getAllWindows().find((x) => x !== getMiniWindow())
+      w?.webContents.send('nav:goto', { path: target })
+    }
+    return { ok: true }
+  })
+
   ipcMain.handle('settings:reset', () => {
     // 把所有设置项恢复为默认值（不碰用户文件、不碰索引）
     const d = DEFAULT_SETTINGS
@@ -216,6 +254,7 @@ export function registerIpc(ctx: Ctx): void {
     sidebarCollapsed: getSetting(db, 'sidebarCollapsed') === '1',
     scanThrottle: getSetting(db, 'scanThrottle') === 'off' ? 'off' : 'auto',
     sidebarLocations: getSetting(db, 'sidebarLocations') ?? DEFAULT_SETTINGS.sidebarLocations,
+    miniEnabled: getSetting(db, 'miniEnabled') !== '0',
   }))
 
   ipcMain.handle('settings:set', (_e, key: unknown, value: unknown) => {
@@ -265,6 +304,17 @@ export function registerIpc(ctx: Ctx): void {
       const v = String(value)
       if (!['sm', 'md', 'lg'].includes(v)) return { ok: false }
       setSetting(db, 'iconSize', v)
+      return { ok: true }
+    }
+    if (key === 'miniEnabled') {
+      setSetting(db, 'miniEnabled', value ? '1' : '0')
+      if (value) showMini()
+      else hideMini()
+      ctx.refreshTray?.()
+      return { ok: true }
+    }
+    if (key === 'miniResetPos') {
+      resetMiniPos(db)
       return { ok: true }
     }
     if (key === 'sidebarCollapsed') {

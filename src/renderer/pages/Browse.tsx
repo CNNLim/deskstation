@@ -10,6 +10,8 @@ type Props = {
   query: string
   onOpen: (p: string) => void
   onToast: (m: string) => void
+  /** 从别处（小窗）跳过来时指定的目录 */
+  goto?: { path: string; n: number }
 }
 
 /** 一次最多渲染多少项。超过就提示用搜索，避免超大目录把界面拖死 */
@@ -27,7 +29,7 @@ const VIEWS: { id: ViewMode; label: string; hint: string }[] = [
   { id: 'icon', label: '图标', hint: '像资源管理器那样按图标排布' },
 ]
 
-export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
+export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Element {
   const [paths, setPaths] = useState<{ desktop: string; inbox: string } | null>(null)
   const [stack, setStack] = useState<string[]>([])
   const [selected, setSelected] = useState<number>(-1)
@@ -96,6 +98,12 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
   }, [refresh, loadDesktopEntries])
 
   useEffect(() => setSelected(-1), [items.length, query, parent, view])
+
+  // 小窗跳转：直接把这个目录作为当前路径
+  useEffect(() => {
+    if (!goto?.path) return
+    setStack([goto.path])
+  }, [goto?.n])
 
   const changeView = async (v: ViewMode): Promise<void> => {
     setView(v)
