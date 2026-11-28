@@ -1,15 +1,18 @@
 import { readdir, lstat, rename, copyFile, unlink, mkdir, open } from 'node:fs/promises'
 import type { Dirent } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, extname, basename, dirname } from 'node:path'
 import { createHash } from 'node:crypto'
 import type { Db } from './db'
-import { getBaseline, insertMove, listMoves, markUndone, isHiddenPath } from './db'
+import { insertMove, listMoves, markUndone, isHiddenPath } from './db'
 import { detectHidden } from './hidden'
-import { decideOrganize } from '../shared/types'
-import type { OrganizeCandidate } from '../shared/types'
+import { decideOrganize, docCategory, CATEGORY_LABEL } from '../shared/types'
+import type { OrganizeCandidate, OrganizeRules } from '../shared/types'
 
-const MAX_AUTO_SIZE = 2 * 1024 * 1024 * 1024 // 2 GB
 const HASH_LIMIT = 64 * 1024 * 1024 // 超过 64MB 不算哈希，避免拖慢
+
+/** 本程序自己的文件名片段：无论规则怎么配都不收纳，否则用户会把自己装的东西收进箱里 */
+const SELF_HINTS = ['桌面工作站', 'deskstation']
 
 async function sha256Of(path: string, size: number): Promise<string> {
   if (size > HASH_LIMIT) return ''
@@ -34,24 +37,26 @@ async function sha256Of(path: string, size: number): Promise<string> {
   }
 }
 
-/** 扫描桌面根目录，给出「该搬 / 不该搬」的完整清单（只读，不动文件） */
-export async function listDesktopCandidates(
+/**
+ * 扫描一个目录的根层，给出「该搬 / 不该搬」的完整清单（只读，不动文件）。
+ * 桌面和各盘里的文件夹都走这一套逻辑：默认全都能整理，只有规则排除的才跳过。
+ */
+export async function listCandidates(
   db: Db,
-  desktopDir: string,
-  inboxDir: string,
+  dir: string,
+  opts: { inboxDir?: string; rules: OrganizeRules },
 ): Promise<OrganizeCandidate[]> {
-  const baseline = getBaseline(db)
-  const hidden = new Set((await detectHidden(desktopDir)).map((p) => p.toLowerCase()))
+  const hidden = new Set((await detectHidden(dir)).map((p) => p.toLowerCase()))
   const out: OrganizeCandidate[] = []
   let entries: Dirent<string>[]
   try {
-    entries = (await readdir(desktopDir, { withFileTypes: true, encoding: 'utf8' })) as Dirent<string>[]
+    entries = (await readdir(dir, { withFileTypes: true, encoding: 'utf8' })) as Dirent<string>[]
   } catch {
     return out
   }
 
   for (const e of entries) {
-    const full = join(desktopDir, e.name)
+    const full = join(dir, e.name)
     // 隐藏 / 系统文件一律不列、不搬
     if (hidden.has(full.toLowerCase()) || isHiddenPath(db, full)) continue
     let size = 0
@@ -67,11 +72,21 @@ export async function listDesktopCandidates(
     const ext = isDir ? '' : extname(e.name).toLowerCase()
     const d = decideOrganize(
       { path: full, name: e.name, ext, size, isDir },
-      { baseline, inboxDir, maxSize: MAX_AUTO_SIZE },
+      { inboxDir: opts.inboxDir, rules: opts.rules, selfNames: SELF_HINTS },
     )
     out.push({ path: full, name: e.name, ext, size, mtime, decision: d.decision, reason: d.reason })
   }
   return out.sort((a, b) => Number(b.decision === 'move') - Number(a.decision === 'move'))
+}
+
+/** 兼容老调用方：桌面收纳 */
+export async function listDesktopCandidates(
+  db: Db,
+  desktopDir: string,
+  inboxDir: string,
+  rules: OrganizeRules,
+): Promise<OrganizeCandidate[]> {
+  return listCandidates(db, desktopDir, { inboxDir, rules })
 }
 
 async function freeName(inboxDir: string, name: string): Promise<string> {
@@ -97,19 +112,35 @@ export type ApplyResult = {
   details: { path: string; ok: boolean; dst?: string; error?: string }[]
 }
 
-/** 执行收纳。只搬 decision==='move' 的文件；每个文件先记哈希，失败回滚 */
-export async function applyOrganize(
+/**
+ * 执行整理（通用版）。
+ *
+ * 两种目标：
+ *  - mode='inbox'：文件搬进收纳箱根目录（桌面用这个）
+ *  - mode='inplace'：在同一个文件夹里按类别建子文件夹再搬进去（盘里的文件夹用这个，
+ *    这样资源管理器里看也是整理好的）
+ *
+ * 无论哪种，每一条都写进账本，卸载时能全部还原。
+ */
+export async function applyOrganizeTo(
   db: Db,
-  desktopDir: string,
-  inboxDir: string,
-  onlyPaths?: string[],
-  opts?: { minAgeMs?: number; exclude?: Set<string> },
+  srcDir: string,
+  opts: {
+    mode: 'inbox' | 'inplace'
+    inboxDir: string
+    rules: OrganizeRules
+    onlyPaths?: string[]
+    minAgeMs?: number
+    exclude?: Set<string>
+  },
 ): Promise<ApplyResult> {
-  await mkdir(inboxDir, { recursive: true })
-  const candidates = await listDesktopCandidates(db, desktopDir, inboxDir)
-  const allow = onlyPaths ? new Set(onlyPaths.map((p) => p.toLowerCase())) : null
-  const minAge = opts?.minAgeMs ?? 0
-  const exclude = opts?.exclude ?? null
+  const { mode, inboxDir, rules } = opts
+  if (mode === 'inbox') await mkdir(inboxDir, { recursive: true })
+
+  const candidates = await listCandidates(db, srcDir, { inboxDir, rules })
+  const allow = opts.onlyPaths ? new Set(opts.onlyPaths.map((p) => p.toLowerCase())) : null
+  const minAge = opts.minAgeMs ?? 0
+  const exclude = opts.exclude ?? null
   const now = Date.now()
 
   const res: ApplyResult = { moved: 0, failed: 0, skipped: 0, details: [] }
@@ -134,7 +165,19 @@ export async function applyOrganize(
       continue
     }
 
-    const dst = await freeName(inboxDir, c.name)
+    // 目标目录：收纳箱根目录，或同目录下按类别建的子文件夹
+    let targetDir = inboxDir
+    if (mode === 'inplace') {
+      const cat = docCategory(c.ext, c.name)
+      targetDir = join(srcDir, CATEGORY_LABEL[cat])
+      try {
+        await mkdir(targetDir, { recursive: true })
+      } catch {
+        /* 建目录失败，下面 freeName 会报错 */
+      }
+    }
+
+    const dst = await freeName(targetDir, c.name)
     const before = await sha256Of(c.path, c.size)
     let movedOk = false
     try {
@@ -183,7 +226,63 @@ export async function applyOrganize(
   return res
 }
 
-/** 还原一次搬运 */
+/**
+ * 写一份「卸载复原清单」到磁盘：每行「原始路径<TAB>当前位置」。
+ *
+ * 为什么要这个文件：实测本机 NSIS 卸载器用 nsExec 启动主程序会失败（返回 9），
+ * 所以复原绝不能依赖"卸载时再调一次 exe"。改成让卸载器直接照着这份清单搬文件，
+ * 纯文件操作，不依赖任何进程。
+ *
+ * 顺带保证：收纳箱里后来新增的东西不在这份清单里，卸载时不会被碰。
+ */
+export function writeRestorePlan(db: Db, dir: string): void {
+  try {
+    const rows = listMoves(db, 50000).filter((r) => !r.undoneAt)
+    // 写成两个平行清单：一行一个路径，行号一一对应。
+    // 不用 TAB 拼接是因为 NSIS 里拆字符串很容易出错，平行文件最稳。
+    const clean = (s: string): string => (s.includes('\n') || s.includes('\r') ? '' : s)
+    const src = rows.map((r) => clean(r.srcPath))
+    const dst = rows.map((r) => clean(r.dstPath))
+    const keep = src.map((s, i) => (s && dst[i] ? i : -1)).filter((i) => i >= 0)
+    mkdirSync(dir, { recursive: true })
+    // UTF-16LE + BOM：NSIS 是 Unicode 安装器，UTF-8 的中文路径会被读坏
+    const enc = (s: string): Buffer => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(s, 'utf16le')])
+    writeFileSync(join(dir, 'restore-src.txt'), enc(keep.map((i) => src[i]).join('\r\n')))
+    writeFileSync(join(dir, 'restore-dst.txt'), enc(keep.map((i) => dst[i]).join('\r\n')))
+  } catch {
+    /* 写不了清单也不能影响整理本身 */
+  }
+}
+
+/** 兼容老调用方：桌面 → 收纳箱 */
+export async function applyOrganize(
+  db: Db,
+  desktopDir: string,
+  inboxDir: string,
+  rules: OrganizeRules,
+  onlyPaths?: string[],
+  opts?: { minAgeMs?: number; exclude?: Set<string> },
+): Promise<ApplyResult> {
+  return applyOrganizeTo(db, desktopDir, {
+    mode: 'inbox',
+    inboxDir,
+    rules,
+    onlyPaths,
+    minAgeMs: opts?.minAgeMs,
+    exclude: opts?.exclude,
+  })
+}
+
+/** 盘里的文件夹：在同目录内按类别建子文件夹并归位 */
+export async function applyOrganizeInPlace(
+  db: Db,
+  folder: string,
+  inboxDir: string,
+  rules: OrganizeRules,
+  onlyPaths?: string[],
+): Promise<ApplyResult> {
+  return applyOrganizeTo(db, folder, { mode: 'inplace', inboxDir, rules, onlyPaths })
+}
 /**
  * 一键还原全部：把账本里所有「未还原」的记录逐条还原。
  *

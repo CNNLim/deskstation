@@ -6,7 +6,24 @@ import os from 'node:os'
 import { basename } from 'node:path'
 import { stat } from 'node:fs/promises'
 import type { Db } from './db'
-import { getSetting, setSetting, listMoves, countFiles, countDirs, ftsCount, upsertFiles, removeMissingIn, clearIndex, markHidden, isHiddenPath, recentFiles, listDir, countMovesToday } from './db'
+import {
+  getSetting,
+  setSetting,
+  listMoves,
+  countFiles,
+  countDirs,
+  ftsCount,
+  upsertFiles,
+  removeMissingIn,
+  clearIndex,
+  markHidden,
+  isHiddenPath,
+  recentFiles,
+  listDir,
+  countMovesToday,
+  readRules,
+  writeRules,
+} from './db'
 import { detectHidden, forgetHidden } from './hidden'
 import { getIcons, forgetIconsIn } from './icons'
 import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing } from './mini'
@@ -14,9 +31,17 @@ import { trayInfo } from './tray'
 import { readPreview } from './preview'
 import { readDirLive } from './scanner'
 import { searchFiles, recent } from './search'
-import { applyOrganize, listDesktopCandidates, undoMove, undoAllMoves } from './organize'
+import {
+  applyOrganize,
+  applyOrganizeInPlace,
+  listCandidates,
+  listDesktopCandidates,
+  undoMove,
+  undoAllMoves,
+  writeRestorePlan,
+} from './organize'
 import type { AppSettings, IndexState, OrganizeMode, ThemeSource, ViewMode, IconSize, IndexScope, FileRow } from '../shared/types'
-import { DEFAULT_SETTINGS } from '../shared/types'
+import { DEFAULT_SETTINGS, parseRules } from '../shared/types'
 import { appPaths } from './paths'
 
 export type Ctx = {
@@ -176,15 +201,42 @@ export function registerIpc(ctx: Ctx): void {
     return { ok: true }
   })
 
-  ipcMain.handle('organize:candidates', () => listDesktopCandidates(db, paths.desktop, paths.inbox))
+  ipcMain.handle('organize:candidates', () => listDesktopCandidates(db, paths.desktop, paths.inbox, readRules(db)))
 
   ipcMain.handle('organize:apply', async (_e, only: unknown) => {
     const onlyPaths = Array.isArray(only) ? only.filter((x): x is string => typeof x === 'string') : undefined
-    return applyOrganize(db, paths.desktop, paths.inbox, onlyPaths)
+    const r = await applyOrganize(db, paths.desktop, paths.inbox, readRules(db), onlyPaths)
+    // 刷新「卸载复原清单」：卸载器照着它把文件搬回原处
+    writeRestorePlan(db, paths.dataDir)
+    return r
+  })
+
+  // 任意文件夹（盘里的目录）整理：在原目录内按类别建子文件夹
+  ipcMain.handle('organize:folderCandidates', async (_e, dir: unknown) => {
+    if (typeof dir !== 'string' || !dir) return []
+    return listCandidates(db, dir, { inboxDir: paths.inbox, rules: readRules(db) })
+  })
+
+  ipcMain.handle('organize:folderApply', async (_e, dir: unknown, only: unknown) => {
+    if (typeof dir !== 'string' || !dir) return { ok: false, error: '目录无效' }
+    const onlyPaths = Array.isArray(only) ? only.filter((x): x is string => typeof x === 'string') : undefined
+    const r = await applyOrganizeInPlace(db, dir, paths.inbox, readRules(db), onlyPaths)
+    writeRestorePlan(db, paths.dataDir)
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.send('fs:changed', { dir })
+    return { ok: true, ...r }
+  })
+
+  // 整理规则（哪些整理、哪些不整理）
+  ipcMain.handle('organize:getRules', () => readRules(db))
+  ipcMain.handle('organize:setRules', (_e, rules: unknown) => {
+    if (!rules || typeof rules !== 'object') return { ok: false }
+    writeRules(db, parseRules(JSON.stringify(rules)))
+    return { ok: true }
   })
 
   ipcMain.handle('organize:undoAll', async () => {
     const r = await undoAllMoves(db)
+    writeRestorePlan(db, paths.dataDir)
     // 还原后桌面内容变了，通知所有窗口刷新
     for (const w of BrowserWindow.getAllWindows()) w.webContents.send('fs:changed', { dir: paths.desktop })
     return r

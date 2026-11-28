@@ -1,7 +1,8 @@
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import type { FileRow, MoveRecord } from '../shared/types'
+import type { FileRow, MoveRecord, OrganizeRules } from '../shared/types'
+import { parseRules } from '../shared/types'
 
 export type Db = DatabaseSync
 
@@ -400,4 +401,14 @@ export function addBaseline(db: Db, paths: string[]): void {
   )
   const now = Date.now()
   for (const p of paths) stmt.run(p, now)
+}
+
+/** 读取整理规则（默认：什么都整理） */
+export function readRules(db: Db): OrganizeRules {
+  return parseRules(getSetting(db, 'organizeRules'))
+}
+
+/** 写入整理规则 */
+export function writeRules(db: Db, rules: OrganizeRules): void {
+  setSetting(db, 'organizeRules', JSON.stringify(rules))
 }

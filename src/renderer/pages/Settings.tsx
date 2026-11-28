@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import type { OrganizeRules } from '../../shared/types'
+import { DEFAULT_RULES } from '../../shared/types'
 import type { AppSettings, IndexScope } from '../../shared/types'
 import type { IndexState } from '../../shared/types'
 import { fmtSize, useIndexState } from '../hooks'
@@ -30,6 +32,13 @@ const EMPTY_STATS = { rows: 0, fts: 0, dirs: 0, lastScanMs: 0, lastScanMode: '',
 export default function Settings({ onToast }: Props): JSX.Element {
   const [s, setS] = useState<AppSettings | null>(null)
   const [paths, setPaths] = useState<{ desktop: string; dataDir: string; inbox: string } | null>(null)
+  const [rules, setRules] = useState<OrganizeRules>(DEFAULT_RULES)
+
+  /** 保存整理规则：先更新界面，再写库 */
+  const saveRules = async (next: OrganizeRules): Promise<void> => {
+    setRules(next)
+    await window.api.organize.setRules(next)
+  }
   const [count, setCount] = useState<number>(0)
   const [stats, setStats] = useState<typeof EMPTY_STATS | null>(null)
   const [section, setSection] = useState<SectionId>(() => {
@@ -331,9 +340,77 @@ export default function Settings({ onToast }: Props): JSX.Element {
                   }}
                 />
               </Row>
-              <Row label="什么不会被搬" desc="以下这几类永远留在桌面，避免你找不到入口">
-                <div style={{ fontSize: 11.5, color: 'var(--text-2)', textAlign: 'right', lineHeight: 1.9 }}>
-                  文件夹 · 快捷方式 .lnk/.url · 程序 .exe/.msi · 超过 2 GB 的文件 · 基线里的旧文件
+              <Row
+                label="文件夹也整理"
+                desc="关掉后，桌面上的文件夹会留在原位（默认开着：新电脑上的文件夹也能被分类）"
+              >
+                <Toggle
+                  on={rules.organizeFolders}
+                  onChange={(v) => void saveRules({ ...rules, organizeFolders: v })}
+                />
+              </Row>
+              <Row label="快捷方式也整理" desc=".lnk / .url 收进「软件」「游戏」栏；关掉则留在桌面">
+                <Toggle
+                  on={rules.organizeShortcuts}
+                  onChange={(v) => void saveRules({ ...rules, organizeShortcuts: v })}
+                />
+              </Row>
+              <Row label="程序文件也整理" desc=".exe / .msi 等；关掉则留在桌面不搬">
+                <Toggle
+                  on={rules.organizePrograms}
+                  onChange={(v) => void saveRules({ ...rules, organizePrograms: v })}
+                />
+              </Row>
+              <Row
+                label="不整理的名字关键词"
+                desc="名字里包含这些词就留在原处，多个用逗号分隔。例如：项目, 正在用"
+              >
+                <input
+                  className="input"
+                  style={{ width: 260 }}
+                  defaultValue={rules.excludeNames.join(', ')}
+                  placeholder="例如：项目, 正在用"
+                  onBlur={(e) => {
+                    const list = e.target.value
+                      .split(/[,，]/)
+                      .map((x) => x.trim())
+                      .filter(Boolean)
+                    void saveRules({ ...rules, excludeNames: list })
+                  }}
+                />
+              </Row>
+              <Row
+                label="不整理的扩展名"
+                desc="这些类型留在原处，多个用逗号分隔。例如：.tmp, .log"
+              >
+                <input
+                  className="input"
+                  style={{ width: 260 }}
+                  defaultValue={rules.excludeExts.join(', ')}
+                  placeholder="例如：.tmp, .log"
+                  onBlur={(e) => {
+                    const list = e.target.value
+                      .split(/[,，]/)
+                      .map((x) => x.trim())
+                      .filter(Boolean)
+                    void saveRules({ ...rules, excludeExts: list })
+                  }}
+                />
+              </Row>
+              <Row label="单文件大小上限" desc="超过这个大小的文件不整理；0 表示不限（默认不限）">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <input
+                    className="input"
+                    type="number"
+                    min={0}
+                    style={{ width: 90 }}
+                    defaultValue={rules.maxSizeMB}
+                    onBlur={(e) => {
+                      const n = Number(e.target.value)
+                      void saveRules({ ...rules, maxSizeMB: Number.isFinite(n) && n >= 0 ? n : 0 })
+                    }}
+                  />
+                  <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>MB</span>
                 </div>
               </Row>
               <Row label="收纳箱位置" desc="搬走的文件都在这里，可随时还原">

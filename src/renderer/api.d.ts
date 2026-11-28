@@ -71,6 +71,26 @@ export type Api = {
     }>
     list: () => Promise<MoveRecord[]>
     undo: (id: number) => Promise<{ ok: boolean; error?: string }>
+    folderCandidates: (dir: string) => Promise<
+      { path: string; name: string; ext: string; size: number; mtime: number; decision: 'move' | 'skip'; reason: string }[]
+    >
+    folderApply: (dir: string, only?: string[]) => Promise<{
+      ok: boolean
+      error?: string
+      moved: number
+      failed: number
+      skipped: number
+      details: { path: string; ok: boolean; dst?: string; error?: string }[]
+    }>
+    getRules: () => Promise<{
+      organizeFolders: boolean
+      organizeShortcuts: boolean
+      organizePrograms: boolean
+      excludeNames: string[]
+      excludeExts: string[]
+      maxSizeMB: number
+    }>
+    setRules: (rules: unknown) => Promise<{ ok: boolean }>
     undoAll: () => Promise<{
       ok: boolean
       restored: number

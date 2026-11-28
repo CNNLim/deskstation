@@ -237,49 +237,134 @@ export type DecideInput = {
 }
 
 export type DecideCtx = {
-  baseline: Set<string>
-  inboxDir: string
-  maxSize: number
+  /** 收纳箱目录（在箱内的东西不再重复收纳） */
+  inboxDir?: string
+  /** 用户可配置的整理规则 */
+  rules: OrganizeRules
+  /** 本程序自己的文件（安装包/主程序/快捷方式），永不收纳 */
+  selfNames?: string[]
 }
 
-const SKIP_EXT = new Set([
-  '.lnk',
-  '.url',
-  '.exe',
-  '.msi',
-  '.dll',
-  '.bat',
-  '.cmd',
-  '.ps1',
-  '.sys',
-  '.scr',
-])
+/** 系统/临时垃圾，任何规则下都不收纳（动了会伤系统或没意义） */
+const SYSTEM_NAMES = new Set(['desktop.ini', 'thumbs.db', '.ds_store', 'ntuser.dat'])
+
+const PROGRAM_EXT = new Set(['.exe', '.msi', '.msix', '.appx', '.dll', '.bat', '.cmd', '.ps1', '.vbs'])
 
 /**
- * 桌面收纳的唯一决策口。纯函数，可单测。
- * 宁可不搬：只有确定安全的才 move。
+ * 整理规则：默认「全都整理」。
+ * 早先版本把「装机时已在桌面的文件」永久冻结、把文件夹与快捷方式一律跳过，
+ * 结果新装的电脑上什么都整理不了，应用等于没用。现在改成默认全收，
+ * 用户自己在设置里挑出不整理的类别/名字/扩展名。
+ */
+export type OrganizeRules = {
+  /** 文件夹也整理 */
+  organizeFolders: boolean
+  /** 快捷方式（.lnk/.url）也整理 */
+  organizeShortcuts: boolean
+  /** 程序（.exe/.msi 等）也整理 */
+  organizePrograms: boolean
+  /** 文件名包含这些关键词就不整理（例如 Project、正在用） */
+  excludeNames: string[]
+  /** 这些扩展名不整理 */
+  excludeExts: string[]
+  /** 超过这个大小（MB）不整理；0 表示不限 */
+  maxSizeMB: number
+}
+
+export const DEFAULT_RULES: OrganizeRules = {
+  organizeFolders: true,
+  organizeShortcuts: true,
+  organizePrograms: true,
+  excludeNames: [],
+  excludeExts: ['.tmp', '.part', '.crdownload', '.download'],
+  maxSizeMB: 0,
+}
+
+export function parseRules(raw?: string | null): OrganizeRules {
+  if (!raw) return { ...DEFAULT_RULES }
+  try {
+    const j = JSON.parse(raw) as Partial<OrganizeRules>
+    return {
+      organizeFolders: j.organizeFolders !== false,
+      organizeShortcuts: j.organizeShortcuts !== false,
+      organizePrograms: j.organizePrograms !== false,
+      excludeNames: Array.isArray(j.excludeNames) ? j.excludeNames.filter((x) => typeof x === 'string') : [],
+      excludeExts: Array.isArray(j.excludeExts) ? j.excludeExts.filter((x) => typeof x === 'string') : [],
+      maxSizeMB: typeof j.maxSizeMB === 'number' && j.maxSizeMB >= 0 ? j.maxSizeMB : 0,
+    }
+  } catch {
+    return { ...DEFAULT_RULES }
+  }
+}
+
+export function serializeRules(r: OrganizeRules): string {
+  return JSON.stringify({
+    organizeFolders: r.organizeFolders,
+    organizeShortcuts: r.organizeShortcuts,
+    organizePrograms: r.organizePrograms,
+    excludeNames: r.excludeNames,
+    excludeExts: r.excludeExts,
+    maxSizeMB: r.maxSizeMB,
+  })
+}
+
+/**
+ * 收纳决策的唯一入口。纯函数，可单测。
+ *
+ * 默认「什么都能收」（文件夹、快捷方式、程序都算），只有下面这些才跳过：
+ *  - 已经在收纳箱里
+ *  - 系统/临时垃圾（desktop.ini、thumbs.db 等）
+ *  - 本程序自己的文件（安装包/主程序/自己的快捷方式）
+ *  - 用户在规则里点名不要的（名字关键词 / 扩展名 / 超过大小上限）
+ *  - 用户的规则关掉了对应类别（文件夹/快捷方式/程序）
  */
 export function decideOrganize(
   f: DecideInput,
   ctx: DecideCtx,
 ): { decision: 'move' | 'skip'; reason: string } {
-  if (f.isDir) return { decision: 'skip', reason: '文件夹不动' }
-  if (f.path.toLowerCase().startsWith(ctx.inboxDir.toLowerCase())) {
+  const lowerName = f.name.toLowerCase()
+  const ext = (f.ext || '').toLowerCase()
+  const rules = ctx.rules ?? DEFAULT_RULES
+
+  if (ctx.inboxDir && f.path.toLowerCase().startsWith(ctx.inboxDir.toLowerCase())) {
     return { decision: 'skip', reason: '已在收纳箱' }
   }
-  if (ctx.baseline.has(f.path.toLowerCase())) {
-    return { decision: 'skip', reason: '基线文件，永久冻结' }
+  if (SYSTEM_NAMES.has(lowerName)) {
+    return { decision: 'skip', reason: '系统文件，不动' }
   }
-  if (SKIP_EXT.has(f.ext.toLowerCase())) {
-    return { decision: 'skip', reason: '快捷方式或程序，搬走会让你找不到入口' }
+  // 隐藏文件与以 . 开头的配置不碰（由调用方另行过滤，这里再兜一层）
+  if (lowerName.startsWith('.')) return { decision: 'skip', reason: '隐藏/配置文件，不动' }
+
+  const self = ctx.selfNames ?? []
+  if (self.some((s) => lowerName.includes(s.toLowerCase()))) {
+    return { decision: 'skip', reason: '这是本程序自己的文件' }
   }
+
+  for (const key of rules.excludeNames) {
+    const k = key.trim().toLowerCase()
+    if (k && lowerName.includes(k)) return { decision: 'skip', reason: `按你的规则跳过（含「${key}」）` }
+  }
+
+  const exts = rules.excludeExts.map((e) => (e.startsWith('.') ? e : `.${e}`)).map((e) => e.toLowerCase())
+  if (exts.includes(ext)) return { decision: 'skip', reason: `按你的规则跳过（${ext}）` }
+
+  if (f.isDir && !rules.organizeFolders) return { decision: 'skip', reason: '规则设为不整理文件夹' }
+  const isShortcut = ext === '.lnk' || ext === '.url'
+  if (isShortcut && !rules.organizeShortcuts) return { decision: 'skip', reason: '规则设为不整理快捷方式' }
+  const isProgram = PROGRAM_EXT.has(ext)
+  if (isProgram && !rules.organizePrograms) return { decision: 'skip', reason: '规则设为不整理程序' }
+
+  if (rules.maxSizeMB > 0 && !f.isDir && f.size > rules.maxSizeMB * 1024 * 1024) {
+    return { decision: 'skip', reason: `超过 ${rules.maxSizeMB} MB，按规则跳过` }
+  }
+
+  if (f.isDir) return { decision: 'move', reason: '文件夹，按类别收纳' }
+  if (isShortcut) return { decision: 'move', reason: '快捷方式，收进「软件/游戏」栏' }
+  if (isProgram) return { decision: 'move', reason: '程序文件' }
   if (f.name.startsWith('~$') || f.name.startsWith('.~')) {
     return { decision: 'move', reason: 'Office 临时文件' }
   }
-  if (f.size > ctx.maxSize) {
-    return { decision: 'skip', reason: '超过 2 GB，先问你' }
-  }
-  return { decision: 'move', reason: '桌面新增文件' }
+  return { decision: 'move', reason: '文件，按类别收纳' }
 }
 
 /** 1-2 字符查询用 LIKE，3 字符以上用 FTS5 trigram */

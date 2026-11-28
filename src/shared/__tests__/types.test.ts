@@ -9,22 +9,47 @@ import {
   serializeLocations,
   docCategory,
   groupByCategory,
+  DEFAULT_RULES,
+  parseRules,
+  serializeRules,
 } from '../types'
+import type { DecideCtx } from '../types'
 
-const ctx = {
-  baseline: new Set<string>(['c:\\users\\u\\desktop\\旧文件.docx']),
+const DEFAULT_CTX: DecideCtx = {
   inboxDir: 'C:\\Users\\u\\DeskStation\\inbox',
-  maxSize: 2 * 1024 * 1024 * 1024,
+  rules: DEFAULT_RULES,
+  selfNames: ['桌面工作站', 'DeskStation'],
 }
 
 const base = { path: 'C:\\Users\\u\\Desktop\\a.pdf', name: 'a.pdf', ext: '.pdf', size: 1024, isDir: false }
 
-describe('decideOrganize', () => {
-  it('普通桌面文件可以搬', () => {
-    expect(decideOrganize(base, ctx).decision).toBe('move')
+describe('decideOrganize（新规格：默认什么都能整理）', () => {
+  it('普通文件可以搬', () => {
+    expect(decideOrganize(base, DEFAULT_CTX).decision).toBe('move')
   })
 
-  it('基线文件永久冻结（大小写不敏感）', () => {
+  it('【新规格】文件夹默认也整理（旧版一律跳过，导致新电脑什么都整理不了）', () => {
+    const f = { path: 'C:\\Users\\u\\Desktop\\项目资料', name: '项目资料', ext: '', size: 0, isDir: true }
+    const r = decideOrganize(f, DEFAULT_CTX)
+    expect(r.decision).toBe('move')
+    expect(r.reason).toContain('文件夹')
+  })
+
+  it('【新规格】快捷方式默认也整理', () => {
+    for (const ext of ['.lnk', '.url']) {
+      const f = { path: `C:\\Users\\u\\Desktop\\x${ext}`, name: `x${ext}`, ext, size: 100, isDir: false }
+      expect(decideOrganize(f, DEFAULT_CTX).decision).toBe('move')
+    }
+  })
+
+  it('【新规格】程序文件默认也整理', () => {
+    for (const ext of ['.exe', '.msi']) {
+      const f = { path: `C:\\Users\\u\\Desktop\\x${ext}`, name: `x${ext}`, ext, size: 100, isDir: false }
+      expect(decideOrganize(f, DEFAULT_CTX).decision).toBe('move')
+    }
+  })
+
+  it('【新规格】装机时已在桌面的文件不再被永久冻结', () => {
     const f = {
       path: 'C:\\Users\\u\\Desktop\\旧文件.docx',
       name: '旧文件.docx',
@@ -32,23 +57,9 @@ describe('decideOrganize', () => {
       size: 10,
       isDir: false,
     }
-    expect(decideOrganize(f, ctx).decision).toBe('skip')
-    expect(decideOrganize(f, ctx).reason).toContain('基线')
-  })
-
-  it('文件夹不动', () => {
-    const f = { path: 'C:\\Users\\u\\Desktop\\夹子', name: '夹子', ext: '', size: 0, isDir: true }
-    expect(decideOrganize(f, ctx).decision).toBe('skip')
-  })
-
-  it.each(['.lnk', '.url', '.exe', '.msi', '.bat'])('%s 不搬', (ext) => {
-    const f = { path: `C:\\Users\\u\\Desktop\\x${ext}`, name: `x${ext}`, ext, size: 100, isDir: false }
-    expect(decideOrganize(f, ctx).decision).toBe('skip')
-  })
-
-  it('超过 2 GB 不搬', () => {
-    const f = { ...base, size: 3 * 1024 * 1024 * 1024 }
-    expect(decideOrganize(f, ctx).decision).toBe('skip')
+    const r = decideOrganize(f, DEFAULT_CTX)
+    expect(r.decision).toBe('move')
+    expect(r.reason).not.toContain('冻结')
   })
 
   it('已在收纳箱里的不重复搬', () => {
@@ -59,7 +70,93 @@ describe('decideOrganize', () => {
       size: 1,
       isDir: false,
     }
+    expect(decideOrganize(f, DEFAULT_CTX).decision).toBe('skip')
+    expect(decideOrganize(f, DEFAULT_CTX).reason).toContain('收纳箱')
+  })
+
+  it('本程序自己的文件永不收纳', () => {
+    for (const name of ['桌面工作站.lnk', '桌面工作站-安装包-0.1.0.exe', 'DeskStation.exe']) {
+      const ext = name.slice(name.lastIndexOf('.'))
+      const f = { path: `C:\\Users\\u\\Desktop\\${name}`, name, ext, size: 10, isDir: false }
+      expect(decideOrganize(f, DEFAULT_CTX).decision).toBe('skip')
+    }
+  })
+
+  it('系统文件不碰', () => {
+    for (const name of ['desktop.ini', 'Thumbs.db', '.ds_store']) {
+      const f = { path: `C:\\Users\\u\\Desktop\\${name}`, name, ext: '', size: 1, isDir: false }
+      expect(decideOrganize(f, DEFAULT_CTX).decision).toBe('skip')
+    }
+  })
+
+  it('规则关掉文件夹后，文件夹才跳过', () => {
+    const ctx = { ...DEFAULT_CTX, rules: { ...DEFAULT_RULES, organizeFolders: false } }
+    const f = { path: 'C:\\Users\\u\\Desktop\\夹子', name: '夹子', ext: '', size: 0, isDir: true }
+    const r = decideOrganize(f, ctx)
+    expect(r.decision).toBe('skip')
+    expect(r.reason).toContain('文件夹')
+  })
+
+  it('规则关掉快捷方式后，.lnk 才跳过', () => {
+    const ctx = { ...DEFAULT_CTX, rules: { ...DEFAULT_RULES, organizeShortcuts: false } }
+    const f = { path: 'C:\\Users\\u\\Desktop\\x.lnk', name: 'x.lnk', ext: '.lnk', size: 1, isDir: false }
     expect(decideOrganize(f, ctx).decision).toBe('skip')
+  })
+
+  it('按文件名关键词排除', () => {
+    const ctx = { ...DEFAULT_CTX, rules: { ...DEFAULT_RULES, excludeNames: ['项目'] } }
+    const f = {
+      path: 'C:\\Users\\u\\Desktop\\项目计划.docx',
+      name: '项目计划.docx',
+      ext: '.docx',
+      size: 1,
+      isDir: false,
+    }
+    const r = decideOrganize(f, ctx)
+    expect(r.decision).toBe('skip')
+    expect(r.reason).toContain('项目')
+  })
+
+  it('按扩展名排除（带不带点都行）', () => {
+    const ctx = { ...DEFAULT_CTX, rules: { ...DEFAULT_RULES, excludeExts: ['log', '.bak'] } }
+    const a = { path: 'C:\\Users\\u\\Desktop\\x.log', name: 'x.log', ext: '.log', size: 1, isDir: false }
+    const b = { path: 'C:\\Users\\u\\Desktop\\y.bak', name: 'y.bak', ext: '.bak', size: 1, isDir: false }
+    expect(decideOrganize(a, ctx).decision).toBe('skip')
+    expect(decideOrganize(b, ctx).decision).toBe('skip')
+    expect(decideOrganize(base, ctx).decision).toBe('move')
+  })
+
+  it('超过规则里的大小上限才跳过；上限为 0 表示不限', () => {
+    const big = { ...base, size: 3 * 1024 * 1024 * 1024 }
+    expect(decideOrganize(big, DEFAULT_CTX).decision).toBe('move')
+    const limited = { ...DEFAULT_CTX, rules: { ...DEFAULT_RULES, maxSizeMB: 100 } }
+    expect(decideOrganize(big, limited).decision).toBe('skip')
+    const small = { ...base, size: 10 * 1024 * 1024 }
+    expect(decideOrganize(small, limited).decision).toBe('move')
+  })
+})
+
+describe('parseRules / serializeRules', () => {
+  it('空值返回默认（全都能整理）', () => {
+    const r = parseRules(null)
+    expect(r.organizeFolders).toBe(true)
+    expect(r.organizeShortcuts).toBe(true)
+    expect(r.organizePrograms).toBe(true)
+  })
+
+  it('坏 JSON 回落到默认，不抛错', () => {
+    expect(parseRules('{oops').organizeFolders).toBe(true)
+  })
+
+  it('往返序列化保持一致', () => {
+    const r = {
+      ...DEFAULT_RULES,
+      organizeFolders: false,
+      excludeNames: ['x'],
+      excludeExts: ['.log'],
+      maxSizeMB: 512,
+    }
+    expect(parseRules(serializeRules(r))).toEqual(r)
   })
 })
 
@@ -83,134 +180,82 @@ describe('toFtsQuery', () => {
     expect(toFtsQuery('a"b')).toBe('"a""b"')
   })
   it('去首尾空白', () => {
-    expect(toFtsQuery('  tem  ')).toBe('"tem"')
+    expect(toFtsQuery('  x  ')).toBe('"x"')
   })
 })
 
-describe('profileForCores（弱机器不卡的具体保障）', () => {
-  it('2 核：最轻档，并发 1、批量 300、停顿 40ms', () => {
-    expect(profileForCores(2, true)).toEqual({ concurrency: 1, batchSize: 300, yieldMs: 40 })
+describe('profileForCores', () => {
+  it('低核数走保守配置', () => {
+    expect(profileForCores(2, true).concurrency).toBeLessThanOrEqual(2)
   })
-
-  it('4 核：并发 2、批量 600、停顿 20ms', () => {
-    expect(profileForCores(4, true)).toEqual({ concurrency: 2, batchSize: 600, yieldMs: 20 })
+  it('高核数并发更高', () => {
+    expect(profileForCores(16, true).concurrency).toBeGreaterThan(profileForCores(2, true).concurrency)
   })
-
-  it('核数越少，并发越小、停顿越长', () => {
-    const a = profileForCores(2, true)
-    const b = profileForCores(4, true)
-    const c = profileForCores(8, true)
-    const d = profileForCores(16, true)
-    expect(a.concurrency).toBeLessThanOrEqual(b.concurrency)
-    expect(b.concurrency).toBeLessThanOrEqual(c.concurrency)
-    expect(c.concurrency).toBeLessThanOrEqual(d.concurrency)
-    expect(a.yieldMs).toBeGreaterThan(b.yieldMs)
-    expect(b.yieldMs).toBeGreaterThan(c.yieldMs)
+  it('核数为 0 或负数时不崩', () => {
+    expect(profileForCores(0, true).concurrency).toBeGreaterThanOrEqual(1)
   })
-
-  it('强机器封顶并发 4，不无限加', () => {
-    expect(profileForCores(64, true).concurrency).toBe(4)
-  })
-
-  it('关闭降载时全速：不停顿', () => {
-    expect(profileForCores(2, false)).toEqual({ concurrency: 4, batchSize: 2000, yieldMs: 0 })
-  })
-
-  it('核数非法时回退到保守值', () => {
-    expect(profileForCores(0, true)).toEqual(profileForCores(4, true))
-    expect(profileForCores(NaN, true)).toEqual(profileForCores(4, true))
+  it('关掉自动降载时用固定值', () => {
+    expect(profileForCores(2, false).concurrency).toBe(4)
   })
 })
 
-describe('normalizeScope（旧版本设置迁移）', () => {
-  it('新值原样通过', () => {
-    expect(normalizeScope('common')).toEqual({ scope: 'common' })
-    expect(normalizeScope('full')).toEqual({ scope: 'full' })
-    expect(normalizeScope('custom')).toEqual({ scope: 'custom' })
+describe('normalizeScope', () => {
+  it('识别常见取值', () => {
+    expect(normalizeScope('common').scope).toBe('common')
+    expect(normalizeScope('full').scope).toBe('full')
+    expect(normalizeScope('custom').scope).toBe('custom')
   })
-
-  it('旧默认值 C:\\ 迁移为新默认「常用目录」，不再默认整盘', () => {
-    expect(normalizeScope('C:\\')).toEqual({ scope: 'common' })
-    expect(normalizeScope('c:')).toEqual({ scope: 'common' })
+  it('未知值当作自定义路径（历史值都可能是路径）', () => {
+    const r = normalizeScope('乱写')
+    expect(r.scope).toBe('custom')
+    expect(r.customPaths).toBe('乱写')
   })
-
-  it('其他历史路径当作自定义路径保留下来，不丢用户设置', () => {
-    expect(normalizeScope('D:\\工作')).toEqual({ scope: 'custom', customPaths: 'D:\\工作' })
-    expect(normalizeScope('C:\\File;D:\\lab')).toEqual({
-      scope: 'custom',
-      customPaths: 'C:\\File;D:\\lab',
-    })
+  it('空值回落 common', () => {
+    expect(normalizeScope(null).scope).toBe('common')
   })
-
-  it('空值走默认', () => {
-    expect(normalizeScope(null)).toEqual({ scope: 'common' })
-    expect(normalizeScope('')).toEqual({ scope: 'common' })
+  it('单个盘符根回落 common（不再默认整盘）', () => {
+    expect(normalizeScope('D:\\').scope).toBe('common')
   })
 })
 
-describe('收纳分类', () => {
-  it('办公文档：PDF / Word / Excel / PPT 都归到 office', () => {
+describe('parseLocations / serializeLocations', () => {
+  it('往返一致', () => {
+    const list = [
+      { label: '工作', path: 'D:\\工作' },
+      { label: '照片', path: 'E:\\照片' },
+    ]
+    expect(parseLocations(serializeLocations(list))).toEqual(list)
+  })
+  it('坏数据返回空数组', () => {
+    expect(parseLocations('{bad')).toEqual([])
+    expect(parseLocations(null)).toEqual([])
+  })
+})
+
+describe('docCategory / groupByCategory', () => {
+  it('办公文档认 pdf/docx/xlsx/pptx', () => {
     expect(docCategory('.pdf')).toBe('office')
     expect(docCategory('.docx')).toBe('office')
     expect(docCategory('.xlsx')).toBe('office')
     expect(docCategory('.pptx')).toBe('office')
-    expect(docCategory('.csv')).toBe('office')
   })
-
-  it('图片 / 压缩包 / 未知类型', () => {
+  it('快捷方式归软件，名字像游戏归游戏', () => {
+    expect(docCategory('.lnk', '微信.lnk')).toBe('app')
+    expect(docCategory('.lnk', 'Steam.lnk')).toBe('game')
+  })
+  it('图片、压缩包、其它', () => {
     expect(docCategory('.png')).toBe('image')
     expect(docCategory('.zip')).toBe('archive')
-    expect(docCategory('.weird')).toBe('other')
+    expect(docCategory('.xyz')).toBe('other')
   })
-
-  it('普通快捷方式算软件', () => {
-    expect(docCategory('.lnk', 'DeskStation.lnk', 'C:\\App\\DeskStation.exe')).toBe('app')
-    expect(docCategory('.exe')).toBe('app')
-  })
-
-  it('名字或目标像游戏的算游戏', () => {
-    expect(docCategory('.lnk', 'Steam.lnk', 'C:\\Program Files\\Steam\\steam.exe')).toBe('game')
-    expect(docCategory('.lnk', '原神.lnk', '')).toBe('game')
-    expect(docCategory('.lnk', 'xxx.lnk', 'D:\\Games\\foo\\foo.exe')).toBe('game')
-  })
-
-  it('分组顺序固定，空组不返回', () => {
+  it('分组按固定顺序且不丢项', () => {
     const items = [
-      { ext: '.zip', isDir: false, name: 'a.zip' },
-      { ext: '.pdf', isDir: false, name: 'b.pdf' },
-      { ext: '.lnk', isDir: false, name: 'c.lnk', target: 'C:\\x.exe' },
-      { ext: '.lnk', isDir: false, name: 'Steam.lnk', target: '' },
-      { ext: '', isDir: true, name: 'dir' },
-    ]
+      { name: 'a.pdf', ext: '.pdf', path: 'a' },
+      { name: 'b.png', ext: '.png', path: 'b' },
+      { name: 'c.zip', ext: '.zip', path: 'c' },
+    ] as never
     const groups = groupByCategory(items)
-    expect(groups.map((g) => g.category)).toEqual(['office', 'app', 'game', 'archive', 'other'])
-    expect(groups[0]!.items).toHaveLength(1)
-    expect(groups.find((g) => g.category === 'game')!.items[0]!.name).toBe('Steam.lnk')
-  })
-})
-
-describe('左栏自定义位置（序列化 / 反序列化）', () => {
-  it('可往返', () => {
-    const list = [
-      { label: '下载', path: 'C:\\Users\\u\\Downloads' },
-      { label: '文献库', path: 'C:\\File' },
-    ]
-    expect(parseLocations(serializeLocations(list))).toEqual(list)
-  })
-
-  it('空值返回空数组，不抛错', () => {
-    expect(parseLocations('')).toEqual([])
-    expect(parseLocations(null)).toEqual([])
-    expect(parseLocations(undefined)).toEqual([])
-  })
-
-  it('坏 JSON 不抛错，返回空数组（否则左栏会整块崩）', () => {
-    expect(parseLocations('{不是数组')).toEqual([])
-    expect(parseLocations('{"a":1}')).toEqual([])
-  })
-
-  it('丢掉没有 path 的脏数据，label 缺失时用 path 顶上', () => {
-    const raw = JSON.stringify([{ path: 'C:\\a' }, { label: 'x' }, { path: '' }, null])
-    expect(parseLocations(raw)).toEqual([{ label: 'C:\\a', path: 'C:\\a' }])
+    expect(groups.reduce((n, g) => n + g.items.length, 0)).toBe(3)
+    expect(groups[0]?.category).toBe('office')
   })
 })

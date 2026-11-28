@@ -55,6 +55,10 @@ const api = {
     list: () => ipcRenderer.invoke('organize:list'),
     undo: (id: number) => ipcRenderer.invoke('organize:undo', id),
     undoAll: () => ipcRenderer.invoke('organize:undoAll'),
+    folderCandidates: (dir: string) => ipcRenderer.invoke('organize:folderCandidates', dir),
+    folderApply: (dir: string, only?: string[]) => ipcRenderer.invoke('organize:folderApply', dir, only),
+    getRules: () => ipcRenderer.invoke('organize:getRules'),
+    setRules: (rules: unknown) => ipcRenderer.invoke('organize:setRules', rules),
     onAuto: (cb: (s: { moved: number }) => void) => {
       const h = (_e: unknown, s: { moved: number }): void => cb(s)
       ipcRenderer.on('organize:auto', h)

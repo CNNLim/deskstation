@@ -104,6 +104,7 @@ const SUITES = [
   'e2e-hidden.mjs',
   'e2e-auto.mjs',
   'e2e-undo-all.mjs',
+  'e2e-organize-rules.mjs',
   'e2e-mini.mjs',
   'e2e-mini-resize.mjs',
   'e2e-mini-realclick.mjs',

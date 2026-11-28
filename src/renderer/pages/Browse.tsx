@@ -51,6 +51,9 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
   const pressTimer = useRef<number | null>(null)
   const justDraggedRef = useRef(false)
   const [previewOn, setPreviewOn] = useState(false)
+  // 整理当前文件夹：二次确认 + 忙碌态
+  const [folderArm, setFolderArm] = useState(false)
+  const [folderBusy, setFolderBusy] = useState(false)
   const [previewItem, setPreviewItem] = useState<FileRow | SearchHit | null>(null)
   const [preview, setPreview] = useState<{
     kind: string
@@ -709,6 +712,36 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
           >
             预览
           </button>
+          {!isInbox && parent && (
+            <button
+              className="btn"
+              disabled={folderBusy}
+              title="把这个文件夹里的东西按类别整理进子文件夹；随时可以一键还原"
+              style={folderArm ? { borderColor: 'var(--danger)', color: 'var(--danger)' } : undefined}
+              onClick={async () => {
+                if (!folderArm) {
+                  setFolderArm(true)
+                  setTimeout(() => setFolderArm(false), 5000)
+                  return
+                }
+                setFolderArm(false)
+                setFolderBusy(true)
+                try {
+                  const r = await window.api.organize.folderApply(parent)
+                  if (r.ok) {
+                    onToast(`已整理 ${r.moved} 个${r.skipped ? `，跳过 ${r.skipped} 个` : ''}`)
+                    await refresh()
+                  } else {
+                    onToast(r.error ?? '整理失败')
+                  }
+                } finally {
+                  setFolderBusy(false)
+                }
+              }}
+            >
+              {folderBusy ? '整理中…' : folderArm ? '再点一次确认整理' : '整理此文件夹'}
+            </button>
+          )}
           <span style={{ fontSize: 11.5, color: 'var(--text-3)', whiteSpace: 'nowrap' }}>
             {items.length} 项
           </span>

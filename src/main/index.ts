@@ -1,7 +1,7 @@
 import { app, BrowserWindow, shell, nativeTheme, globalShortcut } from 'electron'
 import { join } from 'node:path'
 import { readdir, stat } from 'node:fs/promises'
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync } from 'node:fs'
 import os from 'node:os'
 import { appPaths } from './paths'
 import {
@@ -20,10 +20,11 @@ import {
   upsertDir,
   pruneChildDirs,
   removeMissingIn,
+  readRules,
 } from './db'
 import { registerIpc, watchNativeTheme, broadcastTheme } from './ipc'
 import { scanAll, readDirLive } from './scanner'
-import { applyOrganize } from './organize'
+import { applyOrganize, undoAllMoves, writeRestorePlan } from './organize'
 import {
   createMiniWindow,
   destroyMini,
@@ -385,11 +386,12 @@ async function runAutoOrganize(): Promise<void> {
   }
   organizing = true
   try {
-    const r = await applyOrganize(db, paths.desktop, paths.inbox, undefined, {
+    const r = await applyOrganize(db, paths.desktop, paths.inbox, readRules(db), undefined, {
       minAgeMs: 4000,
       exclude: autoSnapshot,
     })
     logOrganize(`执行完毕 mode=${modeNow} 快照=${autoSnapshot.size} 搬走=${r.moved} 跳过=${r.skipped} 失败=${r.failed}`)
+    writeRestorePlan(db, paths.dataDir)
     if (r.moved > 0) {
       for (const w of BrowserWindow.getAllWindows()) {
         w.webContents.send('organize:auto', { moved: r.moved })
@@ -558,10 +560,55 @@ function registerHotkeys(): void {
   }
 }
 
-const gotLock = app.requestSingleInstanceLock()
-if (!gotLock) {
-  app.quit()
+/**
+ * 卸载前复原：把账本里所有未还原的搬运全部搬回原处。
+ *
+ * 为什么要单独做一个入口：
+ *  - 用户要求「卸载之后原本桌面的东西应该复原，归纳改动全部还原回去」
+ *  - 这个动作必须在安装程序删除文件之前完成，所以由 NSIS 卸载钩子调用：
+ *    DeskStation.exe --restore-all
+ *
+ * 必须放在单实例锁之前：卸载时应用很可能正开着，走普通启动会被锁挡住直接退出。
+ * 也绝不删除收纳箱里的东西——那里是用户数据。
+ */
+const RESTORE_ALL_FLAG = '--restore-all'
+
+async function runRestoreAllAndExit(): Promise<void> {
+  // undoAllMoves / openDb 都是静态导入（动态导入同一模块会被打包器判为无效并告警）
+  const p = appPaths(app.getPath('home'), process.env['DESKSTATION_DATA'] || undefined)
+  const log = (s: string): void => {
+    try {
+      mkdirSync(p.logsDir, { recursive: true })
+      appendFileSync(join(p.logsDir, 'uninstall-restore.log'), `${new Date().toISOString()} ${s}\n`)
+    } catch {
+      /* 写不了日志也不能影响复原 */
+    }
+  }
+  try {
+    const db = openDb(p.dbPath)
+    const r = await undoAllMoves(db)
+    log(`复原完成 还原=${r.restored} 失败=${r.failed}`)
+    for (const s of r.skipped) log(`  跳过 ${s.name}: ${s.reason}`)
+    console.log(`[restore-all] 已还原 ${r.restored} 个，失败 ${r.failed} 个`)
+  } catch (e) {
+    log('复原异常: ' + String(e))
+    console.error('[restore-all] 失败:', e)
+  }
+  app.exit(0)
+}
+
+if (process.argv.includes(RESTORE_ALL_FLAG)) {
+  void app.whenReady().then(() => runRestoreAllAndExit())
 } else {
+  void startApp()
+}
+
+async function startApp(): Promise<void> {
+  const gotLock = app.requestSingleInstanceLock()
+  if (!gotLock) {
+    app.quit()
+    return
+  }
   app.on('second-instance', () => {
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore()
