@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { FileRow, SearchHit, ViewMode, IconSize } from '../../shared/types'
+import type { FileRow, SearchHit, ViewMode, IconSize, SidebarLocation } from '../../shared/types'
+import { parseLocations, serializeLocations } from '../../shared/types'
 import ExtBadge from '../components/ExtBadge'
 import { Glyph } from '../components/Glyph'
 import { useList, fmtSize, fmtDate } from '../hooks'
@@ -32,13 +33,26 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
   const [view, setView] = useState<ViewMode>('list')
   const [iconSize, setIconSize] = useState<IconSize>('md')
   const [collapsed, setCollapsed] = useState(false)
-  // 用 ref 记住当前值：更新函数里不能放副作用，否则持久化会写错/重复写
   const collapsedRef = useRef(false)
+  const [locations, setLocations] = useState<SidebarLocation[]>([])
+  const [desktopEntries, setDesktopEntries] = useState<FileRow[]>([])
+
+  const loadDesktopEntries = useCallback(async (): Promise<void> => {
+    try {
+      const rows = await window.api.listDir(currentDesktopRef.current)
+      setDesktopEntries(rows)
+    } catch {
+      setDesktopEntries([])
+    }
+  }, [])
+  const currentDesktopRef = useRef<string>('')
 
   useEffect(() => {
     void window.api.paths().then((p) => {
       setPaths(p)
       setStack([p.desktop])
+      currentDesktopRef.current = p.desktop
+      void window.api.listDir(p.desktop).then(setDesktopEntries)
     })
     void window.api.settings.get().then((s) => {
       setView(s.viewMode ?? 'list')
@@ -46,6 +60,7 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
       const c = !!s.sidebarCollapsed
       collapsedRef.current = c
       setCollapsed(c)
+      setLocations(parseLocations(s.sidebarLocations))
     })
   }, [])
 
@@ -56,12 +71,11 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
     void window.api.settings.set('sidebarCollapsed', next)
   }, [])
 
-  // Ctrl+B 收放位置栏，和编辑器里的习惯一致
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
         e.preventDefault()
-        void toggleSidebar()
+        toggleSidebar()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -71,22 +85,14 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
   const parent = stack.length > 0 ? stack[stack.length - 1] : null
   const { items, loading, error, refresh } = useList(query.trim() ? null : (parent ?? null), query)
 
-  // 监测到目录变化时自动刷新当前视图（事件已由主进程合并，不会刷屏）
+  // 监测到变化：刷新右栏 + 左栏桌面清单
   useEffect(() => {
-    const off = window.api.fs.onChange(() => refresh())
+    const off = window.api.fs.onChange(() => {
+      refresh()
+      void loadDesktopEntries()
+    })
     return off
-  }, [refresh])
-
-  const locations = useMemo(() => {
-    if (!paths) return []
-    return [
-      { label: '桌面', path: paths.desktop },
-      { label: '收纳箱', path: paths.inbox },
-      { label: '文献库 C:\\File', path: 'C:\\File' },
-      { label: '下载', path: 'C:\\Users\\<用户名>\\Downloads' },
-      { label: 'C 盘根目录', path: 'C:\\' },
-    ]
-  }, [paths])
+  }, [refresh, loadDesktopEntries])
 
   useEffect(() => setSelected(-1), [items.length, query, parent, view])
 
@@ -97,6 +103,27 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
   const changeSize = async (s: IconSize): Promise<void> => {
     setIconSize(s)
     await window.api.settings.set('iconSize', s)
+  }
+
+  const saveLocations = async (next: SidebarLocation[]): Promise<void> => {
+    setLocations(next)
+    await window.api.settings.set('sidebarLocations', serializeLocations(next))
+  }
+
+  const addLocation = async (): Promise<void> => {
+    const picked = await window.api.pickFolder()
+    if (!picked) return
+    if (locations.some((l) => l.path.toLowerCase() === picked.toLowerCase())) {
+      onToast('这个位置已经在了')
+      return
+    }
+    await saveLocations([...locations, { label: picked, path: picked }])
+    onToast('已添加位置')
+  }
+
+  const removeLocation = async (path: string): Promise<void> => {
+    await saveLocations(locations.filter((l) => l.path !== path))
+    onToast('已移除')
   }
 
   const handleClick = async (it: FileRow | SearchHit): Promise<void> => {
@@ -112,28 +139,61 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
 
   const shown = items.slice(0, ROW_CAP)
   const g = GRID[iconSize]
+  const isDesktop = !!paths && parent === paths.desktop
+
+  const sidebarItem = (label: string, onClick: () => void, active: boolean, indent = 0, hint?: string): JSX.Element => (
+    <button
+      key={label + hint}
+      onClick={onClick}
+      title={hint ?? label}
+      tabIndex={collapsed ? -1 : 0}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 6,
+        width: '100%',
+        textAlign: 'left',
+        padding: indent ? `5px 8px 5px ${8 + indent}px` : '7px 8px',
+        borderRadius: 6,
+        fontSize: indent ? 12 : 12.5,
+        color: active ? 'var(--text)' : 'var(--text-2)',
+        background: active ? 'var(--bg-active)' : 'transparent',
+        marginBottom: 1,
+      }}
+    >
+      <span
+        style={{
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+          flex: 1,
+          minWidth: 0,
+        }}
+      >
+        {label}
+      </span>
+    </button>
+  )
 
   return (
     <div style={{ display: 'flex', height: '100%', minHeight: 0 }}>
-      {/* 位置树：可收起，宽度做过渡动画 */}
+      {/* 左栏：桌面内容 + 自定义位置 */}
       <aside
         aria-hidden={collapsed}
         style={{
-          width: collapsed ? 0 : 210,
+          width: collapsed ? 0 : 230,
           flexShrink: 0,
           borderRightStyle: 'solid',
           borderRightWidth: collapsed ? 0 : 1,
           borderRightColor: collapsed ? 'transparent' : 'var(--stroke)',
           overflow: 'hidden',
-          transition:
-            'width var(--dur-slow) var(--ease), border-color var(--dur-slow) var(--ease)',
+          transition: 'width var(--dur-slow) var(--ease), border-color var(--dur-slow) var(--ease)',
           pointerEvents: collapsed ? 'none' : 'auto',
         }}
       >
-        {/* 内层固定宽度，避免动画过程中文字重排导致抖动 */}
         <div
           style={{
-            width: 210,
+            width: 230,
             padding: '10px 8px',
             height: '100%',
             overflowY: 'auto',
@@ -147,34 +207,158 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              padding: '4px 8px 8px',
+              padding: '4px 8px 6px',
             }}
           >
             <span style={{ fontSize: 11, color: 'var(--text-3)', letterSpacing: 0.4 }}>位置</span>
             <span style={{ fontSize: 10, color: 'var(--text-3)' }}>Ctrl+B</span>
           </div>
+
+          {/* 桌面：本身可点，下面直接列出桌面上的东西 */}
+          <div style={{ marginBottom: 2 }}>
+            <button
+              onClick={() => paths && setStack([paths.desktop])}
+              tabIndex={collapsed ? -1 : 0}
+              title={paths?.desktop}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                width: '100%',
+                textAlign: 'left',
+                padding: '7px 8px',
+                borderRadius: 6,
+                fontSize: 12.5,
+                fontWeight: 500,
+                color: isDesktop ? 'var(--text)' : 'var(--text-2)',
+                background: isDesktop ? 'var(--bg-active)' : 'transparent',
+              }}
+            >
+              桌面
+              <span style={{ fontSize: 10.5, color: 'var(--text-3)', marginLeft: 'auto' }}>
+                {desktopEntries.length}
+              </span>
+            </button>
+
+            {desktopEntries.slice(0, 20).map((it) => {
+              const active = parent === it.path
+              return (
+                <button
+                  key={it.path}
+                  onClick={() => void handleClick(it)}
+                  title={it.path}
+                  tabIndex={collapsed ? -1 : 0}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    width: '100%',
+                    textAlign: 'left',
+                    padding: '4px 8px 4px 18px',
+                    borderRadius: 6,
+                    fontSize: 11.5,
+                    color: active ? 'var(--text)' : 'var(--text-2)',
+                    background: active ? 'var(--bg-active)' : 'transparent',
+                    marginBottom: 1,
+                  }}
+                >
+                  <ExtBadge ext={it.ext} isDir={it.isDir} size={15} />
+                  <span
+                    style={{
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                      flex: 1,
+                      minWidth: 0,
+                    }}
+                  >
+                    {it.name}
+                  </span>
+                </button>
+              )
+            })}
+            {desktopEntries.length > 20 && (
+              <div style={{ fontSize: 10.5, color: 'var(--text-3)', padding: '2px 8px 4px 18px' }}>
+                还有 {desktopEntries.length - 20} 项，见右侧列表
+              </div>
+            )}
+          </div>
+
+          <div style={{ height: 1, background: 'var(--stroke)', margin: '6px 8px' }} />
+
+          {sidebarItem('收纳箱', () => paths && setStack([paths.inbox]), !!paths && parent === paths.inbox, 0, paths?.inbox)}
+
+          <div style={{ height: 1, background: 'var(--stroke)', margin: '6px 8px' }} />
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '2px 8px 6px',
+            }}
+          >
+            <span style={{ fontSize: 11, color: 'var(--text-3)', letterSpacing: 0.4 }}>其他位置</span>
+            <button
+              onClick={() => void addLocation()}
+              title="浏览并选择要显示的位置"
+              tabIndex={collapsed ? -1 : 0}
+              style={{
+                fontSize: 11,
+                color: 'var(--accent)',
+                padding: '1px 4px',
+                borderRadius: 4,
+              }}
+            >
+              + 添加
+            </button>
+          </div>
+
+          {locations.length === 0 && (
+            <div style={{ fontSize: 10.5, color: 'var(--text-3)', padding: '2px 8px 6px', lineHeight: 1.7 }}>
+              还没有添加。点「+ 添加」自己选一个文件夹。
+            </div>
+          )}
+
           {locations.map((l) => {
             const active = parent === l.path
             return (
-              <button
-                key={l.path}
-                onClick={() => setStack([l.path])}
-                title={l.path}
-                tabIndex={collapsed ? -1 : 0}
-                style={{
-                  display: 'block',
-                  width: '100%',
-                  textAlign: 'left',
-                  padding: '7px 8px',
-                  borderRadius: 6,
-                  fontSize: 12.5,
-                  color: active ? 'var(--text)' : 'var(--text-2)',
-                  background: active ? 'var(--bg-active)' : 'transparent',
-                  marginBottom: 1,
-                }}
-              >
-                {l.label}
-              </button>
+              <div key={l.path} style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                <button
+                  onClick={() => setStack([l.path])}
+                  title={l.path}
+                  tabIndex={collapsed ? -1 : 0}
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    textAlign: 'left',
+                    padding: '6px 8px',
+                    borderRadius: 6,
+                    fontSize: 12,
+                    color: active ? 'var(--text)' : 'var(--text-2)',
+                    background: active ? 'var(--bg-active)' : 'transparent',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {l.path.split('\\').filter(Boolean).slice(-1)[0] || l.path}
+                </button>
+                <button
+                  onClick={() => void removeLocation(l.path)}
+                  title="从列表移除（不会删文件）"
+                  tabIndex={collapsed ? -1 : 0}
+                  style={{
+                    fontSize: 11,
+                    color: 'var(--text-3)',
+                    padding: '2px 5px',
+                    borderRadius: 4,
+                    flexShrink: 0,
+                  }}
+                >
+                  ×
+                </button>
+              </div>
             )
           })}
         </div>
@@ -238,7 +422,6 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
             {query.trim() ? `搜索：${query.trim()}` : parent ?? '—'}
           </div>
 
-          {/* 视图切换 */}
           <div
             style={{
               display: 'inline-flex',
@@ -273,9 +456,17 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
             })}
           </div>
 
-          {/* 图标尺寸（只在图标视图出现） */}
           {view === 'icon' && (
-            <div style={{ display: 'inline-flex', gap: 1, padding: 2, borderRadius: 7, background: 'var(--bg-sub)', border: '1px solid var(--stroke)' }}>
+            <div
+              style={{
+                display: 'inline-flex',
+                gap: 1,
+                padding: 2,
+                borderRadius: 7,
+                background: 'var(--bg-sub)',
+                border: '1px solid var(--stroke)',
+              }}
+            >
               {(['sm', 'md', 'lg'] as IconSize[]).map((s) => {
                 const active = iconSize === s
                 const label = s === 'sm' ? '小' : s === 'md' ? '中' : '大'
@@ -322,12 +513,11 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
               desc={
                 query.trim()
                   ? '换个关键词试试。1–2 个字走模糊匹配，3 个字以上走全文索引，都可以搜。'
-                  : '索引里还没有这个目录的内容。可能尚未扫描到，或该目录不可访问。'
+                  : '这里没有可见的文件。隐藏文件和系统文件按规定不显示。'
               }
             />
           )}
 
-          {/* 图标视图 */}
           {!loading && !error && view === 'icon' && items.length > 0 && (
             <div
               style={{
@@ -383,7 +573,6 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
             </div>
           )}
 
-          {/* 列表 / 紧凑视图 */}
           {!loading && !error && view !== 'icon' && (
             <div>
               {view === 'list' && (

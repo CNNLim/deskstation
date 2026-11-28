@@ -89,6 +89,8 @@ export type AppSettings = {
   sidebarCollapsed: boolean
   /** auto = 按 CPU 核数自动降载；off = 全速 */
   scanThrottle: 'auto' | 'off'
+  /** 左栏自定义位置，JSON 字符串：[{ label, path }] */
+  sidebarLocations: string
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -102,6 +104,26 @@ export const DEFAULT_SETTINGS: AppSettings = {
   watchDesktop: true,
   sidebarCollapsed: false,
   scanThrottle: 'auto',
+  sidebarLocations: '',
+}
+
+export type SidebarLocation = { label: string; path: string }
+
+export function parseLocations(raw: string | null | undefined): SidebarLocation[] {
+  if (!raw) return []
+  try {
+    const arr = JSON.parse(raw)
+    if (!Array.isArray(arr)) return []
+    return arr
+      .filter((x): x is SidebarLocation => !!x && typeof x.path === 'string' && x.path.length > 0)
+      .map((x) => ({ label: typeof x.label === 'string' && x.label ? x.label : x.path, path: x.path }))
+  } catch {
+    return []
+  }
+}
+
+export function serializeLocations(list: SidebarLocation[]): string {
+  return JSON.stringify(list.map((x) => ({ label: x.label, path: x.path })))
 }
 
 /** 收纳白名单决策的纯函数输入 */

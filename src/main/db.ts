@@ -61,6 +61,12 @@ CREATE TABLE IF NOT EXISTS dirs (
   scanned_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_dirs_parent ON dirs(parent);
+
+-- 隐藏/系统属性条目缓存：界面与收纳都不得显示或移动它们
+CREATE TABLE IF NOT EXISTS hidden_paths (
+  path TEXT PRIMARY KEY,
+  at   INTEGER NOT NULL DEFAULT 0
+);
 `
 
 export function openDb(dbPath: string): Db {
@@ -179,6 +185,33 @@ export function ftsCount(db: Db): number {
  * 清空索引（只清元数据，绝不碰任何用户文件）。
  * 用于「换了索引范围之后，把旧范围的记录清掉」。
  */
+/** 记下某些路径是隐藏/系统的，之后一律不显示 */
+export function markHidden(db: Db, paths: string[]): void {
+  if (paths.length === 0) return
+  const stmt = db.prepare(
+    'INSERT INTO hidden_paths(path, at) VALUES(?, ?) ON CONFLICT(path) DO NOTHING',
+  )
+  const now = Date.now()
+  db.exec('BEGIN')
+  try {
+    for (const p of paths) stmt.run(p, now)
+    db.exec('COMMIT')
+  } catch {
+    try {
+      db.exec('ROLLBACK')
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+export function isHiddenPath(db: Db, path: string): boolean {
+  const r = db.prepare('SELECT 1 AS x FROM hidden_paths WHERE path = ?').get(path) as
+    | { x: number }
+    | undefined
+  return !!r
+}
+
 export function clearIndex(db: Db): void {
   db.exec('BEGIN')
   try {

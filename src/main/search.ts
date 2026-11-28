@@ -33,13 +33,16 @@ export function searchFiles(db: Db, q: string, limit = 60): SearchHit[] {
   // 扫描期间 FTS 还没建起来，这时不能指望它
   const ftsReady = ftsCount(db) > 0
 
+  // 隐藏/系统条目一律不出现在结果里
+  const notHidden = 'AND NOT EXISTS (SELECT 1 FROM hidden_paths h WHERE h.path = f.path)'
+
   if (ftsReady && pickSearchMode(query) === 'fts') {
     try {
       const rows = db
         .prepare(
           `SELECT ${COLS}, bm25(files_fts) AS score
            FROM files_fts JOIN files f ON f.id = files_fts.rowid
-           WHERE files_fts MATCH ?
+           WHERE files_fts MATCH ? ${notHidden}
            ORDER BY score, f.mtime DESC
            LIMIT ?`,
         )
@@ -58,7 +61,7 @@ export function searchFiles(db: Db, q: string, limit = 60): SearchHit[] {
     const prefixRows = db
       .prepare(
         `SELECT ${COLS}, 0 AS score FROM files f
-         WHERE f.name LIKE ? ESCAPE '\\'
+         WHERE f.name LIKE ? ESCAPE '\\' ${notHidden}
          ORDER BY f.is_dir DESC, f.mtime DESC
          LIMIT ?`,
       )
@@ -70,7 +73,7 @@ export function searchFiles(db: Db, q: string, limit = 60): SearchHit[] {
       const rest = db
         .prepare(
           `SELECT ${COLS}, 0 AS score FROM files f
-           WHERE f.name LIKE ? ESCAPE '\\'
+           WHERE f.name LIKE ? ESCAPE '\\' ${notHidden}
            ORDER BY f.is_dir DESC, f.mtime DESC
            LIMIT ?`,
         )
@@ -85,7 +88,7 @@ export function searchFiles(db: Db, q: string, limit = 60): SearchHit[] {
   const rows = db
     .prepare(
       `SELECT ${COLS}, 0 AS score FROM files f
-       WHERE f.name LIKE ? ESCAPE '\\'
+       WHERE f.name LIKE ? ESCAPE '\\' ${notHidden}
        ORDER BY f.is_dir DESC, f.mtime DESC
        LIMIT ?`,
     )
@@ -96,7 +99,10 @@ export function searchFiles(db: Db, q: string, limit = 60): SearchHit[] {
 export function recent(db: Db, limit = 8): FileRow[] {
   const rows = db
     .prepare(
-      `SELECT ${COLS} FROM files f WHERE f.is_dir = 0 ORDER BY f.mtime DESC LIMIT ?`,
+      `SELECT ${COLS} FROM files f
+       WHERE f.is_dir = 0
+         AND NOT EXISTS (SELECT 1 FROM hidden_paths h WHERE h.path = f.path)
+       ORDER BY f.mtime DESC LIMIT ?`,
     )
     .all(limit) as any[]
   return rows.map((r) => norm(r, 0))

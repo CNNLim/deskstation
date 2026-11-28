@@ -33,6 +33,7 @@ const api = {
   recent: () => ipcRenderer.invoke('file:recent'),
   open: (p: string) => ipcRenderer.invoke('file:open', p),
   reveal: (p: string) => ipcRenderer.invoke('file:reveal', p),
+  pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
 
   organize: {
     candidates: () => ipcRenderer.invoke('organize:candidates'),

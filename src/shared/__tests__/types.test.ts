@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest'
-import { decideOrganize, pickSearchMode, toFtsQuery, profileForCores, normalizeScope } from '../types'
+import {
+  decideOrganize,
+  pickSearchMode,
+  toFtsQuery,
+  profileForCores,
+  normalizeScope,
+  parseLocations,
+  serializeLocations,
+} from '../types'
 
 const ctx = {
   baseline: new Set<string>(['c:\\users\\u\\desktop\\旧文件.docx']),
@@ -135,5 +143,31 @@ describe('normalizeScope（旧版本设置迁移）', () => {
   it('空值走默认', () => {
     expect(normalizeScope(null)).toEqual({ scope: 'common' })
     expect(normalizeScope('')).toEqual({ scope: 'common' })
+  })
+})
+
+describe('左栏自定义位置（序列化 / 反序列化）', () => {
+  it('可往返', () => {
+    const list = [
+      { label: '下载', path: 'C:\\Users\\u\\Downloads' },
+      { label: '文献库', path: 'C:\\File' },
+    ]
+    expect(parseLocations(serializeLocations(list))).toEqual(list)
+  })
+
+  it('空值返回空数组，不抛错', () => {
+    expect(parseLocations('')).toEqual([])
+    expect(parseLocations(null)).toEqual([])
+    expect(parseLocations(undefined)).toEqual([])
+  })
+
+  it('坏 JSON 不抛错，返回空数组（否则左栏会整块崩）', () => {
+    expect(parseLocations('{不是数组')).toEqual([])
+    expect(parseLocations('{"a":1}')).toEqual([])
+  })
+
+  it('丢掉没有 path 的脏数据，label 缺失时用 path 顶上', () => {
+    const raw = JSON.stringify([{ path: 'C:\\a' }, { label: 'x' }, { path: '' }, null])
+    expect(parseLocations(raw)).toEqual([{ label: 'C:\\a', path: 'C:\\a' }])
   })
 })

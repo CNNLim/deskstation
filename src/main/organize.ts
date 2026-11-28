@@ -3,7 +3,8 @@ import type { Dirent } from 'node:fs'
 import { join, extname, basename, dirname } from 'node:path'
 import { createHash } from 'node:crypto'
 import type { Db } from './db'
-import { getBaseline, insertMove, listMoves, markUndone } from './db'
+import { getBaseline, insertMove, listMoves, markUndone, isHiddenPath } from './db'
+import { detectHidden } from './hidden'
 import { decideOrganize } from '../shared/types'
 import type { OrganizeCandidate } from '../shared/types'
 
@@ -40,16 +41,19 @@ export async function listDesktopCandidates(
   inboxDir: string,
 ): Promise<OrganizeCandidate[]> {
   const baseline = getBaseline(db)
+  const hidden = new Set((await detectHidden(desktopDir)).map((p) => p.toLowerCase()))
   const out: OrganizeCandidate[] = []
   let entries: Dirent<string>[]
   try {
-    entries = await readdir(desktopDir, { withFileTypes: true, encoding: 'utf8' }) as Dirent<string>[]
+    entries = (await readdir(desktopDir, { withFileTypes: true, encoding: 'utf8' })) as Dirent<string>[]
   } catch {
     return out
   }
 
   for (const e of entries) {
     const full = join(desktopDir, e.name)
+    // 隐藏 / 系统文件一律不列、不搬
+    if (hidden.has(full.toLowerCase()) || isHiddenPath(db, full)) continue
     let size = 0
     try {
       const st = await lstat(full)

@@ -131,6 +131,21 @@ function migrateSettingsOnce(): void {
   }
 }
 
+/**
+ * 首次运行时给左栏播种两个常用位置（下载、文献库）。
+ * 之后用户可以自己增删——所以只是播种，不是写死。
+ */
+async function seedSidebarLocationsOnce(): Promise<void> {
+  if (getSetting(db, 'sidebarLocations') !== null) return
+  const home = paths.home
+  const candidates = [join(home, 'Downloads'), 'C:\\File']
+  const list: { label: string; path: string }[] = []
+  for (const p of candidates) {
+    if (await exists(p)) list.push({ label: p, path: p })
+  }
+  setSetting(db, 'sidebarLocations', JSON.stringify(list))
+}
+
 async function seedBaselineOnce(): Promise<void> {
   if (getSetting(db, 'baselineDone') === '1') return
   try {
@@ -367,6 +382,7 @@ if (!gotLock) {
     watchNativeTheme()
 
     await seedBaselineOnce()
+    await seedSidebarLocationsOnce()
     migrateSettingsOnce()
 
     registerIpc({

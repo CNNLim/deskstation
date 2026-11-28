@@ -1,9 +1,10 @@
-import { ipcMain, shell, nativeTheme, BrowserWindow } from 'electron'
+import { ipcMain, shell, nativeTheme, BrowserWindow, dialog } from 'electron'
 import os from 'node:os'
 import { basename } from 'node:path'
 import { stat } from 'node:fs/promises'
 import type { Db } from './db'
-import { getSetting, setSetting, listMoves, countFiles, countDirs, ftsCount, upsertFiles, removeMissingIn, clearIndex } from './db'
+import { getSetting, setSetting, listMoves, countFiles, countDirs, ftsCount, upsertFiles, removeMissingIn, clearIndex, markHidden, isHiddenPath } from './db'
+import { detectHidden, forgetHidden } from './hidden'
 import { readDirLive } from './scanner'
 import { searchFiles, recent } from './search'
 import { listDir } from './db'
@@ -77,7 +78,19 @@ export function registerIpc(ctx: Ctx): void {
         /* 入库失败不影响显示 */
       }
     }
-    return live
+    // 隐藏/系统条目：探测一次，记库，之后一律过滤
+    const hidden = await detectHidden(parent)
+    if (hidden.length > 0) markHidden(db, hidden)
+    return live.filter((r) => !isHiddenPath(db, r.path))
+  })
+
+  ipcMain.handle('dialog:pickFolder', async () => {
+    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const res = win
+      ? await dialog.showOpenDialog(win, { properties: ['openDirectory'], title: '选择要在工作站里显示的位置' })
+      : await dialog.showOpenDialog({ properties: ['openDirectory'], title: '选择要在工作站里显示的位置' })
+    if (res.canceled || res.filePaths.length === 0) return null
+    return res.filePaths[0]
   })
 
   ipcMain.handle('file:recent', () => recent(db, 8))
@@ -124,6 +137,7 @@ export function registerIpc(ctx: Ctx): void {
     watchDesktop: getSetting(db, 'watchDesktop') !== '0',
     sidebarCollapsed: getSetting(db, 'sidebarCollapsed') === '1',
     scanThrottle: getSetting(db, 'scanThrottle') === 'off' ? 'off' : 'auto',
+    sidebarLocations: getSetting(db, 'sidebarLocations') ?? DEFAULT_SETTINGS.sidebarLocations,
   }))
 
   ipcMain.handle('settings:set', (_e, key: unknown, value: unknown) => {
@@ -176,6 +190,10 @@ export function registerIpc(ctx: Ctx): void {
     }
     if (key === 'sidebarCollapsed') {
       setSetting(db, 'sidebarCollapsed', value ? '1' : '0')
+      return { ok: true }
+    }
+    if (key === 'sidebarLocations') {
+      setSetting(db, 'sidebarLocations', String(value))
       return { ok: true }
     }
     return { ok: false }

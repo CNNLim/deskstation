@@ -33,6 +33,7 @@ export type Api = {
   recent: () => Promise<FileRow[]>
   open: (p: string) => Promise<{ ok: boolean; error?: string }>
   reveal: (p: string) => Promise<{ ok: boolean }>
+  pickFolder: () => Promise<string | null>
   organize: {
     candidates: () => Promise<OrganizeCandidate[]>
     apply: (only?: string[]) => Promise<{
