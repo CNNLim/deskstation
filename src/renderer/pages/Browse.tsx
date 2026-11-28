@@ -44,6 +44,39 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
   const [pinned, setPinned] = useState<string[]>([])
   const [menu, setMenu] = useState<{ x: number; y: number; item: FileRow | SearchHit } | null>(null)
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
+  const [previewOn, setPreviewOn] = useState(false)
+  const [previewItem, setPreviewItem] = useState<FileRow | SearchHit | null>(null)
+  const [preview, setPreview] = useState<{
+    kind: string
+    url?: string
+    text?: string
+    truncated?: boolean
+    note?: string
+    size: number
+    ext: string
+  } | null>(null)
+  const [previewErr, setPreviewErr] = useState('')
+
+  // 预览：跟随当前高亮/选中的文件
+  useEffect(() => {
+    if (!previewOn || !previewItem || previewItem.isDir) {
+      setPreview(null)
+      return
+    }
+    let alive = true
+    setPreviewErr('')
+    void window.api.preview(previewItem.path).then((r) => {
+      if (!alive) return
+      if (r.ok && r.info) setPreview(r.info)
+      else {
+        setPreview(null)
+        setPreviewErr(r.error ?? '无法预览')
+      }
+    })
+    return () => {
+      alive = false
+    }
+  }, [previewOn, previewItem])
 
   useEffect(() => {
     if (!menu) return
@@ -82,6 +115,7 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
     // 视图、图标尺寸、侧栏状态已从启动快照取得，这里只补左栏位置列表
     void window.api.settings.get().then((s) => {
       setLocations(parseLocations(s.sidebarLocations))
+      setPreviewOn(!!(s as { previewEnabled?: boolean }).previewEnabled)
     })
   }, [])
 
@@ -579,6 +613,23 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
           <button className="btn" onClick={refresh}>
             刷新
           </button>
+          <button
+            className="btn"
+            onClick={async () => {
+              const next = !previewOn
+              setPreviewOn(next)
+              await window.api.settings.set('previewEnabled', next)
+              if (!next) {
+                setPreview(null)
+                setPreviewItem(null)
+              }
+            }}
+            title="在右侧显示文件预览（图片、PDF、文本、音视频）"
+            aria-pressed={previewOn}
+            style={previewOn ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined}
+          >
+            预览
+          </button>
           <span style={{ fontSize: 11.5, color: 'var(--text-3)', whiteSpace: 'nowrap' }}>
             {items.length} 项
           </span>
@@ -616,7 +667,7 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                   key={it.path}
                   onClick={() => void handleClick(it)}
                   onContextMenu={(e) => openMenu(e, it)}
-                  onMouseEnter={() => setSelected(i)}
+                  onMouseEnter={() => { setSelected(i); setPreviewItem(it) }}
                   onMouseLeave={() => setSelected(-1)}
                   title={it.path}
                   style={{
@@ -739,7 +790,7 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                     className="list-row"
                     onClick={() => void handleClick(it)}
                     onContextMenu={(e) => openMenu(e, it)}
-                    onMouseEnter={() => setSelected(i)}
+                    onMouseEnter={() => { setSelected(i); setPreviewItem(it) }}
                     onMouseLeave={() => setSelected(-1)}
                     title={it.path}
                     style={{
@@ -814,6 +865,113 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
           )}
         </div>
       </section>
+
+      {/* 预览面板：悬停或选中文件时在右侧显示内容 */}
+      {previewOn && (
+        <aside
+          style={{
+            width: 340,
+            flexShrink: 0,
+            borderLeft: '1px solid var(--stroke)',
+            display: 'flex',
+            flexDirection: 'column',
+            minWidth: 0,
+          }}
+          aria-label="文件预览"
+        >
+          <div
+            style={{
+              padding: '8px 12px',
+              borderBottom: '1px solid var(--stroke)',
+              fontSize: 11.5,
+              color: 'var(--text-2)',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+            title={previewItem?.path ?? ''}
+          >
+            {previewItem ? previewItem.name : '把鼠标移到文件上即可预览'}
+          </div>
+
+          <div style={{ flex: 1, overflow: 'auto', padding: 12, minHeight: 0 }}>
+            {!previewItem && (
+              <div style={{ fontSize: 12, color: 'var(--text-3)', lineHeight: 1.8 }}>
+                支持预览：图片 / PDF / 文本与代码 / 视频 / 音频。
+                <br />
+                Office 文档暂不支持直接预览，可以点「打开」用系统程序查看。
+              </div>
+            )}
+
+            {previewItem?.isDir && (
+              <div style={{ fontSize: 12, color: 'var(--text-3)', lineHeight: 1.8 }}>
+                这是一个文件夹，没有文件预览。双击（或点击）可进入查看内容。
+              </div>
+            )}
+
+            {previewErr && <div style={{ fontSize: 12, color: 'var(--danger)' }}>{previewErr}</div>}
+
+            {preview?.kind === 'image' && (
+              <img
+                src={preview.url}
+                alt={previewItem?.name ?? ''}
+                style={{ maxWidth: '100%', borderRadius: 6, display: 'block' }}
+              />
+            )}
+
+            {preview?.kind === 'pdf' && (
+              <div>
+                <embed
+                  src={preview.url}
+                  type="application/pdf"
+                  style={{ width: '100%', height: 420, border: '1px solid var(--stroke)', borderRadius: 6 }}
+                />
+                <div style={{ fontSize: 10.5, color: 'var(--text-3)', marginTop: 6, lineHeight: 1.6 }}>
+                  上面是 PDF 首页。若显示空白，说明系统缺少 PDF 预览支持，可以点「打开」用阅读器查看。
+                </div>
+              </div>
+            )}
+
+            {preview?.kind === 'video' && (
+              <video src={preview.url} controls style={{ width: '100%', borderRadius: 6 }} />
+            )}
+
+            {preview?.kind === 'audio' && <audio src={preview.url} controls style={{ width: '100%' }} />}
+
+            {preview?.kind === 'text' && (
+              <pre
+                className="mono"
+                style={{
+                  fontSize: 11,
+                  lineHeight: 1.65,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-all',
+                  margin: 0,
+                  color: 'var(--text)',
+                }}
+              >
+                {preview.text}
+              </pre>
+            )}
+
+            {preview?.kind === 'text' && preview.truncated && (
+              <div style={{ fontSize: 10.5, color: 'var(--text-3)', marginTop: 8 }}>
+                文件较大，只显示前 200 KB。
+              </div>
+            )}
+
+            {preview?.kind === 'none' && preview.note && (
+              <div style={{ fontSize: 12, color: 'var(--text-2)', lineHeight: 1.8 }}>{preview.note}</div>
+            )}
+
+            {preview && (
+              <div style={{ marginTop: 10, fontSize: 10.5, color: 'var(--text-3)', lineHeight: 1.7 }}>
+                {preview.ext || '无扩展名'} · {fmtSize(preview.size)}
+              </div>
+            )}
+          </div>
+        </aside>
+      )}
 
       {/* 右键菜单 */}
       {menu && (

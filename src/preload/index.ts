@@ -42,6 +42,7 @@ const api = {
   open: (p: string) => ipcRenderer.invoke('file:open', p),
   reveal: (p: string) => ipcRenderer.invoke('file:reveal', p),
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
+  preview: (p: string) => ipcRenderer.invoke('file:preview', p),
   icons: (paths: string[], size: 'normal' | 'large') => ipcRenderer.invoke('file:icons', paths, size),
 
   apps: {

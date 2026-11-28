@@ -42,6 +42,20 @@ export type Api = {
   open: (p: string) => Promise<{ ok: boolean; error?: string }>
   reveal: (p: string) => Promise<{ ok: boolean }>
   pickFolder: () => Promise<string | null>
+  preview: (p: string) => Promise<{
+    ok: boolean
+    error?: string
+    info?: {
+      kind: 'image' | 'pdf' | 'text' | 'video' | 'audio' | 'none'
+      url?: string
+      text?: string
+      truncated?: boolean
+      size: number
+      mtime: number
+      ext: string
+      note?: string
+    }
+  }>
   icons: (paths: string[], size: 'normal' | 'large') => Promise<Record<string, string>>
   apps: {
     list: () => Promise<{ apps: FileRow[]; icons: Record<string, string> }>

@@ -96,6 +96,8 @@ export type AppSettings = {
   sidebarLocations: string
   /** 桌面小窗是否显示 */
   miniEnabled: boolean
+  /** 浏览页是否显示右侧预览面板 */
+  previewEnabled: boolean
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -111,6 +113,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   scanThrottle: 'auto',
   sidebarLocations: '',
   miniEnabled: true,
+  previewEnabled: false,
 }
 
 export type SidebarLocation = { label: string; path: string }

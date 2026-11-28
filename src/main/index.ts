@@ -34,6 +34,10 @@ import {
   pinnedFolders as readPinnedFolders,
 } from './mini'
 import { createTray, refreshTray, destroyTray, hasTray, type TrayCtx } from './tray'
+import { registerPreviewScheme, handlePreviewProtocol } from './preview'
+
+// 预览协议必须在 app ready 之前注册为特权协议
+registerPreviewScheme()
 import { watchMany, type WatchHandle } from './watcher'
 import { getIcons, forgetIconsIn, initIconCache } from './icons'
 import type { IndexState, IndexScope, ThemeSource } from '../shared/types'
@@ -431,6 +435,8 @@ export function createMainWindow(): BrowserWindow {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // Chromium 内置 PDF 阅读器需要 plugins 才可用，否则 <embed> 里是空白
+      plugins: true,
     },
   })
 
@@ -587,6 +593,9 @@ if (!gotLock) {
     })
 
     mainWindow = createMainWindow()
+
+    // 预览协议：把 dspreview:// 映射到真实文件（只读、只允许真实存在的文件）
+    handlePreviewProtocol()
 
     // 图标磁盘缓存：第二次之后启动不用再起 PowerShell，列表能立刻带图标
     initIconCache(paths.dataDir)

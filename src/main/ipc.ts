@@ -11,6 +11,7 @@ import { detectHidden, forgetHidden } from './hidden'
 import { getIcons, forgetIconsIn } from './icons'
 import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing } from './mini'
 import { trayInfo } from './tray'
+import { readPreview } from './preview'
 import { readDirLive } from './scanner'
 import { searchFiles, recent } from './search'
 import { applyOrganize, listDesktopCandidates, undoMove, undoAllMoves } from './organize'
@@ -128,6 +129,16 @@ export function registerIpc(ctx: Ctx): void {
     }
 
     return { rows, icons }
+  })
+
+  ipcMain.handle('file:preview', async (_e, target: unknown) => {
+    if (typeof target !== 'string' || !target) return { ok: false, error: '路径无效' }
+    try {
+      const info = await readPreview(target)
+      return { ok: true, info }
+    } catch (e) {
+      return { ok: false, error: String(e) }
+    }
   })
 
   ipcMain.handle('file:icons', async (_e, paths: unknown, size: unknown) => {
@@ -399,6 +410,7 @@ export function registerIpc(ctx: Ctx): void {
     sidebarCollapsed: getSetting(db, 'sidebarCollapsed') === '1',
     scanThrottle: getSetting(db, 'scanThrottle') === 'off' ? 'off' : 'auto',
     sidebarLocations: getSetting(db, 'sidebarLocations') ?? DEFAULT_SETTINGS.sidebarLocations,
+    previewEnabled: getSetting(db, 'previewEnabled') === '1',
     miniEnabled: getSetting(db, 'miniEnabled') !== '0',
   }))
 
@@ -456,6 +468,10 @@ export function registerIpc(ctx: Ctx): void {
       if (value) showPanel('')
       else hidePanel('')
       ctx.refreshTray?.()
+      return { ok: true }
+    }
+    if (key === 'previewEnabled') {
+      setSetting(db, 'previewEnabled', value ? '1' : '0')
       return { ok: true }
     }
     if (key === 'miniPinned') {
