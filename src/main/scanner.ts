@@ -15,7 +15,10 @@ export type ScanResult = { files: number; dirs: number; skipped: number }
 
 const BATCH = 2000
 const PROGRESS_EVERY = 1000
-const CONCURRENCY = 8
+const CONCURRENCY = 4
+
+/** 让出事件循环，避免长时间占用主线程导致界面卡顿 */
+const yieldToLoop = (): Promise<void> => new Promise((res) => setImmediate(res))
 
 function toRow(full: string, name: string, isDir: boolean, st: { size: number; mtimeMs: number }, depth: number): FileRow {
   return {
@@ -98,7 +101,10 @@ export async function scanAll(opts: ScanOpts): Promise<ScanResult> {
           }
           buffer.push(toRow(full, e.name, false, st, job.depth))
         }
-        if (buffer.length >= BATCH) flush()
+        if (buffer.length >= BATCH) {
+          flush()
+          await yieldToLoop()
+        }
         if (seen % PROGRESS_EVERY === 0) opts.onProgress(seen)
       }
     } catch {

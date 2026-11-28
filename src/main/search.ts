@@ -1,4 +1,5 @@
 import type { Db } from './db'
+import { ftsCount } from './db'
 import { pickSearchMode, toFtsQuery } from '../shared/types'
 import type { FileRow, SearchHit } from '../shared/types'
 
@@ -29,7 +30,10 @@ export function searchFiles(db: Db, q: string, limit = 60): SearchHit[] {
   const query = q.trim()
   if (!query) return []
 
-  if (pickSearchMode(query) === 'fts') {
+  // 扫描期间 FTS 还没建起来，这时不能指望它
+  const ftsReady = ftsCount(db) > 0
+
+  if (ftsReady && pickSearchMode(query) === 'fts') {
     try {
       const rows = db
         .prepare(
@@ -40,13 +44,44 @@ export function searchFiles(db: Db, q: string, limit = 60): SearchHit[] {
            LIMIT ?`,
         )
         .all(toFtsQuery(query), limit) as any[]
-      if (rows.length > 0) return rows.map((r) => norm(r, r.score ?? 0))
+      // 注意：这里不因「结果为 0」退回 LIKE。
+      // FTS 已就绪时，0 就是真的 0，退回全表扫只会白白多花 100 多毫秒。
+      return rows.map((r) => norm(r, r.score ?? 0))
     } catch {
-      // FTS 语法异常时静默降级到 LIKE
+      /* FTS 语法异常才降级 */
     }
   }
 
-  const like = `%${escapeLike(query)}%`
+  // 短查询（1–2 字）：先走能命中索引的前缀匹配，命中够多就不做全表扫
+  const esc = escapeLike(query)
+  try {
+    const prefixRows = db
+      .prepare(
+        `SELECT ${COLS}, 0 AS score FROM files f
+         WHERE f.name LIKE ? ESCAPE '\\'
+         ORDER BY f.is_dir DESC, f.mtime DESC
+         LIMIT ?`,
+      )
+      .all(`${esc}%`, limit) as any[]
+    if (prefixRows.length >= Math.min(limit, 12)) {
+      return prefixRows.map((r) => norm(r, 0))
+    }
+    if (prefixRows.length > 0) {
+      const rest = db
+        .prepare(
+          `SELECT ${COLS}, 0 AS score FROM files f
+           WHERE f.name LIKE ? ESCAPE '\\'
+           ORDER BY f.is_dir DESC, f.mtime DESC
+           LIMIT ?`,
+        )
+        .all(`%${esc}%`, limit) as any[]
+      return rest.map((r) => norm(r, 0))
+    }
+  } catch {
+    /* 忽略，走下面的兜底 */
+  }
+
+  const like = `%${esc}%`
   const rows = db
     .prepare(
       `SELECT ${COLS}, 0 AS score FROM files f

@@ -90,10 +90,12 @@ export default function App(): JSX.Element {
         <StatusPill phase={st.phase} seen={st.seen} total={st.total} error={st.error} />
       </header>
 
-      <main style={{ flex: 1, minHeight: 0 }}>
-        {tab === 'browse' && <Browse query={query} onOpen={openFile} onToast={show} />}
-        {tab === 'organize' && <Organize onToast={show} />}
-        {tab === 'settings' && <Settings onToast={show} />}
+      <main style={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden' }}>
+        <div key={tab} className="page-enter" style={{ height: '100%' }}>
+          {tab === 'browse' && <Browse query={query} onOpen={openFile} onToast={show} />}
+          {tab === 'organize' && <Organize onToast={show} />}
+          {tab === 'settings' && <Settings onToast={show} />}
+        </div>
       </main>
 
       {node}

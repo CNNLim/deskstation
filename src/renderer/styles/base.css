@@ -142,6 +142,34 @@ input {
   }
 }
 
+/* 页面切换：淡入 + 上移 8px（规格 §20.4 页签 220ms） */
+@keyframes pageIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.page-enter {
+  animation: pageIn 220ms var(--ease) both;
+}
+
+/* 列表行：跳过屏幕外的布局与绘制，长列表不再拖慢滚动 */
+.list-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
+}
+
+/* 列表滚动容器：独立合成层，滚动时不再重排整页 */
+.scroll-area {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  will-change: scroll-position;
+}
+
 /* 应用内「减少动效」开关 */
 :root[data-reduce="1"] * {
   animation-duration: 0.01ms !important;
