@@ -124,7 +124,18 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
 
   const removeLocation = async (path: string): Promise<void> => {
     await saveLocations(locations.filter((l) => l.path !== path))
-    onToast('已移除')
+    // 移除后如果正停在这个位置（或它的子目录），必须把中间视图挪走，
+    // 否则会出现「列表里已经没有了，中间还在显示它」的矛盾状态。
+    const cur = parent
+    if (
+      cur &&
+      (cur.toLowerCase() === path.toLowerCase() ||
+        cur.toLowerCase().startsWith(path.toLowerCase() + '\\'))
+    ) {
+      setStack(paths ? [paths.desktop] : [])
+    }
+    // 注意：移除只是从列表里去掉入口，磁盘上的文件一个都不会动
+    onToast('已从列表移除（文件仍在原处，没有被删除）')
   }
 
   const handleClick = async (it: FileRow | SearchHit): Promise<void> => {
@@ -149,10 +160,6 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
     .slice(0, view === 'icon' ? 160 : 150)
     .map((i) => i.path)
   const rowIcons = useFileIcons(fileTargets, view === 'icon' ? 'large' : 'normal')
-  const sideIcons = useFileIcons(
-    desktopEntries.filter((i) => !i.isDir).slice(0, 20).map((i) => i.path),
-    'normal',
-  )
 
   const renderIcon = (it: FileRow | SearchHit, size: number): JSX.Element => {
     if (it.isDir) return <FolderGlyph size={size} />
@@ -234,79 +241,31 @@ export default function Browse({ query, onOpen, onToast }: Props): JSX.Element {
             <span style={{ fontSize: 10, color: 'var(--text-3)' }}>Ctrl+B</span>
           </div>
 
-          {/* 桌面：本身可点，下面直接列出桌面上的东西 */}
-          <div style={{ marginBottom: 2 }}>
-            <button
-              onClick={() => paths && setStack([paths.desktop])}
-              tabIndex={collapsed ? -1 : 0}
-              title={paths?.desktop}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                width: '100%',
-                textAlign: 'left',
-                padding: '7px 8px',
-                borderRadius: 6,
-                fontSize: 12.5,
-                fontWeight: 500,
-                color: isDesktop ? 'var(--text)' : 'var(--text-2)',
-                background: isDesktop ? 'var(--bg-active)' : 'transparent',
-              }}
-            >
-              桌面
-              <span style={{ fontSize: 10.5, color: 'var(--text-3)', marginLeft: 'auto' }}>
-                {desktopEntries.length}
-              </span>
-            </button>
-
-            {desktopEntries.slice(0, 20).map((it) => {
-              const active = parent === it.path
-              return (
-                <button
-                  key={it.path}
-                  onClick={() => void handleClick(it)}
-                  title={it.path}
-                  tabIndex={collapsed ? -1 : 0}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    width: '100%',
-                    textAlign: 'left',
-                    padding: '4px 8px 4px 18px',
-                    borderRadius: 6,
-                    fontSize: 11.5,
-                    color: active ? 'var(--text)' : 'var(--text-2)',
-                    background: active ? 'var(--bg-active)' : 'transparent',
-                    marginBottom: 1,
-                  }}
-                >
-                  {it.isDir ? (
-                    <FolderGlyph size={15} />
-                  ) : (
-                    <FileIcon url={sideIcons[it.path]} ext={it.ext} isDir={false} size={15} />
-                  )}
-                  <span
-                    style={{
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                      flex: 1,
-                      minWidth: 0,
-                    }}
-                  >
-                    {it.name}
-                  </span>
-                </button>
-              )
-            })}
-            {desktopEntries.length > 20 && (
-              <div style={{ fontSize: 10.5, color: 'var(--text-3)', padding: '2px 8px 4px 18px' }}>
-                还有 {desktopEntries.length - 20} 项，见右侧列表
-              </div>
-            )}
-          </div>
+          {/* 桌面只作为一个位置入口；桌面上的文件在右侧列表看，
+              不在这里再列一遍——那是同一份内容出现两次 */}
+          <button
+            onClick={() => paths && setStack([paths.desktop])}
+            tabIndex={collapsed ? -1 : 0}
+            title={paths?.desktop}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              width: '100%',
+              textAlign: 'left',
+              padding: '7px 8px',
+              borderRadius: 6,
+              fontSize: 12.5,
+              fontWeight: 500,
+              color: isDesktop ? 'var(--text)' : 'var(--text-2)',
+              background: isDesktop ? 'var(--bg-active)' : 'transparent',
+            }}
+          >
+            桌面
+            <span style={{ fontSize: 10.5, color: 'var(--text-3)', marginLeft: 'auto' }}>
+              {desktopEntries.length}
+            </span>
+          </button>
 
           <div style={{ height: 1, background: 'var(--stroke)', margin: '6px 8px' }} />
 

@@ -1,4 +1,6 @@
 import { ipcMain, shell, nativeTheme, BrowserWindow, dialog, clipboard } from 'electron'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import os from 'node:os'
 import { basename } from 'node:path'
 import { stat } from 'node:fs/promises'
@@ -147,7 +149,13 @@ export function registerIpc(ctx: Ctx): void {
     setSetting(db, 'watchDesktop', d.watchDesktop ? '1' : '0')
     setSetting(db, 'sidebarCollapsed', d.sidebarCollapsed ? '1' : '0')
     setSetting(db, 'scanThrottle', d.scanThrottle)
-    setSetting(db, 'sidebarLocations', d.sidebarLocations)
+
+    // 「恢复默认」应当也把左栏「其他位置」恢复成出厂的两个（存在的才放）
+    const home = ctx.paths.home
+    const seed = [join(home, 'Downloads'), 'C:\\File']
+      .filter((p) => existsSync(p))
+      .map((p) => ({ label: p, path: p }))
+    setSetting(db, 'sidebarLocations', JSON.stringify(seed))
 
     nativeTheme.themeSource = d.theme
     broadcastTheme()
