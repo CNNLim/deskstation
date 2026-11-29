@@ -7,7 +7,7 @@ import { writeFileSync, unlinkSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { waitUiReady } from './lib/wait.mjs'
 
-const desktop = process.env['USERPROFILE'] + '\\Desktop'
+const desktop = desktopPath()
 const app = await electron.launch({
   args: ['.'],
   cwd: process.cwd(),

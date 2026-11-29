@@ -10,7 +10,7 @@
  * 用法：node scripts/run-all-tests.mjs [套件名片段...]
  */
 import { spawnSync } from 'node:child_process'
-import { readFileSync, mkdirSync, rmSync, copyFileSync, existsSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync, rmSync, copyFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
@@ -90,7 +90,9 @@ function seedDir() {
       const n = db.prepare('DELETE FROM moves').run().changes;
       // 这些键里存的是真实绝对路径（收纳箱、收纳区域、不整理目录），
       // 留在种子里会让测试把文件搬进/搬出用户的真实目录。
-      db.prepare("DELETE FROM settings WHERE key IN ('inboxes','activeInbox','organizeAreas','organizeRules')").run();
+      db.prepare(
+        "DELETE FROM settings WHERE key IN ('inboxes','activeInbox','organizeAreas','organizeRules','archiveLocations')",
+      ).run();
       db.close();
       console.log(n);
     `
@@ -104,11 +106,13 @@ function seedDir() {
 
 // 有真实判定的套件（顺序即执行顺序：先安全类，再功能类）
 const SUITES = [
+  'e2e-isolation-guard.mjs',
   'e2e-hidden.mjs',
   'e2e-auto.mjs',
   'e2e-undo-all.mjs',
   'e2e-organize-rules.mjs',
   'e2e-organize-areas.mjs',
+  'e2e-locations.mjs',
   'e2e-mini.mjs',
   'e2e-mini-resize.mjs',
   'e2e-mini-realclick.mjs',
@@ -229,6 +233,31 @@ for (const suite of suites) {
     const dataDir = join(tmpdir(), `deskstation-test-${suite.replace('.mjs', '')}-${i}`)
     try { rmSync(dataDir, { recursive: true, force: true }) } catch { /* 上次残留，忽略 */ }
     mkdirSync(join(dataDir, 'data'), { recursive: true })
+    // 隔离模式下应用的「桌面」= <数据根>\Desktop（见 src/main/paths.ts）。
+    // 这里造一个沙盒桌面并放几个测试文件：整理桌面的用例只动沙盒，永远碰不到真实桌面。
+    const sandboxDesktop = join(dataDir, 'Desktop')
+    mkdirSync(sandboxDesktop, { recursive: true })
+    mkdirSync(join(sandboxDesktop, 'ZZTEST-桌面文件夹'), { recursive: true })
+    // 素材要「真」：预览用例会真的解码图片、解析 PDF，假内容会测不出来
+    const pngB64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+    writeFileSync(join(sandboxDesktop, 'ZZTEST-桌面-图.png'), Buffer.from(pngB64, 'base64'))
+    writeFileSync(join(sandboxDesktop, 'ZZTEST-桌面-图2.bmp'), Buffer.from(pngB64, 'base64'))
+    // 最小可用 PDF
+    const pdf = [
+      '%PDF-1.4',
+      '1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj',
+      '2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj',
+      '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj',
+      'trailer<</Root 1 0 R>>',
+      '%%EOF',
+    ].join('\n')
+    writeFileSync(join(sandboxDesktop, 'ZZTEST-桌面-报告.pdf'), pdf)
+    writeFileSync(join(sandboxDesktop, 'ZZTEST-桌面-笔记.txt'), 'test')
+    writeFileSync(join(sandboxDesktop, 'ZZTEST-桌面-表格.xlsx'), 'test')
+    writeFileSync(join(sandboxDesktop, 'ZZTEST-桌面-压缩.zip'), 'test')
+    writeFileSync(join(sandboxDesktop, 'ZZTEST-桌面-文稿.docx'), 'test')
+    writeFileSync(join(sandboxDesktop, 'ZZTEST-桌面文件夹', 'inner.txt'), 'test')
     const seed = join(seedRoot, 'data')
     for (const f of ['index.db', 'index.db-wal', 'index.db-shm', 'icon-cache.json']) {
       const src = join(seed, f)

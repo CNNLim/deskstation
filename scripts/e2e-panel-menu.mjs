@@ -10,10 +10,10 @@ import { _electron as electron } from 'playwright'
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { dbPath } from './lib/paths.mjs'
+import { dbPath, desktopPath } from './lib/paths.mjs'
 import { waitUiReady } from './lib/wait.mjs'
 
-const folder = join(process.env.USERPROFILE, 'Desktop', 'ZZTEST-面板菜单')
+const folder = join(desktopPath(), 'ZZTEST-面板菜单')
 rmSync(folder, { recursive: true, force: true })
 mkdirSync(folder, { recursive: true })
 for (const n of ['a.pdf', 'b.xlsx', 'c.txt']) writeFileSync(join(folder, n), 'x')

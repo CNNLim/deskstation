@@ -40,6 +40,52 @@ export type MoveRecord = {
   size: number
   createdAt: number
   undoneAt: number | null
+  /** 属于哪个收纳位置（空 = 历史记录/默认位置） */
+  scope?: string
+}
+
+/**
+ * 收纳位置：一个「名称 + 来源文件夹 + 自己的收纳箱」。
+ * 这是本应用唯一的位置概念，替换掉原来分散的「收纳箱」和「收纳区域」两套。
+ */
+export type ArchiveLocation = {
+  id: string
+  name: string
+  /** 要整理的目录 */
+  source: string
+  /** 整理后文件进这里 */
+  inbox: string
+}
+
+export const DEFAULT_LOCATION_ID = 'desktop'
+
+/** 默认位置：桌面 → 默认收纳箱 */
+export function defaultLocation(defaultInbox: string, desktop: string): ArchiveLocation {
+  return { id: DEFAULT_LOCATION_ID, name: '桌面', source: desktop, inbox: defaultInbox }
+}
+
+export function parseLocations2(raw: string | null | undefined, fallback: ArchiveLocation): ArchiveLocation[] {
+  if (!raw) return [fallback]
+  try {
+    const arr = JSON.parse(raw)
+    if (!Array.isArray(arr)) return [fallback]
+    const list = arr
+      .filter((x): x is ArchiveLocation => !!x && typeof x.source === 'string' && typeof x.inbox === 'string')
+      .map((x, i) => ({
+        id: typeof x.id === 'string' && x.id ? x.id : `loc-${i}`,
+        name: typeof x.name === 'string' && x.name ? x.name : `收纳 ${i + 1}`,
+        source: x.source,
+        inbox: x.inbox,
+      }))
+    if (!list.some((x) => x.id === DEFAULT_LOCATION_ID)) list.unshift(fallback)
+    return list
+  } catch {
+    return [fallback]
+  }
+}
+
+export function serializeLocations2(list: ArchiveLocation[]): string {
+  return JSON.stringify(list.map((x) => ({ id: x.id, name: x.name, source: x.source, inbox: x.inbox })))
 }
 
 export type ThemeSource = 'light' | 'dark' | 'system'

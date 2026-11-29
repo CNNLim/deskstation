@@ -55,7 +55,7 @@ console.log('[fresh] 第二次启动 →', r2.st.phase, '| 就绪耗时', second
 await app.close()
 
 // ── 第三次：往桌面丢一个文件，再启动，走增量 ──
-const desktop = process.env['USERPROFILE'] + '\\Desktop'
+const desktop = desktopPath()
 const probe = join(desktop, 'ZZTEST-FRESH-增量.txt')
 writeFileSync(probe, 'incremental probe')
 ;({ app, page } = await launch())

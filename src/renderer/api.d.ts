@@ -99,6 +99,26 @@ export type Api = {
     }>
     onAuto: (cb: (s: { moved: number }) => void) => () => void
   }
+  loc: {
+    list: () => Promise<{ id: string; name: string; source: string; inbox: string }[]>
+    add: (name: string, source: string, inbox?: string) => Promise<{ ok: boolean; id?: string; inbox?: string; error?: string }>
+    rename: (id: string, name: string) => Promise<{ ok: boolean }>
+    remove: (id: string) => Promise<{ ok: boolean; error?: string }>
+    candidates: (id: string) => Promise<
+      { path: string; name: string; ext: string; size: number; mtime: number; decision: 'move' | 'skip'; reason: string }[]
+    >
+    organize: (id: string, only?: string[]) => Promise<{
+      ok: boolean
+      moved: number
+      failed: number
+      skipped: number
+      inbox: string
+      details: { path: string; ok: boolean; dst?: string; error?: string }[]
+    }>
+    undo: (id: string) => Promise<{ ok: boolean; restored: number; failed: number; skipped: { name: string; reason: string }[] }>
+    pending: (id: string) => Promise<number>
+  }
+
   areas: {
     list: () => Promise<{
       areas: { path: string; name: string; isDesktop: boolean }[]
@@ -190,3 +210,6 @@ declare global {
 }
 
 export {}
+
+/** 收纳位置：名称 + 来源文件夹 + 自己的收纳箱 */
+export type ArchiveLocation = { id: string; name: string; source: string; inbox: string }

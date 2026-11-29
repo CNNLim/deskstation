@@ -9,11 +9,11 @@ import { _electron as electron } from 'playwright'
 import { mkdirSync, writeFileSync, rmSync, readdirSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { inboxPath } from './lib/paths.mjs'
+import { inboxPath, desktopPath } from './lib/paths.mjs'
 import { waitUiReady } from './lib/wait.mjs'
 
 const inbox = inboxPath()
-const desk = join(process.env.USERPROFILE, 'Desktop')
+const desk = desktopPath()
 const checks = []
 const check = (n, ok, d) => {
   console.log(`  ${ok ? '[ok]  ' : '[FAIL]'} ${n}${d ? ' — ' + d : ''}`)

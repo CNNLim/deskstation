@@ -14,7 +14,7 @@ import { join } from 'node:path'
 import { check, finish } from './lib/check.mjs'
 import { waitUiReady } from './lib/wait.mjs'
 
-const desktop = process.env['USERPROFILE'] + '\\Desktop'
+const desktop = desktopPath()
 const hiddenFile = join(desktop, 'ZZTEST-HIDDEN-隐藏.txt')
 const visibleFile = join(desktop, 'ZZTEST-VISIBLE-可见.txt')
 

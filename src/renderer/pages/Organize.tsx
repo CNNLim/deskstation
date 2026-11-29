@@ -3,6 +3,8 @@ import type { MoveRecord, OrganizeCandidate, OrganizeRules } from '../../shared/
 import { DEFAULT_RULES } from '../../shared/types'
 import ExtBadge from '../components/ExtBadge'
 import FileIcon from '../components/FileIcon'
+import { NewLocationDialog } from '../components/NewLocationDialog'
+import type { ArchiveLocation } from '../api'
 import { fmtDate, fmtSize, useFileIcons, seedIcons } from '../hooks'
 import { docCategory } from '../../shared/types'
 import type { FileRow } from '../../shared/types'
@@ -53,34 +55,32 @@ export default function Organize({ onToast }: Props): JSX.Element {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [inbox, setInbox] = useState('')
-  // 收纳区域：桌面 + 用户自己加的文件夹
-  const [areas, setAreas] = useState<{ path: string; name: string; isDesktop: boolean }[]>([])
-  const [activeArea, setActiveArea] = useState('')
+  // 收纳位置：名称 + 来源文件夹 + 自己的收纳箱
+  const [locs, setLocs] = useState<ArchiveLocation[]>([])
+  const [activeLoc, setActiveLoc] = useState('')
   const [rules, setRules] = useState<OrganizeRules>(DEFAULT_RULES)
   const [rulesOpen, setRulesOpen] = useState(false)
+  const [newOpen, setNewOpen] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const [areaState, m, p, r] = await Promise.all([
-        window.api.areas.list(),
+      const [list, m, r] = await Promise.all([
+        window.api.loc.list(),
         window.api.organize.list(),
-        window.api.paths(),
         window.api.organize.getRules(),
       ])
-      setAreas(areaState.areas)
-      setInbox(p.inbox)
+      setLocs(list)
+      setInbox(list.find((x) => x.id === 'desktop')?.inbox ?? '')
       setRules({ ...DEFAULT_RULES, ...r })
-      // 当前区域：没选过就用桌面
-      const cur = activeArea || p.desktop
-      const target = areaState.areas.some((a) => a.path === cur) ? cur : p.desktop
-      setActiveArea(target)
-      setCands(await window.api.areas.candidates(target))
+      const target = list.some((x) => x.id === activeLoc) ? activeLoc : (list[0]?.id ?? 'desktop')
+      setActiveLoc(target)
+      setCands(await window.api.loc.candidates(target))
       setMoves(m)
     } finally {
       setLoading(false)
     }
-  }, [activeArea])
+  }, [activeLoc])
 
   useEffect(() => {
     void load()
@@ -112,7 +112,7 @@ export default function Organize({ onToast }: Props): JSX.Element {
     }
     setBusy(true)
     try {
-      const r = await window.api.areas.apply(activeArea, movable.map((c) => c.path))
+      const r = await window.api.loc.organize(activeLoc, movable.map((c) => c.path))
       onToast(
         r.moved > 0
           ? `收纳了 ${r.moved} 个${r.failed ? `，${r.failed} 个失败` : ''}`
@@ -132,7 +132,7 @@ export default function Organize({ onToast }: Props): JSX.Element {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      {/* 收纳区域：桌面 + 自己加的文件夹，都在这条上切换 */}
+      {/* 收纳位置：每个位置 = 名称 + 来源文件夹 + 自己的收纳箱 */}
       <div
         style={{
           display: 'flex',
@@ -144,63 +144,47 @@ export default function Organize({ onToast }: Props): JSX.Element {
           flexShrink: 0,
         }}
       >
-        <strong style={{ fontSize: 12.5 }}>收纳区域</strong>
+        <strong style={{ fontSize: 12.5 }}>收纳位置</strong>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          {areas.map((a) => {
-            const active = a.path === activeArea
+          {locs.map((l) => {
+            const active = l.id === activeLoc
             return (
-              <div key={a.path} style={{ display: 'inline-flex', alignItems: 'center' }}>
-                <button
-                  className="btn"
-                  onClick={() => setActiveArea(a.path)}
-                  title={a.path}
-                  style={
-                    active
-                      ? { borderColor: 'var(--accent)', color: 'var(--accent)', fontWeight: 600 }
-                      : undefined
-                  }
-                >
-                  {a.isDesktop ? '桌面' : a.name}
-                </button>
-                {!a.isDesktop && (
-                  <button
-                    className="btn"
-                    title="从这个列表移除（不会删除文件夹，也不会动里面的文件）"
-                    style={{ marginLeft: 2, padding: '0 6px', color: 'var(--text-3)' }}
-                    onClick={async () => {
-                      await window.api.areas.remove(a.path)
-                      if (activeArea === a.path) setActiveArea('')
-                      await load()
-                    }}
-                  >
-                    ×
-                  </button>
-                )}
-              </div>
+              <button
+                key={l.id}
+                className="btn"
+                onClick={() => setActiveLoc(l.id)}
+                title={'来源：' + l.source + '\n收纳箱：' + l.inbox}
+                style={active ? { borderColor: 'var(--accent)', color: 'var(--accent)', fontWeight: 600 } : undefined}
+              >
+                {l.name}
+              </button>
             )
           })}
-          <button
-            className="btn"
-            onClick={async () => {
-              const dir = await window.api.pickFolder()
-              if (!dir) return
-              const r = await window.api.areas.add(dir)
-              if (!r.ok) {
-                onToast(r.error ?? '添加失败')
-                return
-              }
-              await load()
-              setActiveArea(dir)
-            }}
-          >
-            ＋ 添加收纳区域
+          <button className="btn" onClick={() => setNewOpen(true)}>
+            ＋ 新建收纳位置
           </button>
         </div>
         <div style={{ flex: 1 }} />
-        <button className="btn" onClick={() => setRulesOpen((v) => !v)} title="整理规则：哪些整理、哪些不整理">
+        <button
+          className="btn"
+          title="只撤销当前这个位置的整理，别的位置不受影响"
+          onClick={async () => {
+            const r = await window.api.loc.undo(activeLoc)
+            onToast(
+              r.restored > 0
+                ? '已撤销 ' + r.restored + ' 个' + (r.failed ? '，' + r.failed + ' 个跳过' : '')
+                : '这个位置没有可撤销的记录',
+            )
+            await load()
+          }}
+        >
+          ↩ 撤销这个位置
+        </button>
+        <button className="btn" onClick={() => setRulesOpen((v) => !v)} title="哪些整理、哪些不整理">
           {rulesOpen ? '收起规则' : '整理规则'}
         </button>
       </div>
+
 
       {/* 整理规则面板（从设置搬过来，就近调整，不用来回跑设置页） */}
       {rulesOpen && (
@@ -306,7 +290,7 @@ export default function Organize({ onToast }: Props): JSX.Element {
           }}
         >
           <strong style={{ fontSize: 13 }}>
-            {(areas.find((a) => a.path === activeArea)?.name ?? '桌面') + ' 里现在有什么'}
+            {(locs.find((l) => l.id === activeLoc)?.name ?? '桌面') + ' 里现在有什么'}
           </strong>
           <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>
             共 {cands.length} 项 · 可收纳 {movable.length} 项
@@ -450,6 +434,24 @@ export default function Organize({ onToast }: Props): JSX.Element {
         </div>
       </section>
       </div>
+      <NewLocationDialog
+        open={newOpen}
+        source=""
+        onCancel={() => setNewOpen(false)}
+        onConfirm={async (name, inbox, source) => {
+          setNewOpen(false)
+          const r = await window.api.loc.add(name, source, inbox)
+          if (!r.ok) {
+            onToast(r.error ?? '创建失败')
+            return
+          }
+          const list = await window.api.loc.list()
+          setLocs(list)
+          if (r.id) setActiveLoc(r.id)
+          await load()
+          onToast('已创建「' + name + '」')
+        }}
+      />
     </div>
   )
 }

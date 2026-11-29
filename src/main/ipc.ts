@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { join, dirname } from 'node:path'
 import os from 'node:os'
 import { basename } from 'node:path'
-import { stat, cp } from 'node:fs/promises'
+import { stat, cp, mkdir } from 'node:fs/promises'
 import type { Db } from './db'
 import {
   getSetting,
@@ -33,6 +33,7 @@ import { readDirLive } from './scanner'
 import { searchFiles, recent } from './search'
 import {
   applyOrganize,
+  applyOrganizeTo,
   applyOrganizeInPlace,
   listCandidates,
   listDesktopCandidates,
@@ -41,7 +42,18 @@ import {
   writeRestorePlan,
 } from './organize'
 import type { AppSettings, IndexState, OrganizeMode, ThemeSource, ViewMode, IconSize, IndexScope, FileRow } from '../shared/types'
-import { DEFAULT_SETTINGS, DEFAULT_INBOX_ID, parseRules, parseInboxes, serializeInboxes, parseAreas } from '../shared/types'
+import {
+  DEFAULT_SETTINGS,
+  DEFAULT_INBOX_ID,
+  DEFAULT_LOCATION_ID,
+  parseRules,
+  parseInboxes,
+  serializeInboxes,
+  parseAreas,
+  parseLocations2,
+  serializeLocations2,
+} from '../shared/types'
+import type { ArchiveLocation } from '../shared/types'
 import type { InboxDef } from '../shared/types'
 import { appPaths } from './paths'
 
@@ -357,6 +369,113 @@ export function registerIpc(ctx: Ctx): void {
     writeRestorePlan(db, paths.dataDir, paths.inbox)
     for (const w of BrowserWindow.getAllWindows()) w.webContents.send('fs:changed', { dir: d })
     return { ok: true, ...r }
+  })
+
+  // ── 收纳位置（唯一的「位置」概念：名称 + 来源 + 自己的收纳箱）──────
+  const locFallback = (): ArchiveLocation => ({
+    id: DEFAULT_LOCATION_ID,
+    name: '桌面',
+    source: paths.desktop,
+    inbox: paths.inbox,
+  })
+
+  /** 读所有收纳位置（桌面永远在第一个） */
+  const locList = (): ArchiveLocation[] => parseLocations2(getSetting(db, 'archiveLocations'), locFallback())
+
+  const locSave = (list: ArchiveLocation[]): void =>
+    setSetting(db, 'archiveLocations', serializeLocations2(list))
+
+  ipcMain.handle('loc:list', () => locList())
+
+  /**
+   * 新建收纳位置：用户给出名称、来源文件夹、（可选）收纳箱位置。
+   * 不传 inbox 时，默认在该文件夹里建一个「收纳箱」子目录——直观、在资源管理器里也看得见。
+   */
+  ipcMain.handle('loc:add', async (_e, name: unknown, source: unknown, inbox: unknown) => {
+    if (typeof source !== 'string' || !source) return { ok: false, error: '请先选择要整理的文件夹' }
+    const list = locList()
+    if (list.some((x) => x.source.toLowerCase() === source.toLowerCase())) {
+      return { ok: false, error: '这个文件夹已经在列表里了' }
+    }
+    const id = `loc-${Date.now().toString(36)}`
+    const label = typeof name === 'string' && name.trim() ? name.trim() : basename(source) || '新收纳位置'
+    const box = typeof inbox === 'string' && inbox ? inbox : join(source, '收纳箱')
+    try {
+      await mkdir(box, { recursive: true })
+    } catch (e) {
+      return { ok: false, error: '建收纳箱失败：' + String(e) }
+    }
+    locSave([...list, { id, name: label, source, inbox: box }])
+    return { ok: true, id, inbox: box }
+  })
+
+  ipcMain.handle('loc:rename', (_e, id: unknown, name: unknown) => {
+    if (typeof id !== 'string' || typeof name !== 'string' || !name.trim()) return { ok: false }
+    locSave(locList().map((x) => (x.id === id ? { ...x, name: name.trim() } : x)))
+    return { ok: true }
+  })
+
+  ipcMain.handle('loc:remove', (_e, id: unknown) => {
+    if (typeof id !== 'string') return { ok: false }
+    if (id === DEFAULT_LOCATION_ID) return { ok: false, error: '桌面位置不能移除' }
+    // 只移除定义，磁盘文件一律不碰
+    locSave(locList().filter((x) => x.id !== id))
+    return { ok: true }
+  })
+
+  /** 某个位置的候选清单 */
+  ipcMain.handle('loc:candidates', async (_e, id: unknown) => {
+    const loc = locList().find((x) => x.id === id) ?? locFallback()
+    const isDesktop = loc.id === DEFAULT_LOCATION_ID
+    return listCandidates(db, loc.source, {
+      inboxDir: isDesktop ? loc.inbox : undefined,
+      rules: readRules(db),
+    })
+  })
+
+  /** 整理某个位置：候选 → 该位置自己的收纳箱（按类别分子夹） */
+  ipcMain.handle('loc:organize', async (_e, id: unknown, only: unknown) => {
+    const list = locList()
+    const loc = list.find((x) => x.id === id) ?? locFallback()
+    const onlyPaths = Array.isArray(only) ? only.filter((x): x is string => typeof x === 'string') : undefined
+    const rules = readRules(db)
+
+    if (loc.id === DEFAULT_LOCATION_ID) {
+      const r = await applyOrganize(db, loc.source, loc.inbox, rules, onlyPaths, { scope: loc.id })
+      writeRestorePlan(db, paths.dataDir, paths.inbox)
+      for (const w of BrowserWindow.getAllWindows()) w.webContents.send('fs:changed', { dir: loc.source })
+      return { ok: true, ...r, inbox: loc.inbox }
+    }
+
+    // 非桌面位置：搬进该位置自己的收纳箱（<文件夹>\收纳箱），按类别再分子夹
+    await mkdir(loc.inbox, { recursive: true })
+    const r = await applyOrganizeTo(db, loc.source, {
+      mode: 'inbox',
+      inboxDir: loc.inbox,
+      rules,
+      onlyPaths,
+      scope: loc.id,
+      categorize: true,
+    })
+    writeRestorePlan(db, paths.dataDir, paths.inbox)
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.send('fs:changed', { dir: loc.source })
+    return { ok: true, ...r, inbox: loc.inbox }
+  })
+
+  /** 一键撤销某个位置的整理（只撤它自己的，不碰别的位置） */
+  ipcMain.handle('loc:undo', async (_e, id: unknown) => {
+    if (typeof id !== 'string') return { ok: false }
+    const loc = locList().find((x) => x.id === id) ?? locFallback()
+    const r = await undoAllMoves(db, loc.id)
+    writeRestorePlan(db, paths.dataDir, paths.inbox)
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.send('fs:changed', { dir: loc.source })
+    return r
+  })
+
+  /** 某个位置有多少条可撤销记录 */
+  ipcMain.handle('loc:pending', (_e, id: unknown) => {
+    if (typeof id !== 'string') return 0
+    return listMoves(db, 5000, id).filter((m) => !m.undoneAt).length
   })
 
   ipcMain.handle('organize:undoAll', async () => {

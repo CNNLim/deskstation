@@ -12,10 +12,10 @@ import { writeFileSync, mkdirSync, rmSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { check, finish } from './lib/check.mjs'
-import { dbPath } from './lib/paths.mjs'
+import { dbPath, desktopPath } from './lib/paths.mjs'
 import { waitUiReady } from './lib/wait.mjs'
 
-const base = join(process.env.USERPROFILE, 'Desktop', 'ZZTEST-预览')
+const base = join(desktopPath(), 'ZZTEST-预览')
 rmSync(base, { recursive: true, force: true })
 mkdirSync(base, { recursive: true })
 

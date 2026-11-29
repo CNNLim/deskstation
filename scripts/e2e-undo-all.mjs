@@ -11,7 +11,7 @@ import { writeFileSync, existsSync, rmSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { check, finish } from './lib/check.mjs'
-import { inboxPath, dbPath } from './lib/paths.mjs'
+import { inboxPath, dbPath, desktopPath } from './lib/paths.mjs'
 import { waitUiReady } from './lib/wait.mjs'
 
 // ── 安全闸门 ──────────────────────────────────────────────
@@ -25,7 +25,7 @@ if (!process.env.DESKSTATION_DATA) {
 }
 
 
-const desk = join(process.env.USERPROFILE, 'Desktop')
+const desk = desktopPath()
 const inbox = inboxPath()
 const names = ['ZZTEST-撤销-A.txt', 'ZZTEST-撤销-B.pdf', 'ZZTEST-撤销-C.png']
 const paths = names.map((n) => join(desk, n))

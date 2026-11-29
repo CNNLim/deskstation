@@ -23,13 +23,19 @@ export type AppPaths = {
  * 不 import electron —— 这样纯 node 环境（vitest）也能直接跑。
  *
  * dataRootOverride 用于测试：让一次运行使用独立数据目录，完全不碰真实索引。
+ *
+ * 重要：一旦隔离（dataRootOverride 有值），桌面也指向沙盒里的 Desktop 目录。
+ * 原因：整理「桌面」这个位置会把文件搬走。如果测试仍指向真实桌面，
+ * 一次误调用就会动用户的真实文件（踩过一次，已全部还原并加了这道闸）。
  */
 export function appPaths(home: string = os.homedir(), dataRootOverride?: string): AppPaths {
   const dataRoot = dataRootOverride ?? path.join(home, 'DeskStation')
   const dataDir = path.join(dataRoot, 'data')
+  // 隔离运行时，桌面 = 沙盒里的 Desktop，绝不碰真实桌面
+  const desktop = dataRootOverride ? path.join(dataRoot, 'Desktop') : path.join(home, 'Desktop')
   return {
     home,
-    desktop: path.join(home, 'Desktop'),
+    desktop,
     dataRoot,
     dataDir,
     inbox: path.join(dataRoot, 'inbox'),

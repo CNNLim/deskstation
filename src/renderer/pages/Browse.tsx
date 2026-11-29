@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { ArchiveLocation } from '../api'
+import { NewLocationDialog } from '../components/NewLocationDialog'
 import type { FileRow, SearchHit, ViewMode, IconSize, SidebarLocation } from '../../shared/types'
 import { parseLocations, serializeLocations, groupByCategory } from '../../shared/types'
 import ExtBadge from '../components/ExtBadge'
@@ -51,10 +53,11 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
   const pressTimer = useRef<number | null>(null)
   const justDraggedRef = useRef(false)
   const [previewOn, setPreviewOn] = useState(false)
-  // 多收纳箱：左栏逐个列出，右键出二级菜单
-  const [inboxes, setInboxes] = useState<{ id: string; name: string; path: string }[]>([])
-  const [activeInboxId, setActiveInboxId] = useState('')
-  const [inboxMenu, setInboxMenu] = useState<{ x: number; y: number; id: string; name: string } | null>(null)
+  // 收纳位置：名称 + 来源文件夹 + 自己的收纳箱，左栏逐个列出
+  const [archives, setArchives] = useState<ArchiveLocation[]>([])
+  const [locMenu, setLocMenu] = useState<{ x: number; y: number; loc: ArchiveLocation } | null>(null)
+  const [newLocOpen, setNewLocOpen] = useState(false)
+  const [newLocSource, setNewLocSource] = useState('')
   // 整理当前文件夹：二次确认 + 忙碌态
   const [folderArm, setFolderArm] = useState(false)
   const [folderBusy, setFolderBusy] = useState(false)
@@ -129,10 +132,7 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
     void window.api.settings.get().then((s) => {
       setLocations(parseLocations(s.sidebarLocations))
       setPreviewOn(!!(s as { previewEnabled?: boolean }).previewEnabled)
-      void window.api.inbox.list().then((st) => {
-        setInboxes(st.list)
-        setActiveInboxId(st.activeId)
-      })
+      void window.api.loc.list().then(setArchives)
       try {
         const raw = (s as { inboxGroupOrder?: string }).inboxGroupOrder
         setGroupOrder(raw ? (JSON.parse(raw) as string[]) : [])
@@ -317,13 +317,13 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
         })
       : shown.map((item, idx) => ({ kind: 'row' as const, item, idx }))
 
-  // 收纳箱二级菜单：点别处关闭
+  // 收纳位置二级菜单：点别处关闭
   useEffect(() => {
-    if (!inboxMenu) return
-    const close = (): void => setInboxMenu(null)
+    if (!locMenu) return
+    const close = (): void => setLocMenu(null)
     window.addEventListener('mousedown', close)
     return () => window.removeEventListener('mousedown', close)
-  }, [inboxMenu])
+  }, [locMenu])
 
   const toggleGroup = (c: string): void =>
     setCollapsedGroups((m) => ({ ...m, [c]: !m[c] }))
@@ -502,28 +502,35 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
 
           <div style={{ height: 1, background: 'var(--stroke)', margin: '6px 8px' }} />
 
-          {/* 收纳箱：可能有多个，逐个列出，右键出二级菜单可切换/新建 */}
-          {inboxes.map((box) => (
+          {/* 收纳位置：每个是一个「名称 + 来源 + 自己的收纳箱」，右键可撤销/重命名/移除 */}
+          {archives.map((loc) => (
             <button
-              key={box.id}
-              className={'side-item' + (parent === box.path ? ' active' : '')}
-              onClick={() => setStack([box.path])}
+              key={loc.id}
+              className={'side-item' + (parent === loc.inbox ? ' active' : '')}
+              onClick={() => setStack([loc.inbox])}
               onContextMenu={(e) => {
                 e.preventDefault()
-                setInboxMenu({ x: e.clientX, y: e.clientY, id: box.id, name: box.name })
+                setLocMenu({ x: e.clientX, y: e.clientY, loc })
               }}
-              title={box.path + (box.id === activeInboxId ? '\n（当前整理目标）' : '')}
+              title={loc.name + '\n来源：' + loc.source + '\n收纳箱：' + loc.inbox}
               style={{ display: 'flex', alignItems: 'center', gap: 6 }}
             >
               <span style={{ flex: 1, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {box.id === activeInboxId ? '● ' : ''}
-                {box.name}
+                {loc.name}
               </span>
-              {box.id === activeInboxId && (
-                <span style={{ fontSize: 9.5, color: 'var(--accent)', flexShrink: 0 }}>当前</span>
-              )}
+              <span style={{ fontSize: 9.5, color: 'var(--text-3)', flexShrink: 0 }}>收纳箱</span>
             </button>
           ))}
+          <button
+            className="side-item"
+            onClick={() => {
+              setNewLocSource('')
+              setNewLocOpen(true)
+            }}
+            style={{ color: 'var(--accent)', textAlign: 'left' }}
+          >
+            ＋ 新建收纳位置
+          </button>
 
           <div style={{ height: 1, background: 'var(--stroke)', margin: '6px 8px' }} />
 
@@ -754,29 +761,32 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
               className="btn"
               disabled={folderBusy}
               title="把这个文件夹里的东西按类别整理进子文件夹；随时可以一键还原"
-              style={folderArm ? { borderColor: 'var(--danger)', color: 'var(--danger)' } : undefined}
+
               onClick={async () => {
-                if (!folderArm) {
-                  setFolderArm(true)
-                  setTimeout(() => setFolderArm(false), 5000)
+                // 桌面本身已经是内置的「桌面」位置（进默认收纳箱）。
+                // 在桌面上再建一个「桌面\收纳箱」既多余又会把文件搬进桌面里的新文件夹，所以直接整理。
+                if (paths && parent.toLowerCase() === paths.desktop.toLowerCase()) {
+                  setFolderBusy(true)
+                  try {
+                    const r = await window.api.loc.organize('desktop')
+                    onToast(
+                      r.moved > 0
+                        ? `已把 ${r.moved} 个收进收纳箱（可一键撤销）`
+                        : '没有可收纳的文件',
+                    )
+                    await refresh()
+                  } finally {
+                    setFolderBusy(false)
+                  }
                   return
                 }
-                setFolderArm(false)
-                setFolderBusy(true)
-                try {
-                  const r = await window.api.organize.folderApply(parent)
-                  if (r.ok) {
-                    onToast(`已整理 ${r.moved} 个${r.skipped ? `，跳过 ${r.skipped} 个` : ''}`)
-                    await refresh()
-                  } else {
-                    onToast(r.error ?? '整理失败')
-                  }
-                } finally {
-                  setFolderBusy(false)
-                }
+                // 其它文件夹：弹对话框自定义名字与收纳箱位置，建好后立刻整理并显示在左栏
+                setNewLocSource(parent)
+                setNewLocOpen(true)
               }}
             >
-              {folderBusy ? '整理中…' : folderArm ? '再点一次确认整理' : '整理此文件夹'}
+              {'整理此文件夹'}
+            
             </button>
           )}
           <span style={{ fontSize: 11.5, color: 'var(--text-3)', whiteSpace: 'nowrap' }}>
@@ -1041,18 +1051,18 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
         </div>
       </section>
 
-      {/* 收纳箱右键二级菜单：切换当前整理目标 / 新建 / 备份 */}
-      {inboxMenu && (
+      {/* 收纳位置二级菜单：一键撤销 / 重命名 / 打开收纳箱 / 移除 */}
+      {locMenu && (
         <div
           role="menu"
           onClick={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}
           style={{
             position: 'fixed',
-            left: Math.min(inboxMenu.x, 200),
-            top: inboxMenu.y,
+            left: Math.min(locMenu.x, 220),
+            top: locMenu.y,
             zIndex: 60,
-            minWidth: 200,
+            minWidth: 210,
             padding: 4,
             borderRadius: 8,
             border: '1px solid var(--stroke)',
@@ -1060,45 +1070,52 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
             boxShadow: '0 8px 24px rgba(0,0,0,0.18)',
           }}
         >
+          <div
+            style={{
+              padding: '6px 10px 8px',
+              fontSize: 11,
+              color: 'var(--text-3)',
+              borderBottom: '1px solid var(--stroke)',
+              marginBottom: 4,
+              lineHeight: 1.6,
+            }}
+          >
+            <div style={{ color: 'var(--text)', fontWeight: 600, fontSize: 12 }}>{locMenu.loc.name}</div>
+            <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              来源：{locMenu.loc.source}
+            </div>
+          </div>
           {[
             [
-              '设为当前整理目标',
+              '↩ 一键撤销这个位置的整理',
               async () => {
-                await window.api.inbox.setActive(inboxMenu.id)
-                const st = await window.api.inbox.list()
-                setInboxes(st.list)
-                setActiveInboxId(st.activeId)
-                const paths2 = await window.api.paths()
-                setPaths(paths2)
-                onToast('整理时会搬到「' + inboxMenu.name + '」')
+                const r = await window.api.loc.undo(locMenu.loc.id)
+                onToast(
+                  r.restored > 0
+                    ? '已撤销 ' + r.restored + ' 个' + (r.failed ? '，' + r.failed + ' 个跳过' : '')
+                    : '这个位置没有可撤销的记录',
+                )
               },
             ],
             [
-              '新建收纳箱（浏览选择位置）',
+              '打开它的收纳箱',
+              () => void window.api.reveal(locMenu.loc.inbox),
+            ],
+            [
+              '重命名',
               async () => {
-                const dir = await window.api.pickFolder()
-                if (!dir) return
-                const r = await window.api.inbox.add('收纳箱 ' + (inboxes.length + 1), dir)
-                if (r.ok && r.id) {
-                  await window.api.inbox.setActive(r.id)
-                  const st = await window.api.inbox.list()
-                  setInboxes(st.list)
-                  setActiveInboxId(st.activeId)
-                  setStack([dir])
-                  onToast('已新建收纳箱并切过去')
-                }
+                const next = window.prompt('给这个收纳位置改个名字', locMenu.loc.name)
+                if (!next) return
+                await window.api.loc.rename(locMenu.loc.id, next)
+                setArchives(await window.api.loc.list())
               },
             ],
             [
-              '在资源管理器中打开',
-              () => void window.api.reveal(inboxMenu.id === activeInboxId ? (paths?.inbox ?? '') : inboxes.find((b) => b.id === inboxMenu.id)?.path ?? ''),
-            ],
-            [
-              '备份这个收纳箱到桌面',
+              '从列表移除（不删文件）',
               async () => {
-                await window.api.inbox.setActive(inboxMenu.id)
-                const r = await window.api.inbox.backupToDesktop()
-                onToast(r.ok ? '已备份到桌面' : (r.error ?? '备份失败'))
+                const r = await window.api.loc.remove(locMenu.loc.id)
+                if (!r.ok) onToast(r.error ?? '移除失败')
+                else setArchives(await window.api.loc.list())
               },
             ],
           ].map(([label, fn]) => (
@@ -1118,7 +1135,7 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                 cursor: 'pointer',
               }}
               onClick={() => {
-                setInboxMenu(null)
+                setLocMenu(null)
                 void (fn as () => void | Promise<void>)()
               }}
             >
@@ -1127,6 +1144,37 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
           ))}
         </div>
       )}
+
+      {/* 新建收纳位置对话框 */}
+      <NewLocationDialog
+        open={newLocOpen}
+        source={newLocSource}
+        onCancel={() => setNewLocOpen(false)}
+        onConfirm={async (name, inbox) => {
+          setNewLocOpen(false)
+          const r = await window.api.loc.add(name, newLocSource, inbox)
+          if (!r.ok) {
+            onToast(r.error ?? '创建失败')
+            return
+          }
+          const list = await window.api.loc.list()
+          setArchives(list)
+          const created = list.find((x) => x.id === r.id)
+          if (!created) return
+          setFolderBusy(true)
+          try {
+            const res = await window.api.loc.organize(created.id)
+            onToast(
+              `已把 ${res.moved} 个文件收进「${created.name}」` +
+                (res.failed ? `，${res.failed} 个失败` : ''),
+            )
+            setStack([created.inbox])
+            await refresh()
+          } finally {
+            setFolderBusy(false)
+          }
+        }}
+      />
 
       {/* 预览面板：悬停或选中文件时在右侧显示内容 */}
       {previewOn && (

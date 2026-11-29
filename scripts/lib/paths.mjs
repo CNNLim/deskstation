@@ -17,6 +17,17 @@ export function inboxPath() {
   return join(dataRoot(), 'inbox')
 }
 
+/**
+ * 桌面路径。
+ *
+ * 隔离运行时（DESKSTATION_DATA 有值）应用把桌面当成 <数据根>\Desktop（见 src/main/paths.ts），
+ * 所以测试必须跟着走 —— 硬编码 %USERPROFILE%\Desktop 会把测试文件写到用户的真实桌面上。
+ * 加这道闸的原因：真实事故，测试曾把用户桌面文件搬进收纳箱。
+ */
+export function desktopPath() {
+  return join(dataRoot(), 'Desktop')
+}
+
 /** 索引数据库 */
 export function dbPath() {
   return join(dataRoot(), 'data', 'index.db')

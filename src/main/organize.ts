@@ -132,6 +132,10 @@ export async function applyOrganizeTo(
     onlyPaths?: string[]
     minAgeMs?: number
     exclude?: Set<string>
+    /** 这次整理属于哪个收纳位置（用于按位置一键撤销） */
+    scope?: string
+    /** 是否在目标里再按类别分子夹（收纳位置用；桌面沿用平铺，保持原样） */
+    categorize?: boolean
   },
 ): Promise<ApplyResult> {
   const { mode, inboxDir, rules } = opts
@@ -165,11 +169,11 @@ export async function applyOrganizeTo(
       continue
     }
 
-    // 目标目录：收纳箱根目录，或同目录下按类别建的子文件夹
+    // 目标目录：收纳箱根目录（可选按类别分子夹），或同目录下按类别建的子文件夹
     let targetDir = inboxDir
-    if (mode === 'inplace') {
+    if (mode === 'inplace' || opts.categorize) {
       const cat = docCategory(c.ext, c.name)
-      targetDir = join(srcDir, CATEGORY_LABEL[cat])
+      targetDir = join(mode === 'inplace' ? srcDir : inboxDir, CATEGORY_LABEL[cat])
       try {
         await mkdir(targetDir, { recursive: true })
       } catch {
@@ -218,7 +222,7 @@ export async function applyOrganizeTo(
       }
     }
 
-    insertMove(db, { src: c.path, dst, name: c.name, size: c.size, sha256: before })
+    insertMove(db, { src: c.path, dst, name: c.name, size: c.size, sha256: before, scope: opts.scope })
     res.moved++
     res.details.push({ path: c.path, ok: true, dst })
   }
@@ -263,7 +267,7 @@ export async function applyOrganize(
   inboxDir: string,
   rules: OrganizeRules,
   onlyPaths?: string[],
-  opts?: { minAgeMs?: number; exclude?: Set<string> },
+  opts?: { minAgeMs?: number; exclude?: Set<string>; scope?: string },
 ): Promise<ApplyResult> {
   return applyOrganizeTo(db, desktopDir, {
     mode: 'inbox',
@@ -272,6 +276,7 @@ export async function applyOrganize(
     onlyPaths,
     minAgeMs: opts?.minAgeMs,
     exclude: opts?.exclude,
+    scope: opts?.scope,
   })
 }
 
@@ -282,8 +287,9 @@ export async function applyOrganizeInPlace(
   inboxDir: string,
   rules: OrganizeRules,
   onlyPaths?: string[],
+  scope?: string,
 ): Promise<ApplyResult> {
-  return applyOrganizeTo(db, folder, { mode: 'inplace', inboxDir, rules, onlyPaths })
+  return applyOrganizeTo(db, folder, { mode: 'inplace', inboxDir, rules, onlyPaths, scope })
 }
 /**
  * 一键还原全部：把账本里所有「未还原」的记录逐条还原。
@@ -293,8 +299,10 @@ export async function applyOrganizeInPlace(
  */
 export async function undoAllMoves(
   db: Db,
+  scope?: string,
 ): Promise<{ ok: boolean; restored: number; failed: number; skipped: { name: string; reason: string }[] }> {
-  const rows = listMoves(db, 5000)
+  // scope 有值 = 只撤销这个收纳位置的整理
+  const rows = scope ? listMoves(db, 5000, scope) : listMoves(db, 5000)
   const pending = rows.filter((r) => !r.undoneAt)
   let restored = 0
   let failed = 0

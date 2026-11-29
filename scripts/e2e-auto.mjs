@@ -13,7 +13,7 @@ import { _electron as electron } from 'playwright'
 import { writeFileSync, existsSync, rmSync, readdirSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { check, finish } from './lib/check.mjs'
-import { inboxPath, dbPath } from './lib/paths.mjs'
+import { inboxPath, dbPath, desktopPath } from './lib/paths.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { waitUiReady } from './lib/wait.mjs'
 
@@ -28,7 +28,7 @@ if (!process.env.DESKSTATION_DATA) {
 }
 
 
-const desk = process.env['USERPROFILE'] + '\\Desktop'
+const desk = desktopPath()
 const inbox = inboxPath()
 const preFile = join(desk, 'ZZTEST-AUTO-预先存在.txt')
 const newFile = join(desk, 'ZZTEST-AUTO-之后出现.txt')

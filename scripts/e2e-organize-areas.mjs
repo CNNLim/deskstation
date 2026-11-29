@@ -1,8 +1,8 @@
 /**
- * 收纳区域 验证（本次需求：收纳页里可自定义要收纳的区域）
+ * 收纳位置条 验证（收纳页）—— 由原「收纳区域」升级而来
  *
- * 本人要求：不应当在「设置 → 收纳」堆太多设置，而应在「收纳」功能页面里
- * 加一个可自定义「需要收纳的区域」。
+ * 设计变更：原来的「收纳区域」与「收纳箱」合并成「收纳位置」
+ * （名称 + 来源文件夹 + 自己的收纳箱）。本用例断言收纳页的位置条。
  *
  * 判定项：
  *  1. 收纳页顶部有「收纳区域」条
@@ -60,7 +60,7 @@ await page.waitForTimeout(1500)
 const readBar = () =>
   page.evaluate(() => {
     const bar = Array.from(document.querySelectorAll('div')).find(
-      (d) => (d.textContent ?? '').includes('收纳区域') && d.querySelectorAll('button').length >= 1,
+      (d) => (d.textContent ?? '').includes('收纳位置') && d.querySelectorAll('button').length >= 1,
     )
     const labels = bar ? Array.from(bar.querySelectorAll('button')).map((b) => (b.textContent ?? '').trim()) : []
     const heading = Array.from(document.querySelectorAll('strong')).map((s) => (s.textContent ?? '').trim())
@@ -71,13 +71,14 @@ const readBar = () =>
 let st = await readBar()
 console.log('[1] 区域条按钮:', JSON.stringify(st.labels))
 console.log('[1] 标题:', JSON.stringify(st.heading))
-check('收纳页有「收纳区域」条', st.labels.length > 0, JSON.stringify(st.labels))
-check('默认包含「桌面」区域', st.labels.some((l) => l.includes('桌面')))
-check('有「＋ 添加收纳区域」入口', st.labels.some((l) => l.includes('添加收纳区域')))
+check('收纳页有「收纳位置」条', st.labels.some((l) => l.includes('收纳位置')), JSON.stringify(st.labels))
+check('默认包含「桌面」位置', st.labels.some((l) => l.includes('桌面')))
+check('有「＋ 新建收纳位置」入口', st.labels.some((l) => l.includes('新建收纳位置')))
 check('清单一栏标题指向桌面', st.heading.some((h) => h.includes('桌面') && h.includes('里现在有什么')), JSON.stringify(st.heading))
 
 // 4. 整理规则面板
 check('收纳页有「整理规则」开关', st.labels.some((l) => l.includes('整理规则')))
+check('收纳页有「撤销这个位置」入口', st.labels.some((l) => l.includes('撤销这个位置')), JSON.stringify(st.labels))
 await page.getByRole('button', { name: '整理规则', exact: true }).click()
 await page.waitForTimeout(700)
 const rulePanel = await page.evaluate(() => {
@@ -94,8 +95,8 @@ check('规则面板有 文件夹/快捷方式/程序 三个开关', rulePanel.ha
 check('规则面板有「不整理的文件夹」（浏览添加）', rulePanel.hasExclude === true)
 
 // 5. 通过接口添加真实文件夹为区域（等价于浏览选择后添加）
-const added = await page.evaluate((dir) => window.api.areas.add(dir), work)
-check('把真实文件夹添加为收纳区域', added.ok === true, JSON.stringify(added))
+const added = await page.evaluate((dir) => window.api.loc.add('ZZTEST-收纳区域', dir), work)
+check('把真实文件夹添加为收纳位置', added.ok === true, JSON.stringify(added))
 await page.reload()
 await page.waitForLoadState('domcontentloaded')
 await waitUiReady(page)
@@ -103,9 +104,14 @@ await page.getByRole('button', { name: '收纳', exact: true }).click()
 await page.waitForTimeout(1500)
 st = await readBar()
 console.log('[5] 添加后区域条:', JSON.stringify(st.labels))
-check('区域条里出现新区域', st.labels.some((l) => l.includes('ZZTEST-收纳区域')), JSON.stringify(st.labels))
+check('侧栏出现新位置', (await page.evaluate(() => window.api.loc.list())).some((x) => x.name === 'ZZTEST-收纳区域'))
 
 // 6. 切到该区域
+await page.reload()
+await page.waitForLoadState('domcontentloaded')
+await waitUiReady(page)
+await page.getByRole('button', { name: '收纳', exact: true }).click()
+await page.waitForTimeout(1500)
 await page.getByRole('button', { name: 'ZZTEST-收纳区域', exact: true }).click()
 await page.waitForTimeout(1500)
 const afterSwitch = await page.evaluate(() => ({
@@ -121,7 +127,10 @@ check(
 check('该区域的候选被列出（含测试文件）', afterSwitch.body.includes('ZZTEST-区域-报告'), '')
 
 // 7. 移除区域
-await page.evaluate((dir) => window.api.areas.remove(dir), work)
+await page.evaluate(async () => {
+  const l = (await window.api.loc.list()).find((x) => x.name === 'ZZTEST-收纳区域')
+  if (l) await window.api.loc.remove(l.id)
+})
 await page.reload()
 await page.waitForLoadState('domcontentloaded')
 await waitUiReady(page)
@@ -129,7 +138,7 @@ await page.getByRole('button', { name: '收纳', exact: true }).click()
 await page.waitForTimeout(1200)
 st = await readBar()
 console.log('[7] 移除后区域条:', JSON.stringify(st.labels))
-check('移除后区域条不再有它', !st.labels.some((l) => l.includes('ZZTEST-收纳区域')), JSON.stringify(st.labels))
+check('移除后列表不再有它', !(await page.evaluate(() => window.api.loc.list())).some((x) => x.name === 'ZZTEST-收纳区域'))
 check('移除后磁盘文件夹仍在（移除≠删除）', existsSync(work) === true)
 
 await page.screenshot({ path: 'test-results/organize-areas.png' })

@@ -13,7 +13,7 @@ import { _electron as electron } from 'playwright'
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { dbPath } from './lib/paths.mjs'
+import { dbPath, desktopPath } from './lib/paths.mjs'
 import { waitUiReady } from './lib/wait.mjs'
 
 // 启动前先把「已钉住」清空：否则上次运行残留的面板会让右键菜单变成「关闭」，
@@ -28,7 +28,7 @@ try {
   console.log('[setup] 清空 miniPinned 失败:', String(e).slice(0, 80))
 }
 
-const parent = join(process.env.USERPROFILE, 'Desktop')
+const parent = desktopPath()
 const folderName = 'ZZTEST-文件夹面板'
 const folder = join(parent, folderName)
 rmSync(folder, { recursive: true, force: true })

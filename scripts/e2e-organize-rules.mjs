@@ -14,7 +14,7 @@ import { writeFileSync, mkdirSync, rmSync, existsSync, readdirSync } from 'node:
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { check, finish } from './lib/check.mjs'
-import { inboxPath, dbPath } from './lib/paths.mjs'
+import { inboxPath, dbPath, desktopPath } from './lib/paths.mjs'
 import { waitUiReady } from './lib/wait.mjs'
 import { DatabaseSync } from 'node:sqlite'
 
@@ -23,7 +23,7 @@ if (!process.env.DESKSTATION_DATA) {
   process.exit(2)
 }
 
-const desktop = join(process.env.USERPROFILE, 'Desktop')
+const desktop = desktopPath()
 const inbox = inboxPath()
 const work = join(process.env.TEMP ?? 'C:\\Temp', 'ZZTEST-FOLDER-整理')
 mkdirSync(inbox, { recursive: true })

@@ -46,7 +46,8 @@ CREATE TABLE IF NOT EXISTS moves (
   size       INTEGER NOT NULL DEFAULT 0,
   sha256     TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
-  undone_at  INTEGER
+  undone_at  INTEGER,
+  scope      TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS settings (
@@ -345,26 +346,49 @@ function normalizeRow(r: any): FileRow {
   }
 }
 
+/** 老库补 scope 列（新库建表时已有；重复执行安全） */
+function ensureMoveScope(db: Db): void {
+  try {
+    const cols = db.prepare("PRAGMA table_info(moves)").all() as { name: string }[]
+    if (!cols.some((c) => c.name === 'scope')) {
+      db.exec("ALTER TABLE moves ADD COLUMN scope TEXT NOT NULL DEFAULT ''")
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
 export function insertMove(
   db: Db,
-  m: { src: string; dst: string; name: string; size: number; sha256: string },
+  m: { src: string; dst: string; name: string; size: number; sha256: string; scope?: string },
 ): number {
+  ensureMoveScope(db)
   const r = db
     .prepare(
-      `INSERT INTO moves(src_path, dst_path, name, size, sha256, created_at, undone_at)
-       VALUES(?, ?, ?, ?, ?, ?, NULL)`,
+      `INSERT INTO moves(src_path, dst_path, name, size, sha256, created_at, undone_at, scope)
+       VALUES(?, ?, ?, ?, ?, ?, NULL, ?)`,
     )
-    .run(m.src, m.dst, m.name, m.size, m.sha256, Date.now())
+    .run(m.src, m.dst, m.name, m.size, m.sha256, Date.now(), m.scope ?? '')
   return Number(r.lastInsertRowid)
 }
 
-export function listMoves(db: Db, limit = 200): MoveRecord[] {
-  const rows = db
-    .prepare(
-      `SELECT id, src_path, dst_path, name, size, created_at, undone_at
-       FROM moves ORDER BY created_at DESC LIMIT ?`,
-    )
-    .all(limit) as any[]
+export function listMoves(db: Db, limit = 200, scope?: string): MoveRecord[] {
+  ensureMoveScope(db)
+  const rows = (
+    scope
+      ? db
+          .prepare(
+            `SELECT id, src_path, dst_path, name, size, created_at, undone_at, scope
+             FROM moves WHERE scope = ? ORDER BY created_at DESC LIMIT ?`,
+          )
+          .all(scope, limit)
+      : db
+          .prepare(
+            `SELECT id, src_path, dst_path, name, size, created_at, undone_at, scope
+             FROM moves ORDER BY created_at DESC LIMIT ?`,
+          )
+          .all(limit)
+  ) as any[]
   return rows.map((r) => ({
     id: r.id,
     srcPath: r.src_path,

@@ -66,6 +66,17 @@ const api = {
     },
   },
 
+  loc: {
+    list: () => ipcRenderer.invoke('loc:list'),
+    add: (name: string, source: string, inbox?: string) => ipcRenderer.invoke('loc:add', name, source, inbox),
+    rename: (id: string, name: string) => ipcRenderer.invoke('loc:rename', id, name),
+    remove: (id: string) => ipcRenderer.invoke('loc:remove', id),
+    candidates: (id: string) => ipcRenderer.invoke('loc:candidates', id),
+    organize: (id: string, only?: string[]) => ipcRenderer.invoke('loc:organize', id, only),
+    undo: (id: string) => ipcRenderer.invoke('loc:undo', id),
+    pending: (id: string) => ipcRenderer.invoke('loc:pending', id),
+  },
+
   areas: {
     list: () => ipcRenderer.invoke('areas:list'),
     add: (dir: string) => ipcRenderer.invoke('areas:add', dir),
