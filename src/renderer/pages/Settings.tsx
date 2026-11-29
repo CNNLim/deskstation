@@ -33,6 +33,16 @@ export default function Settings({ onToast }: Props): JSX.Element {
   const [s, setS] = useState<AppSettings | null>(null)
   const [paths, setPaths] = useState<{ desktop: string; dataDir: string; inbox: string } | null>(null)
   const [rules, setRules] = useState<OrganizeRules>(DEFAULT_RULES)
+  const [inboxes, setInboxes] = useState<{ id: string; name: string; path: string }[]>([])
+  const [activeId, setActiveId] = useState('')
+
+  /** 重新读收纳箱列表（新建/切换/改名/移除之后都要刷） */
+  const reloadInboxes = async (): Promise<void> => {
+    const st = await window.api.inbox.list()
+    setInboxes(st.list)
+    setActiveId(st.activeId)
+    void window.api.paths().then(setPaths)
+  }
 
   /** 保存整理规则：先更新界面，再写库 */
   const saveRules = async (next: OrganizeRules): Promise<void> => {
@@ -58,6 +68,10 @@ export default function Settings({ onToast }: Props): JSX.Element {
     setPaths(p)
     setCount(c)
     setStats(s2)
+    // 整理规则与收纳箱列表（多收纳箱 + 不整理文件夹）
+    const r = await window.api.organize.getRules()
+    setRules({ ...DEFAULT_RULES, ...r })
+    await reloadInboxes()
   }
 
   useEffect(() => {
@@ -413,11 +427,121 @@ export default function Settings({ onToast }: Props): JSX.Element {
                   <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>MB</span>
                 </div>
               </Row>
-              <Row label="收纳箱位置" desc="搬走的文件都在这里，可随时还原">
-                <span className="mono" style={{ fontSize: 11, color: 'var(--text-2)', wordBreak: 'break-all' }}>
-                  {paths?.inbox ?? '—'}
-                </span>
-              </Row>
+              </Group>
+
+              <Group>
+                <Row
+                  label="收纳箱管理"
+                  desc="可以建多个收纳箱，各自独立命名与位置。整理时搬到「当前」这个箱里"
+                >
+                  <button
+                    className="btn"
+                    onClick={async () => {
+                      const dir = await window.api.pickFolder()
+                      if (!dir) return
+                      const auto = '收纳箱 ' + (inboxes.length + 1)
+                      const r = await window.api.inbox.add(auto, dir)
+                      if (r.ok && r.id) {
+                        await window.api.inbox.setActive(r.id)
+                        await reloadInboxes()
+                      }
+                    }}
+                  >
+                    ＋ 新建收纳箱（浏览选择位置）
+                  </button>
+                </Row>
+
+                {inboxes.map((box) => (
+                  <Row key={box.id} label={box.id === activeId ? '✓ ' + box.name : box.name} desc={box.path}>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      {box.id === activeId ? (
+                        <span style={{ fontSize: 11, color: 'var(--accent)' }}>当前使用</span>
+                      ) : (
+                        <button
+                          className="btn"
+                          onClick={async () => {
+                            await window.api.inbox.setActive(box.id)
+                            await reloadInboxes()
+                          }}
+                        >
+                          切换到这里
+                        </button>
+                      )}
+                      <button
+                        className="btn"
+                        onClick={async () => {
+                          const next = window.prompt('重命名收纳箱', box.name)
+                          if (!next) return
+                          await window.api.inbox.rename(box.id, next)
+                          await reloadInboxes()
+                        }}
+                      >
+                        重命名
+                      </button>
+                      <button
+                        className="btn"
+                        title="只在列表里移除，磁盘上的文件不会删"
+                        onClick={async () => {
+                          const r = await window.api.inbox.remove(box.id)
+                          if (!r.ok) window.alert(r.error ?? '删不掉')
+                          else await reloadInboxes()
+                        }}
+                      >
+                        移除
+                      </button>
+                    </div>
+                  </Row>
+                ))}
+
+                <Row label="备份收纳箱到桌面" desc="把当前收纳箱的全部内容复制一份到桌面，卸载前可留底">
+                  <button
+                    className="btn"
+                    onClick={async () => {
+                      const r = await window.api.inbox.backupToDesktop()
+                      window.alert(r.ok ? '已备份到\n' + (r.path ?? '') : (r.error ?? '备份失败'))
+                    }}
+                  >
+                    立即备份一份
+                  </button>
+                </Row>
+              </Group>
+
+              <Group>
+                <Row
+                  label="不整理的文件夹"
+                  desc="这些文件夹里的东西一律不动；直接浏览选择，不用手打关键词"
+                >
+                  <button
+                    className="btn"
+                    onClick={async () => {
+                      const dir = await window.api.pickFolder()
+                      if (!dir) return
+                      await saveRules({ ...rules, excludeDirs: [...rules.excludeDirs, dir] })
+                    }}
+                  >
+                    ＋ 添加文件夹
+                  </button>
+                </Row>
+                {rules.excludeDirs.length === 0 && (
+                  <Row label="（还没有）" desc="默认不设置，桌面上的东西都会参与整理">
+                    <span style={{ fontSize: 11, color: 'var(--text-3)' }}>—</span>
+                  </Row>
+                )}
+                {rules.excludeDirs.map((dir, i) => (
+                  <Row key={dir} label={dir.split(/[\\/]/).pop() || dir} desc={dir}>
+                    <button
+                      className="btn"
+                      onClick={() =>
+                        void saveRules({
+                          ...rules,
+                          excludeDirs: rules.excludeDirs.filter((_, k) => k !== i),
+                        })
+                      }
+                    >
+                      不再排除
+                    </button>
+                  </Row>
+                ))}
               </Group>
             </>
           )}

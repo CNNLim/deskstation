@@ -99,6 +99,15 @@ export type Api = {
     }>
     onAuto: (cb: (s: { moved: number }) => void) => () => void
   }
+  inbox: {
+    list: () => Promise<{ list: { id: string; name: string; path: string }[]; activeId: string }>
+    add: (name: string, dir: string) => Promise<{ ok: boolean; id?: string; error?: string }>
+    rename: (id: string, name: string) => Promise<{ ok: boolean }>
+    remove: (id: string) => Promise<{ ok: boolean; error?: string }>
+    setActive: (id: string) => Promise<{ ok: boolean; error?: string }>
+    backupToDesktop: () => Promise<{ ok: boolean; path?: string; error?: string }>
+  }
+
   settings: {
     get: () => Promise<AppSettings>
     set: (k: string, v: unknown) => Promise<{ ok: boolean }>

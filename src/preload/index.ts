@@ -66,6 +66,15 @@ const api = {
     },
   },
 
+  inbox: {
+    list: () => ipcRenderer.invoke('inbox:list'),
+    add: (name: string, dir: string) => ipcRenderer.invoke('inbox:add', name, dir),
+    rename: (id: string, name: string) => ipcRenderer.invoke('inbox:rename', id, name),
+    remove: (id: string) => ipcRenderer.invoke('inbox:remove', id),
+    setActive: (id: string) => ipcRenderer.invoke('inbox:setActive', id),
+    backupToDesktop: () => ipcRenderer.invoke('inbox:backupToDesktop'),
+  },
+
   settings: {
     get: () => ipcRenderer.invoke('settings:get'),
     set: (k: string, v: unknown) => ipcRenderer.invoke('settings:set', k, v),

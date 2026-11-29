@@ -235,7 +235,7 @@ export async function applyOrganizeTo(
  *
  * 顺带保证：收纳箱里后来新增的东西不在这份清单里，卸载时不会被碰。
  */
-export function writeRestorePlan(db: Db, dir: string): void {
+export function writeRestorePlan(db: Db, dir: string, inboxPath?: string): void {
   try {
     const rows = listMoves(db, 50000).filter((r) => !r.undoneAt)
     // 写成两个平行清单：一行一个路径，行号一一对应。
@@ -249,6 +249,8 @@ export function writeRestorePlan(db: Db, dir: string): void {
     const enc = (s: string): Buffer => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(s, 'utf16le')])
     writeFileSync(join(dir, 'restore-src.txt'), enc(keep.map((i) => src[i]).join('\r\n')))
     writeFileSync(join(dir, 'restore-dst.txt'), enc(keep.map((i) => dst[i]).join('\r\n')))
+    // 卸载器需要知道「当前收纳箱在哪」才能整份备份（用户可能建了多个箱）
+    if (inboxPath) writeFileSync(join(dir, 'inbox-path.txt'), enc(inboxPath))
   } catch {
     /* 写不了清单也不能影响整理本身 */
   }

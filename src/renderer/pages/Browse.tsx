@@ -51,6 +51,10 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
   const pressTimer = useRef<number | null>(null)
   const justDraggedRef = useRef(false)
   const [previewOn, setPreviewOn] = useState(false)
+  // 多收纳箱：左栏逐个列出，右键出二级菜单
+  const [inboxes, setInboxes] = useState<{ id: string; name: string; path: string }[]>([])
+  const [activeInboxId, setActiveInboxId] = useState('')
+  const [inboxMenu, setInboxMenu] = useState<{ x: number; y: number; id: string; name: string } | null>(null)
   // 整理当前文件夹：二次确认 + 忙碌态
   const [folderArm, setFolderArm] = useState(false)
   const [folderBusy, setFolderBusy] = useState(false)
@@ -125,6 +129,10 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
     void window.api.settings.get().then((s) => {
       setLocations(parseLocations(s.sidebarLocations))
       setPreviewOn(!!(s as { previewEnabled?: boolean }).previewEnabled)
+      void window.api.inbox.list().then((st) => {
+        setInboxes(st.list)
+        setActiveInboxId(st.activeId)
+      })
       try {
         const raw = (s as { inboxGroupOrder?: string }).inboxGroupOrder
         setGroupOrder(raw ? (JSON.parse(raw) as string[]) : [])
@@ -309,6 +317,14 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
         })
       : shown.map((item, idx) => ({ kind: 'row' as const, item, idx }))
 
+  // 收纳箱二级菜单：点别处关闭
+  useEffect(() => {
+    if (!inboxMenu) return
+    const close = (): void => setInboxMenu(null)
+    window.addEventListener('mousedown', close)
+    return () => window.removeEventListener('mousedown', close)
+  }, [inboxMenu])
+
   const toggleGroup = (c: string): void =>
     setCollapsedGroups((m) => ({ ...m, [c]: !m[c] }))
 
@@ -486,7 +502,28 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
 
           <div style={{ height: 1, background: 'var(--stroke)', margin: '6px 8px' }} />
 
-          {sidebarItem('收纳箱', () => paths && setStack([paths.inbox]), !!paths && parent === paths.inbox, 0, paths?.inbox)}
+          {/* 收纳箱：可能有多个，逐个列出，右键出二级菜单可切换/新建 */}
+          {inboxes.map((box) => (
+            <button
+              key={box.id}
+              className={'side-item' + (parent === box.path ? ' active' : '')}
+              onClick={() => setStack([box.path])}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                setInboxMenu({ x: e.clientX, y: e.clientY, id: box.id, name: box.name })
+              }}
+              title={box.path + (box.id === activeInboxId ? '\n（当前整理目标）' : '')}
+              style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+            >
+              <span style={{ flex: 1, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {box.id === activeInboxId ? '● ' : ''}
+                {box.name}
+              </span>
+              {box.id === activeInboxId && (
+                <span style={{ fontSize: 9.5, color: 'var(--accent)', flexShrink: 0 }}>当前</span>
+              )}
+            </button>
+          ))}
 
           <div style={{ height: 1, background: 'var(--stroke)', margin: '6px 8px' }} />
 
@@ -1003,6 +1040,93 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
           )}
         </div>
       </section>
+
+      {/* 收纳箱右键二级菜单：切换当前整理目标 / 新建 / 备份 */}
+      {inboxMenu && (
+        <div
+          role="menu"
+          onClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.preventDefault()}
+          style={{
+            position: 'fixed',
+            left: Math.min(inboxMenu.x, 200),
+            top: inboxMenu.y,
+            zIndex: 60,
+            minWidth: 200,
+            padding: 4,
+            borderRadius: 8,
+            border: '1px solid var(--stroke)',
+            background: 'var(--bg-card)',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.18)',
+          }}
+        >
+          {[
+            [
+              '设为当前整理目标',
+              async () => {
+                await window.api.inbox.setActive(inboxMenu.id)
+                const st = await window.api.inbox.list()
+                setInboxes(st.list)
+                setActiveInboxId(st.activeId)
+                const paths2 = await window.api.paths()
+                setPaths(paths2)
+                onToast('整理时会搬到「' + inboxMenu.name + '」')
+              },
+            ],
+            [
+              '新建收纳箱（浏览选择位置）',
+              async () => {
+                const dir = await window.api.pickFolder()
+                if (!dir) return
+                const r = await window.api.inbox.add('收纳箱 ' + (inboxes.length + 1), dir)
+                if (r.ok && r.id) {
+                  await window.api.inbox.setActive(r.id)
+                  const st = await window.api.inbox.list()
+                  setInboxes(st.list)
+                  setActiveInboxId(st.activeId)
+                  setStack([dir])
+                  onToast('已新建收纳箱并切过去')
+                }
+              },
+            ],
+            [
+              '在资源管理器中打开',
+              () => void window.api.reveal(inboxMenu.id === activeInboxId ? (paths?.inbox ?? '') : inboxes.find((b) => b.id === inboxMenu.id)?.path ?? ''),
+            ],
+            [
+              '备份这个收纳箱到桌面',
+              async () => {
+                await window.api.inbox.setActive(inboxMenu.id)
+                const r = await window.api.inbox.backupToDesktop()
+                onToast(r.ok ? '已备份到桌面' : (r.error ?? '备份失败'))
+              },
+            ],
+          ].map(([label, fn]) => (
+            <button
+              key={label as string}
+              className="menu-item"
+              style={{
+                display: 'block',
+                width: '100%',
+                textAlign: 'left',
+                padding: '7px 10px',
+                borderRadius: 6,
+                fontSize: 12,
+                background: 'transparent',
+                border: 0,
+                color: 'var(--text)',
+                cursor: 'pointer',
+              }}
+              onClick={() => {
+                setInboxMenu(null)
+                void (fn as () => void | Promise<void>)()
+              }}
+            >
+              {label as string}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* 预览面板：悬停或选中文件时在右侧显示内容 */}
       {previewOn && (

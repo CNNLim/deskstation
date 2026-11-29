@@ -100,7 +100,13 @@ export type AppSettings = {
   previewEnabled: boolean
   /** 收纳箱分栏的显示顺序（类别 key 数组，用户可长按拖动调整） */
   inboxGroupOrder: string
+  /** 所有收纳箱定义，JSON：[{ id, name, path }] */
+  inboxes: string
+  /** 当前正在使用的收纳箱 id */
+  activeInbox: string
 }
+
+export const DEFAULT_INBOX_ID = 'default'
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'system',
@@ -117,6 +123,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   miniEnabled: true,
   previewEnabled: false,
   inboxGroupOrder: '',
+  inboxes: '',
+  activeInbox: DEFAULT_INBOX_ID,
 }
 
 export type SidebarLocation = { label: string; path: string }
@@ -256,6 +264,35 @@ const PROGRAM_EXT = new Set(['.exe', '.msi', '.msix', '.appx', '.dll', '.bat', '
  * 结果新装的电脑上什么都整理不了，应用等于没用。现在改成默认全收，
  * 用户自己在设置里挑出不整理的类别/名字/扩展名。
  */
+/** 一个收纳箱：可以建多个，各自独立命名与位置 */
+export type InboxDef = { id: string; name: string; path: string }
+
+/** 解析收纳箱列表；空值时给出默认收纳箱 */
+export function parseInboxes(raw: string | null | undefined, defaultPath: string): InboxDef[] {
+  const def: InboxDef = { id: DEFAULT_INBOX_ID, name: '默认收纳箱', path: defaultPath }
+  if (!raw) return [def]
+  try {
+    const arr = JSON.parse(raw)
+    if (!Array.isArray(arr)) return [def]
+    const list = arr
+      .filter((x): x is InboxDef => !!x && typeof x.path === 'string' && x.path.length > 0)
+      .map((x, i) => ({
+        id: typeof x.id === 'string' && x.id ? x.id : `inbox-${i}`,
+        name: typeof x.name === 'string' && x.name ? x.name : `收纳箱 ${i + 1}`,
+        path: x.path,
+      }))
+    // 保证默认收纳箱始终存在（用户删不掉它）
+    if (!list.some((x) => x.id === DEFAULT_INBOX_ID)) list.unshift(def)
+    return list
+  } catch {
+    return [def]
+  }
+}
+
+export function serializeInboxes(list: InboxDef[]): string {
+  return JSON.stringify(list.map((x) => ({ id: x.id, name: x.name, path: x.path })))
+}
+
 export type OrganizeRules = {
   /** 文件夹也整理 */
   organizeFolders: boolean
@@ -267,6 +304,8 @@ export type OrganizeRules = {
   excludeNames: string[]
   /** 这些扩展名不整理 */
   excludeExts: string[]
+  /** 这些文件夹里的东西一律不整理（浏览选择，不用手打关键词） */
+  excludeDirs: string[]
   /** 超过这个大小（MB）不整理；0 表示不限 */
   maxSizeMB: number
 }
@@ -277,6 +316,7 @@ export const DEFAULT_RULES: OrganizeRules = {
   organizePrograms: true,
   excludeNames: [],
   excludeExts: ['.tmp', '.part', '.crdownload', '.download'],
+  excludeDirs: [],
   maxSizeMB: 0,
 }
 
@@ -290,6 +330,7 @@ export function parseRules(raw?: string | null): OrganizeRules {
       organizePrograms: j.organizePrograms !== false,
       excludeNames: Array.isArray(j.excludeNames) ? j.excludeNames.filter((x) => typeof x === 'string') : [],
       excludeExts: Array.isArray(j.excludeExts) ? j.excludeExts.filter((x) => typeof x === 'string') : [],
+      excludeDirs: Array.isArray(j.excludeDirs) ? j.excludeDirs.filter((x) => typeof x === 'string') : [],
       maxSizeMB: typeof j.maxSizeMB === 'number' && j.maxSizeMB >= 0 ? j.maxSizeMB : 0,
     }
   } catch {
@@ -304,6 +345,7 @@ export function serializeRules(r: OrganizeRules): string {
     organizePrograms: r.organizePrograms,
     excludeNames: r.excludeNames,
     excludeExts: r.excludeExts,
+    excludeDirs: r.excludeDirs,
     maxSizeMB: r.maxSizeMB,
   })
 }
@@ -338,6 +380,18 @@ export function decideOrganize(
   const self = ctx.selfNames ?? []
   if (self.some((s) => lowerName.includes(s.toLowerCase()))) {
     return { decision: 'skip', reason: '这是本程序自己的文件' }
+  }
+
+  // 用户点名不整理的文件夹：里面的东西不搬；这个文件夹本身也不搬；
+  // 包含它的上级文件夹同样不搬（否则会连它一起带走）。
+  const norm = (s: string): string => s.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+  const selfPath = norm(f.path)
+  for (const dir of rules.excludeDirs ?? []) {
+    const d = norm(dir)
+    if (!d) continue
+    if (selfPath === d) return { decision: 'skip', reason: '这个文件夹在你设置的不整理清单里' }
+    if (selfPath.startsWith(d + '/')) return { decision: 'skip', reason: '在不整理的文件夹里面' }
+    if (d.startsWith(selfPath + '/')) return { decision: 'skip', reason: '包含了你设为不整理的文件夹，整包不动' }
   }
 
   for (const key of rules.excludeNames) {

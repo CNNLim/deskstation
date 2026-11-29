@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { join, dirname } from 'node:path'
 import os from 'node:os'
 import { basename } from 'node:path'
-import { stat } from 'node:fs/promises'
+import { stat, cp } from 'node:fs/promises'
 import type { Db } from './db'
 import {
   getSetting,
@@ -41,7 +41,8 @@ import {
   writeRestorePlan,
 } from './organize'
 import type { AppSettings, IndexState, OrganizeMode, ThemeSource, ViewMode, IconSize, IndexScope, FileRow } from '../shared/types'
-import { DEFAULT_SETTINGS, parseRules } from '../shared/types'
+import { DEFAULT_SETTINGS, DEFAULT_INBOX_ID, parseRules, parseInboxes, serializeInboxes } from '../shared/types'
+import type { InboxDef } from '../shared/types'
 import { appPaths } from './paths'
 
 export type Ctx = {
@@ -207,7 +208,7 @@ export function registerIpc(ctx: Ctx): void {
     const onlyPaths = Array.isArray(only) ? only.filter((x): x is string => typeof x === 'string') : undefined
     const r = await applyOrganize(db, paths.desktop, paths.inbox, readRules(db), onlyPaths)
     // 刷新「卸载复原清单」：卸载器照着它把文件搬回原处
-    writeRestorePlan(db, paths.dataDir)
+    writeRestorePlan(db, paths.dataDir, paths.inbox)
     return r
   })
 
@@ -221,7 +222,7 @@ export function registerIpc(ctx: Ctx): void {
     if (typeof dir !== 'string' || !dir) return { ok: false, error: '目录无效' }
     const onlyPaths = Array.isArray(only) ? only.filter((x): x is string => typeof x === 'string') : undefined
     const r = await applyOrganizeInPlace(db, dir, paths.inbox, readRules(db), onlyPaths)
-    writeRestorePlan(db, paths.dataDir)
+    writeRestorePlan(db, paths.dataDir, paths.inbox)
     for (const w of BrowserWindow.getAllWindows()) w.webContents.send('fs:changed', { dir })
     return { ok: true, ...r }
   })
@@ -234,9 +235,82 @@ export function registerIpc(ctx: Ctx): void {
     return { ok: true }
   })
 
+  // ── 收纳箱管理（可建多个，各自命名与位置）──────────────────
+  /**
+   * 切换当前收纳箱：直接改 paths.inbox。
+   * 所有使用 paths.inbox 的地方（整理目标、图标预热、文件列表）自动跟着走。
+   */
+  const applyActiveInbox = (id: string): { ok: boolean; error?: string } => {
+    const st = inboxState()
+    const found = st.list.find((x) => x.id === id)
+    if (!found) return { ok: false, error: '找不到这个收纳箱' }
+    setSetting(db, 'activeInbox', id)
+    paths.inbox = found.path
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.send('fs:changed', { dir: paths.inbox })
+    return { ok: true }
+  }
+
+  /** 读取所有收纳箱 + 当前使用哪个 */
+  const inboxState = (): { list: InboxDef[]; activeId: string } => {
+    const list = parseInboxes(getSetting(db, 'inboxes'), paths.inbox)
+    const activeId = getSetting(db, 'activeInbox') ?? DEFAULT_INBOX_ID
+    return { list, activeId: list.some((x) => x.id === activeId) ? activeId : DEFAULT_INBOX_ID }
+  }
+
+  ipcMain.handle('inbox:list', () => inboxState())
+
+  ipcMain.handle('inbox:add', async (_e, name: unknown, dir: unknown) => {
+    if (typeof dir !== 'string' || !dir) return { ok: false, error: '请先选择位置' }
+    const st = inboxState()
+    const id = `inbox-${Date.now().toString(36)}`
+    const label = typeof name === 'string' && name.trim() ? name.trim() : '新收纳箱'
+    const next = [...st.list, { id, name: label, path: dir }]
+    setSetting(db, 'inboxes', serializeInboxes(next))
+    return { ok: true, id }
+  })
+
+  ipcMain.handle('inbox:rename', (_e, id: unknown, name: unknown) => {
+    if (typeof id !== 'string' || typeof name !== 'string' || !name.trim()) return { ok: false }
+    const st = inboxState()
+    const next = st.list.map((x) => (x.id === id ? { ...x, name: name.trim() } : x))
+    setSetting(db, 'inboxes', serializeInboxes(next))
+    return { ok: true }
+  })
+
+  ipcMain.handle('inbox:remove', (_e, id: unknown) => {
+    if (typeof id !== 'string') return { ok: false }
+    if (id === DEFAULT_INBOX_ID) return { ok: false, error: '默认收纳箱不能删除' }
+    const st = inboxState()
+    // 只移除「定义」，绝不动磁盘上的文件
+    const next = st.list.filter((x) => x.id !== id)
+    setSetting(db, 'inboxes', serializeInboxes(next))
+    if (st.activeId === id) applyActiveInbox(DEFAULT_INBOX_ID)
+    return { ok: true }
+  })
+
+  ipcMain.handle('inbox:setActive', (_e, id: unknown) => {
+    if (typeof id !== 'string') return { ok: false }
+    return applyActiveInbox(id)
+  })
+
+  /** 把收纳箱内容整份复制到桌面（用户明确要求的兜底备份） */
+  ipcMain.handle('inbox:backupToDesktop', async () => {
+    const st = inboxState()
+    const cur = st.list.find((x) => x.id === st.activeId) ?? st.list[0]
+    if (!cur) return { ok: false, error: '没有可备份的收纳箱' }
+    const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '')
+    const target = join(paths.desktop, `桌面工作站-收纳箱备份-${stamp}`)
+    try {
+      await cp(cur.path, target, { recursive: true, force: true })
+      return { ok: true, path: target }
+    } catch (e) {
+      return { ok: false, error: String(e) }
+    }
+  })
+
   ipcMain.handle('organize:undoAll', async () => {
     const r = await undoAllMoves(db)
-    writeRestorePlan(db, paths.dataDir)
+    writeRestorePlan(db, paths.dataDir, paths.inbox)
     // 还原后桌面内容变了，通知所有窗口刷新
     for (const w of BrowserWindow.getAllWindows()) w.webContents.send('fs:changed', { dir: paths.desktop })
     return r
@@ -464,6 +538,8 @@ export function registerIpc(ctx: Ctx): void {
     sidebarLocations: getSetting(db, 'sidebarLocations') ?? DEFAULT_SETTINGS.sidebarLocations,
     previewEnabled: getSetting(db, 'previewEnabled') === '1',
     inboxGroupOrder: getSetting(db, 'inboxGroupOrder') ?? '',
+    inboxes: getSetting(db, 'inboxes') ?? '',
+    activeInbox: getSetting(db, 'activeInbox') ?? DEFAULT_INBOX_ID,
     miniEnabled: getSetting(db, 'miniEnabled') !== '0',
   }))
 

@@ -42,7 +42,7 @@ registerPreviewScheme()
 import { watchMany, type WatchHandle } from './watcher'
 import { getIcons, forgetIconsIn, initIconCache } from './icons'
 import type { IndexState, IndexScope, ThemeSource } from '../shared/types'
-import { profileForCores, normalizeScope } from '../shared/types'
+import { profileForCores, normalizeScope, parseInboxes, DEFAULT_INBOX_ID } from '../shared/types'
 
 let mainWindow: BrowserWindow | null = null
 const paths = appPaths(app.getPath('home'), process.env['DESKSTATION_DATA'] || undefined)
@@ -391,7 +391,7 @@ async function runAutoOrganize(): Promise<void> {
       exclude: autoSnapshot,
     })
     logOrganize(`执行完毕 mode=${modeNow} 快照=${autoSnapshot.size} 搬走=${r.moved} 跳过=${r.skipped} 失败=${r.failed}`)
-    writeRestorePlan(db, paths.dataDir)
+    writeRestorePlan(db, paths.dataDir, paths.inbox)
     if (r.moved > 0) {
       for (const w of BrowserWindow.getAllWindows()) {
         w.webContents.send('organize:auto', { moved: r.moved })
@@ -640,6 +640,14 @@ async function startApp(): Promise<void> {
     })
 
     mainWindow = createMainWindow()
+
+    // 应用上次选择的收纳箱（多收纳箱：path 一旦切换，所有整理目标自动跟着走）
+    {
+      const list = parseInboxes(getSetting(db, 'inboxes'), paths.inbox)
+      const activeId = getSetting(db, 'activeInbox') ?? DEFAULT_INBOX_ID
+      const cur = list.find((x) => x.id === activeId) ?? list[0]
+      if (cur) paths.inbox = cur.path
+    }
 
     // 预览协议：把 dspreview:// 映射到真实文件（只读、只允许真实存在的文件）
     handlePreviewProtocol()

@@ -99,6 +99,50 @@
   DetailPrint "你的数据（收纳箱、索引）保留在: $PROFILE\DeskStation"
 !macroend
 
+; 兜底：把整个收纳箱内容再复制一份到桌面。
+; 用户明确要求「卸载不能带走用户数据，得保留复原，或者在桌面复制一份收纳箱里全部内容」。
+; 复原 + 桌面备份双保险：即使某些文件因原位置被占用没能复原，桌面上也有一份完整副本。
+;
+; 注意：备份必须在「复原之前」执行，否则文件已经被搬回原处，备份就是空的（踩过这个坑）。
+; 收纳箱可能不止一个，位置由应用写在 inbox-path.txt 里；没有就用默认位置。
+!macro doBackupInboxToDesktop
+  StrCpy $R9 "$PROFILE\DeskStation\inbox"
+  IfFileExists "$PROFILE\DeskStation\data\inbox-path.txt" 0 backupHavePath
+    FileOpen $R8 "$PROFILE\DeskStation\data\inbox-path.txt" r
+    FileReadUTF16LE $R8 $R2
+    FileClose $R8
+    ; 去行尾 CR/LF
+    StrCpy $R3 $R2 1 -1
+    StrCmp $R3 "$\n" 0 +2
+      StrCpy $R2 $R2 -1
+    StrCpy $R3 $R2 1 -1
+    StrCmp $R3 "$\r" 0 +2
+      StrCpy $R2 $R2 -1
+    StrCmp $R2 "" backupHavePath
+      StrCpy $R9 $R2
+  backupHavePath:
+
+  IfFileExists "$R9\*.*" 0 backupDone
+    StrCpy $R7 "$DESKTOP\桌面工作站-收纳箱备份"
+    StrCpy $R6 "1"
+    backupPickName:
+      IfFileExists "$R7\*.*" 0 backupGo
+      StrCpy $R7 "$DESKTOP\桌面工作站-收纳箱备份-$R6"
+      IntOp $R6 $R6 + 1
+      Goto backupPickName
+    backupGo:
+    CreateDirectory "$R7"
+    ; 目的路径不要写成 "$R7\"：反斜杠紧贴引号在 NSIS 里会把引号吃掉（踩过坑）
+    nsExec::Exec '"$SYSDIR\xcopy.exe" "$R9\*.*" "$R7" /E /I /Y /Q'
+    Pop $R0
+    ; 兜底：xcopy 万一不可用，用 NSIS 原生复制再补一层
+    CopyFiles /SILENT "$R9\*.*" "$R7"
+    DetailPrint "收纳箱内容已复制到: $R7"
+  backupDone:
+!macroend
+
+; 顺序很重要：先备份（箱里东西最全），再复原
 !macro customUnInstall
+  !insertmacro doBackupInboxToDesktop
   !insertmacro doRestoreFromPlan
 !macroend
