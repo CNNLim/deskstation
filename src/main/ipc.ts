@@ -8,23 +8,7 @@ import { basename } from 'node:path'
 import { stat, cp, mkdir, readdir, rmdir } from 'node:fs/promises'
 import type { Db } from './db'
 import {
-  getSetting,
-  setSetting,
-  listMoves,
-  countFiles,
-  countDirs,
-  ftsCount,
-  upsertFiles,
-  removeMissingIn,
-  clearIndex,
-  markHidden,
-  isHiddenPath,
-  recentFiles,
-  listDir,
-  countMovesToday,
-  readRules,
-  writeRules,
-} from './db'
+  getSetting, setSetting, listMoves, countFiles, countDirs, ftsCount, upsertFiles, removeMissingIn, clearIndex, markHidden, isHiddenPath, recentFiles, listDir, countMovesToday, readRules, writeRules, } from './db'
 import { detectHidden, forgetHidden } from './hidden'
 import { getIcons, forgetIconsIn } from './icons'
 import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing } from './mini'
@@ -33,17 +17,10 @@ import { readPreview } from './preview'
 import { readDirLive } from './scanner'
 import { searchFiles, recent } from './search'
 import {
-  applyOrganize,
-  applyOrganizeTo,
-  applyOrganizeInPlace,
-  listCandidates,
-  listDesktopCandidates,
-  undoMove,
-  undoAllMoves,
-  reconcileMoves,
-  writeRestorePlan,
-} from './organize'
+  applyOrganize, applyOrganizeTo, applyOrganizeInPlace, listCandidates, listDesktopCandidates, undoMove, undoAllMoves, reconcileMoves, writeRestorePlan, } from './organize'
 import type { AppSettings, IndexState, OrganizeMode, ThemeSource, ViewMode, IconSize, IndexScope, FileRow } from '../shared/types'
+// 这几个是运行时要用到的值（不是类型），不能用 import type
+import { docCategory, CATEGORY_LABEL, parseOrgPrefs, serializeOrgPrefs } from '../shared/types'
 import {
   DEFAULT_SETTINGS,
   DEFAULT_INBOX_ID,
@@ -97,6 +74,11 @@ function readRegDefault(key: string): string {
 }
 
 /** 给 .lnk 补上它指向的程序路径：分类「软件 / 游戏」和快速启动都要用 */
+/** 某个收纳位置的整理偏好（不存在就返回默认） */
+function readPrefs(database: Db, id: string): { disabledCategories: string[]; excluded: string[] } {
+  return parseOrgPrefs(getSetting(database, 'orgPrefs:' + id))
+}
+
 function withShortcutTargets(rows: FileRow[]): FileRow[] {
   return rows.map((r) => {
     if (r.ext !== '.lnk') return r
@@ -581,11 +563,49 @@ export function registerIpc(ctx: Ctx): void {
   ipcMain.handle('loc:candidates', async (_e, id: unknown) => {
     const loc = locList().find((x) => x.id === id) ?? locFallback()
     const isDesktop = loc.id === DEFAULT_LOCATION_ID
-    return listCandidates(db, loc.source, {
+    const cands = await listCandidates(db, loc.source, {
       inboxDir: isDesktop ? loc.inbox : undefined,
       rules: readRules(db),
       mode: isDesktop ? 'inbox' : 'inplace',
     })
+    // 应用用户的自定义偏好：整类排除、逐项永不整理
+    const prefs = readPrefs(db, loc.id)
+    const off = new Set(prefs.disabledCategories)
+    const ex = new Set(prefs.excluded.map((x) => x.toLowerCase()))
+    return cands.map((c) => {
+      if (ex.has(c.path.toLowerCase())) {
+        return { ...c, decision: 'skip' as const, reason: '你设为「永不整理」' }
+      }
+      const cat = docCategory(c.ext, c.name, c.reason)
+      if (off.has(cat)) {
+        return {
+          ...c,
+          decision: 'skip' as const,
+          reason: '「' + (CATEGORY_LABEL[cat] ?? cat) + '」已被你排除',
+        }
+      }
+      return c
+    })
+  })
+
+  /** 读取某个收纳位置的整理偏好 */
+  ipcMain.handle('loc:prefs', (_e, id: unknown) => {
+    const key = typeof id === 'string' ? id : DEFAULT_LOCATION_ID
+    return readPrefs(db, key)
+  })
+
+  /** 保存整理偏好（整类排除 + 逐项永不整理） */
+  ipcMain.handle('loc:setPrefs', (_e, id: unknown, prefs: unknown) => {
+    const key = typeof id === 'string' ? id : DEFAULT_LOCATION_ID
+    const o = (prefs ?? {}) as { disabledCategories?: unknown; excluded?: unknown }
+    const disabledCategories = Array.isArray(o.disabledCategories)
+      ? o.disabledCategories.filter((x): x is string => typeof x === 'string')
+      : []
+    const excluded = Array.isArray(o.excluded)
+      ? o.excluded.filter((x): x is string => typeof x === 'string')
+      : []
+    setSetting(db, 'orgPrefs:' + key, serializeOrgPrefs({ disabledCategories, excluded }))
+    return { ok: true, disabledCategories, excluded }
   })
 
   /** 整理某个位置：候选 → 该位置自己的收纳箱（按类别分子夹） */

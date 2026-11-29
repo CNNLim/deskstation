@@ -114,6 +114,7 @@ const SUITES = [
   'e2e-organize-areas.mjs',
   'e2e-locations.mjs',
   'e2e-interaction-fixes.mjs',
+  'e2e-customize.mjs',
   'e2e-ledger-reconcile.mjs',
   'e2e-location-delete.mjs',
   'e2e-mini.mjs',

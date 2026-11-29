@@ -594,3 +594,36 @@ export function pickSearchMode(q: string): 'like' | 'fts' {
 export function toFtsQuery(q: string): string {
   return '"' + q.trim().replace(/"/g, '""') + '"'
 }
+
+/**
+ * 每个收纳位置的「整理偏好」。
+ *
+ * 用户不只是要「能整理」，还要能决定「哪些整理、哪些永远不动」：
+ *  - disabledCategories：整类排除（比如不想让任何图片进收纳箱）
+ *  - excluded：逐个文件/文件夹的「永不整理」名单（按路径，跨次运行有效）
+ */
+export type OrgPrefs = {
+  disabledCategories: string[]
+  excluded: string[]
+}
+
+export const DEFAULT_ORG_PREFS: OrgPrefs = { disabledCategories: [], excluded: [] }
+
+/** 从 settings 里的原始字符串解析；坏数据一律退回默认，不让它把界面搞崩 */
+export function parseOrgPrefs(raw?: string | null): OrgPrefs {
+  if (!raw) return { ...DEFAULT_ORG_PREFS }
+  try {
+    const o = JSON.parse(raw) as Partial<OrgPrefs>
+    const dc = Array.isArray(o.disabledCategories)
+      ? o.disabledCategories.filter((x): x is string => typeof x === 'string')
+      : []
+    const ex = Array.isArray(o.excluded) ? o.excluded.filter((x): x is string => typeof x === 'string') : []
+    return { disabledCategories: dc, excluded: ex }
+  } catch {
+    return { ...DEFAULT_ORG_PREFS }
+  }
+}
+
+export function serializeOrgPrefs(p: OrgPrefs): string {
+  return JSON.stringify({ disabledCategories: p.disabledCategories, excluded: p.excluded })
+}

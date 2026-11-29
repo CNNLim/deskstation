@@ -4,6 +4,7 @@ import { DEFAULT_RULES } from '../../shared/types'
 import ExtBadge from '../components/ExtBadge'
 import FileIcon from '../components/FileIcon'
 import { NewLocationDialog } from '../components/NewLocationDialog'
+import { OrganizeCustomizeDialog } from '../components/OrganizeCustomizeDialog'
 import {
   IconCheckAll,
   IconInbox,
@@ -72,6 +73,10 @@ export default function Organize({ onToast }: Props): JSX.Element {
   const [activeLoc, setActiveLoc] = useState('')
   const [rules, setRules] = useState<OrganizeRules>(DEFAULT_RULES)
   const [rulesOpen, setRulesOpen] = useState(false)
+  // 自定义整理范围（二级界面）：整类排除 + 逐项「永不整理」
+  const [customOpen, setCustomOpen] = useState(false)
+  const [prefDisabled, setPrefDisabled] = useState<string[]>([])
+  const [prefExcluded, setPrefExcluded] = useState<string[]>([])
   const [newOpen, setNewOpen] = useState(false)
 
   const load = useCallback(async () => {
@@ -88,6 +93,9 @@ export default function Organize({ onToast }: Props): JSX.Element {
       const target = list.some((x) => x.id === activeLoc) ? activeLoc : (list[0]?.id ?? 'desktop')
       setActiveLoc(target)
       setCands(await window.api.loc.candidates(target))
+      const pr = await window.api.loc.prefs(target)
+      setPrefDisabled(pr.disabledCategories)
+      setPrefExcluded(pr.excluded)
       setMoves(m)
     } finally {
       setLoading(false)
@@ -281,7 +289,15 @@ export default function Organize({ onToast }: Props): JSX.Element {
           <IconUndo size={14} className="icon icon--sm" />
           撤销这个位置
         </button>
-        <button className="btn btn--sm" onClick={() => setRulesOpen((v) => !v)} title="哪些整理、哪些不整理">
+        <button
+          className="btn btn--sm"
+          onClick={() => setCustomOpen(true)}
+          title="选择哪些类别/文件可以整理，哪些永远不动"
+        >
+          <IconSliders size={14} className="icon icon--sm" />
+          自定义范围
+        </button>
+        <button className="btn btn--sm" onClick={() => setRulesOpen((v) => !v)} title="快捷方式/文件夹/程序 三类总开关">
           <IconSliders size={14} className="icon icon--sm" />
           {rulesOpen ? '收起规则' : '整理规则'}
         </button>
@@ -575,6 +591,27 @@ export default function Organize({ onToast }: Props): JSX.Element {
         </div>
       </section>
       </div>
+      <OrganizeCustomizeDialog
+        open={customOpen}
+        cands={cands}
+        initialDisabled={prefDisabled}
+        initialExcluded={prefExcluded}
+        onCancel={() => setCustomOpen(false)}
+        onSave={async (p) => {
+          setCustomOpen(false)
+          const r = await window.api.loc.setPrefs(activeLoc, p)
+          if (r.ok) {
+            setPrefDisabled(r.disabledCategories)
+            setPrefExcluded(r.excluded)
+            setCands(await window.api.loc.candidates(activeLoc))
+            setSelected(new Set())
+            onToast('已保存自定义范围：' + r.disabledCategories.length + ' 类不整理、' + r.excluded.length + ' 项永不整理')
+          } else {
+            onToast('保存失败')
+          }
+        }}
+      />
+
       <NewLocationDialog
         open={newOpen}
         source=""

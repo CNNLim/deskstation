@@ -67,6 +67,9 @@ const api = {
   },
 
   loc: {
+    prefs: (id: string) => ipcRenderer.invoke('loc:prefs', id),
+    setPrefs: (id: string, p: { disabledCategories: string[]; excluded: string[] }) =>
+      ipcRenderer.invoke('loc:setPrefs', id, p),
     list: () => ipcRenderer.invoke('loc:list'),
     add: (name: string, source: string, inbox?: string) => ipcRenderer.invoke('loc:add', name, source, inbox),
     rename: (id: string, name: string) => ipcRenderer.invoke('loc:rename', id, name),
