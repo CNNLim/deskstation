@@ -1,7 +1,7 @@
 import { app, BrowserWindow, shell, nativeTheme, globalShortcut } from 'electron'
 import { join } from 'node:path'
 import { readdir, stat } from 'node:fs/promises'
-import { appendFileSync, mkdirSync } from 'node:fs'
+import { appendFileSync, mkdirSync, existsSync } from 'node:fs'
 import os from 'node:os'
 import { appPaths } from './paths'
 import {
@@ -123,15 +123,23 @@ function rootsForScope(): string[] {
       .filter(Boolean)
   }
 
+  // 注意：这里不能出现硬编码盘符/目录。换到别人的电脑（装在别的盘、没有 C:\File）
+  // 那条路径不存在还白白拖慢扫描。
   return [
     paths.desktop,
+    paths.publicDesktop, // 装好的软件快捷方式大多在公共桌面，不扫就会出现「桌面一堆图标、软件里看不到」
     join(home, 'Downloads'),
     join(home, 'Documents'),
     join(home, 'Pictures'),
     join(home, 'Videos'),
     join(home, 'Music'),
-    'C:\\File',
-  ]
+  ].filter((d) => {
+    try {
+      return existsSync(d)
+    } catch {
+      return false
+    }
+  })
 }
 
 /**

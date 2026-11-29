@@ -125,6 +125,7 @@ export function registerIpc(ctx: Ctx): void {
 
   ipcMain.handle('app:paths', () => ({
     desktop: paths.desktop,
+    publicDesktop: paths.publicDesktop,
     dataDir: paths.dataDir,
     inbox: paths.inbox,
   }))
@@ -165,6 +166,9 @@ export function registerIpc(ctx: Ctx): void {
 
   ipcMain.handle('file:list', async (_e, parent: unknown) => {
     if (typeof parent !== 'string') return { rows: [], icons: {} }
+    // 桌面是「用户桌面 + 公共桌面」的合并视图：装好的软件快捷方式大多在公共桌面，
+    // 只看用户桌面会出现「桌面上一堆图标，软件里一个都没有」。
+    const isDesktop = parent.toLowerCase() === paths.desktop.toLowerCase()
     // 浏览一律以磁盘为准：索引只用于搜索，不能拿它当目录真相，
     // 否则删掉的文件会以「幽灵行」留在界面上。
     const live = await readDirLive(parent)
@@ -179,7 +183,22 @@ export function registerIpc(ctx: Ctx): void {
     // 隐藏/系统条目：探测一次，记库，之后一律过滤
     const hidden = await detectHidden(parent)
     if (hidden.length > 0) markHidden(db, hidden)
-    const rows = withShortcutTargets(live.filter((r) => !isHiddenPath(db, r.path)))
+    let merged = live
+    if (isDesktop && existsSync(paths.publicDesktop)) {
+      // 公共桌面（所有用户共享）里的快捷方式也要显示出来
+      try {
+        const pub = await readDirLive(paths.publicDesktop)
+        const seen = new Set(live.map((r) => r.name.toLowerCase()))
+        for (const r of pub) {
+          if (r.name.toLowerCase() === 'desktop.ini') continue
+          if (seen.has(r.name.toLowerCase())) continue
+          merged = [...merged, r]
+        }
+      } catch {
+        /* 没有公共桌面就跳过 */
+      }
+    }
+    const rows = withShortcutTargets(merged.filter((r) => !isHiddenPath(db, r.path)))
 
     // 图标随列表一起返回：避免「先出列表、再一块块补图标」的视觉刷新。
     // 只取前 80 个文件（可见区域足够），其余滚动时再补。
@@ -813,8 +832,9 @@ export function registerIpc(ctx: Ctx): void {
       }
     }
 
-    // 1) 桌面 + 收纳箱（用户自己摆的）
+    // 1) 用户桌面 + 公共桌面 + 收纳箱（装好的软件快捷方式大多在公共桌面）
     await addShortcutsFrom(paths.desktop, false)
+    await addShortcutsFrom(paths.publicDesktop, false)
     await addShortcutsFrom(paths.inbox, false)
 
     // 2) 用户开始菜单 + 3) 公共开始菜单

@@ -4,6 +4,8 @@ import os from 'node:os'
 export type AppPaths = {
   home: string
   desktop: string
+  /** 所有用户共享的桌面（C:\Users\Public\Desktop），装好的软件快捷方式常在这里 */
+  publicDesktop: string
   dataRoot: string
   dataDir: string
   inbox: string
@@ -45,6 +47,7 @@ export function appPaths(
   return {
     home,
     desktop,
+    publicDesktop: path.join(process.env['PUBLIC'] ?? path.join(home, '..', 'Public'), 'Desktop'),
     dataRoot,
     dataDir,
     inbox: path.join(dataRoot, 'inbox'),

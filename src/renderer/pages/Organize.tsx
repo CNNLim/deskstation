@@ -117,11 +117,13 @@ export default function Organize({ onToast }: Props): JSX.Element {
   useEffect(() => {
     const movableNow = cands.filter((c) => c.decision === 'move').map((c) => c.path)
     setSelected((prev) => {
-      // 换位置 / 第一次：默认全选
+      // 换位置 / 第一次：默认「不勾选」。
+      // 原来默认全选，用户一点「整理勾选的」就把整个桌面搬空（出过事），
+      // 现在改成必须自己勾选，或点表头「全选」。
       if (isFirstForLoc.current) {
         isFirstForLoc.current = false
         for (const p of movableNow) seenOnce.current.add(p)
-        return new Set(movableNow)
+        return new Set()
       }
       // 同一位置内的刷新：只补新出现的，不动用户已取消的
       const next = new Set(prev)

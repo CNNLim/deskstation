@@ -16,7 +16,7 @@ export type Api = {
     sidebarCollapsed: boolean
     reduceMotion: boolean
   }
-  paths: () => Promise<{ desktop: string; dataDir: string; inbox: string }>
+  paths: () => Promise<{ desktop: string; publicDesktop: string; dataDir: string; inbox: string }>
   index: {
     state: () => Promise<IndexState>
     start: (mode?: 'auto' | 'incremental' | 'full') => Promise<IndexState>
