@@ -563,11 +563,25 @@ export function registerIpc(ctx: Ctx): void {
   ipcMain.handle('loc:candidates', async (_e, id: unknown) => {
     const loc = locList().find((x) => x.id === id) ?? locFallback()
     const isDesktop = loc.id === DEFAULT_LOCATION_ID
-    const cands = await listCandidates(db, loc.source, {
+    const opts = {
       inboxDir: isDesktop ? loc.inbox : undefined,
       rules: readRules(db),
-      mode: isDesktop ? 'inbox' : 'inplace',
-    })
+      mode: (isDesktop ? 'inbox' : 'inplace') as 'inbox' | 'inplace',
+    }
+    const cands = await listCandidates(db, loc.source, opts)
+    // 桌面位置还要带上「公共桌面」：装好的软件快捷方式大多在那里，
+    // 只扫用户桌面会出现「桌面一堆图标、软件里看不到」。
+    if (isDesktop && existsSync(paths.publicDesktop)) {
+      try {
+        const pub = await listCandidates(db, paths.publicDesktop, opts)
+        const seen = new Set(cands.map((c) => c.path.toLowerCase()))
+        for (const c of pub) {
+          if (!seen.has(c.path.toLowerCase())) cands.push(c)
+        }
+      } catch {
+        /* 没有公共桌面就跳过 */
+      }
+    }
     // 应用用户的自定义偏好：整类排除、逐项永不整理
     const prefs = readPrefs(db, loc.id)
     const off = new Set(prefs.disabledCategories)
@@ -616,10 +630,38 @@ export function registerIpc(ctx: Ctx): void {
     const rules = readRules(db)
 
     if (loc.id === DEFAULT_LOCATION_ID) {
-      const r = await applyOrganize(db, loc.source, loc.inbox, rules, onlyPaths, { scope: loc.id })
+      // 桌面位置要同时覆盖「用户桌面」和「公共桌面」：
+      // 装好的软件快捷方式大多在公共桌面，只处理用户桌面会出现
+      // 「桌面上明明有图标，就是整理不了」。
+      // 公共桌面属于所有用户，移动需要管理员权限；没权限时该文件会失败，
+      // 失败数如实返回，不会静默吞掉。
+      const chosen = onlyPaths && onlyPaths.length > 0 ? onlyPaths : undefined
+      const pubPrefix = (paths.publicDesktop + '\\').toLowerCase()
+      const fromPub = chosen ? chosen.filter((x) => x.toLowerCase().startsWith(pubPrefix)) : []
+      const fromUser = chosen ? chosen.filter((x) => !x.toLowerCase().startsWith(pubPrefix)) : undefined
+
+      const rUser = await applyOrganize(db, loc.source, loc.inbox, rules, fromUser, { scope: loc.id })
+
+      let rPub = { moved: 0, failed: 0, skipped: 0 }
+      if (fromPub.length > 0 && existsSync(paths.publicDesktop)) {
+        try {
+          rPub = await applyOrganize(db, paths.publicDesktop, loc.inbox, rules, fromPub, {
+            scope: loc.id,
+          })
+        } catch {
+          rPub = { moved: 0, failed: fromPub.length, skipped: 0 }
+        }
+      }
+
       writeRestorePlan(db, paths.dataDir, paths.inbox)
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send('fs:changed', { dir: loc.source })
-      return { ok: true, ...r, inbox: loc.inbox }
+      return {
+        ok: true,
+        moved: rUser.moved + rPub.moved,
+        failed: rUser.failed + rPub.failed,
+        skipped: rUser.skipped + rPub.skipped,
+        inbox: loc.inbox,
+      }
     }
 
     // 非桌面位置：搬进该位置自己的收纳箱（<文件夹>\收纳箱），按类别再分子夹
@@ -844,7 +886,10 @@ export function registerIpc(ctx: Ctx): void {
         const rows = await readDirLive(dir)
         for (const r of rows) {
           if (r.isDir) continue
-          if (!['.lnk', '.url'].includes(r.ext)) continue
+          const isShortcut = ['.lnk', '.url', '.appref-ms'].includes(r.ext)
+          // 桌面上直接放着的 .exe 也是可启动的软件，但安装程序不算
+          const isProgram = r.ext === '.exe' && !/setup|install|安装|卸载|uninst/i.test(r.name)
+          if (!isShortcut && !isProgram) continue
           found.push(r)
         }
       } catch {

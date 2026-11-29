@@ -47,7 +47,10 @@ export function appPaths(
   return {
     home,
     desktop,
-    publicDesktop: path.join(process.env['PUBLIC'] ?? path.join(home, '..', 'Public'), 'Desktop'),
+    // 隔离运行时公共桌面也指向沙盒，绝不碰真实公共桌面
+    publicDesktop: dataRootOverride
+      ? path.join(dataRoot, 'PublicDesktop')
+      : path.join(process.env['PUBLIC'] ?? path.join(home, '..', 'Public'), 'Desktop'),
     dataRoot,
     dataDir,
     inbox: path.join(dataRoot, 'inbox'),
