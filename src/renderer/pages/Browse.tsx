@@ -43,6 +43,17 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
   // 初始值直接取同步快照：避免「先按默认 list 画一遍，设置异步到达后再跳成图标视图」
   const [view, setView] = useState<ViewMode>(boot.viewMode ?? 'list')
   const [iconSize, setIconSize] = useState<IconSize>(boot.iconSize ?? 'md')
+  /**
+   * 文件列表排序。默认「修改时间 新 → 旧」：
+   * 用户最常找的是刚刚下载/改过的文件，按时间倒序最顺手。
+   * 文件夹始终排在前面（和资源管理器一致），组内再按所选方式排。
+   */
+  const [fileSort, setFileSort] = useState<'mtime' | 'name' | 'size' | 'type'>(
+    (boot as { fileSort?: 'mtime' | 'name' | 'size' | 'type' }).fileSort ?? 'mtime',
+  )
+  const [fileSortDesc, setFileSortDesc] = useState<boolean>(
+    (boot as { fileSortDesc?: boolean }).fileSortDesc ?? true,
+  )
   const [collapsed, setCollapsed] = useState(boot.sidebarCollapsed)
   const collapsedRef = useRef(boot.sidebarCollapsed)
   const [locations, setLocations] = useState<SidebarLocation[]>([])
@@ -277,9 +288,39 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
     onToast('路径已复制')
   }
 
+  // 记住排序方式（下次打开还是这个顺序）
+  const sortTouched = useRef(false)
+  useEffect(() => {
+    if (!sortTouched.current) return
+    void window.api.settings.set('browseSort', fileSort + (fileSortDesc ? ':desc' : ':asc'))
+  }, [fileSort, fileSortDesc])
+
   const back = (): void => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s))
 
-  const shown = items.slice(0, ROW_CAP)
+  /**
+   * 先排序再截断。
+   * 文件夹优先（资源管理器习惯），同类里按所选字段；
+   * 默认按修改时间倒序，保证「最近改过的在最上面」。
+   */
+  const sorted = useMemo(() => {
+    const cmp = (a: FileRow | SearchHit, b: FileRow | SearchHit): number => {
+      if (a.isDir !== b.isDir) return a.isDir ? -1 : 1
+      let r = 0
+      if (fileSort === 'name') {
+        r = a.name.localeCompare(b.name, 'zh-Hans-CN', { numeric: true })
+      } else if (fileSort === 'size') {
+        r = (a.size ?? 0) - (b.size ?? 0)
+      } else if (fileSort === 'type') {
+        r = (a.ext ?? '').localeCompare(b.ext ?? '') || a.name.localeCompare(b.name, 'zh-Hans-CN', { numeric: true })
+      } else {
+        r = (a.mtime ?? 0) - (b.mtime ?? 0)
+      }
+      return fileSortDesc ? -r : r
+    }
+    return [...items].sort(cmp)
+  }, [items, fileSort, fileSortDesc])
+
+  const shown = sorted.slice(0, ROW_CAP)
   const g = GRID[iconSize]
   const isDesktop = !!paths && parent === paths.desktop
   const isInbox = !!paths && parent === paths.inbox
@@ -664,6 +705,29 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
           >
             {query.trim() ? `搜索：${query.trim()}` : parent ?? '—'}
           </div>
+
+          {/* 排序：默认按修改时间，最近改过的在最上面 */}
+          <select
+            className="field"
+            value={fileSort + (fileSortDesc ? ':desc' : ':asc')}
+            onChange={(e) => {
+              const [k, dir] = e.target.value.split(':')
+              sortTouched.current = true
+              setFileSort(k as 'mtime' | 'name' | 'size' | 'type')
+              setFileSortDesc(dir === 'desc')
+            }}
+            aria-label="排序方式"
+            title="文件排序方式"
+            style={{ fontSize: 11.5, padding: '3px 6px', width: 138, flexShrink: 0 }}
+          >
+            <option value="mtime:desc">修改时间 新 → 旧</option>
+            <option value="mtime:asc">修改时间 旧 → 新</option>
+            <option value="name:asc">名称 A → Z</option>
+            <option value="name:desc">名称 Z → A</option>
+            <option value="size:desc">大小 大 → 小</option>
+            <option value="size:asc">大小 小 → 大</option>
+            <option value="type:asc">类型</option>
+          </select>
 
           <div
             style={{

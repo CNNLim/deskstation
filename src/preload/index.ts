@@ -11,6 +11,8 @@ const api = {
     iconSize: 'sm' | 'md' | 'lg'
     sidebarCollapsed: boolean
     reduceMotion: boolean
+    fileSort?: 'mtime' | 'name' | 'size' | 'type'
+    fileSortDesc?: boolean
   },
 
   paths: () => ipcRenderer.invoke('app:paths'),

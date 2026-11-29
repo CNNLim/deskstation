@@ -114,6 +114,13 @@ export function registerIpc(ctx: Ctx): void {
       iconSize: (getSetting(db, 'iconSize') as IconSize) ?? 'md',
       sidebarCollapsed: getSetting(db, 'sidebarCollapsed') === '1',
       reduceMotion: getSetting(db, 'reduceMotion') === '1',
+      // 浏览页排序（默认按修改时间倒序）
+      ...(() => {
+        const raw = getSetting(db, 'browseSort') ?? 'mtime:desc'
+        const [k, dir] = raw.split(':')
+        const key = ['mtime', 'name', 'size', 'type'].includes(k ?? '') ? k : 'mtime'
+        return { fileSort: key, fileSortDesc: dir !== 'asc' }
+      })(),
     }
   })
 
@@ -1104,6 +1111,12 @@ export function registerIpc(ctx: Ctx): void {
       const v = value as ThemeSource
       applyThemeSource(v)
       setSetting(db, 'theme', v)
+      return { ok: true }
+    }
+    if (key === 'browseSort') {
+      const v = String(value)
+      if (!/^(mtime|name|size|type):(asc|desc)$/.test(v)) return { ok: false }
+      setSetting(db, 'browseSort', v)
       return { ok: true }
     }
     if (key === 'organizeSort') {
