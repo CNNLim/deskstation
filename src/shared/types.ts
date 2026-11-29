@@ -55,6 +55,12 @@ export type ArchiveLocation = {
   source: string
   /** 整理后文件进这里 */
   inbox: string
+  /**
+   * 这个收纳箱是不是「我们替用户建的」。
+   * true = 默认建在 <来源>收纳箱 下，删除收纳箱时可以连这个空文件夹一起删；
+   * false = 用户自己指定的现成文件夹，只从列表移除，绝不删文件夹。
+   */
+  owned?: boolean
 }
 
 export const DEFAULT_LOCATION_ID = 'desktop'
@@ -64,18 +70,28 @@ export function defaultLocation(defaultInbox: string, desktop: string): ArchiveL
   return { id: DEFAULT_LOCATION_ID, name: '桌面', source: desktop, inbox: defaultInbox }
 }
 
+/** 这个收纳箱是不是「我们按 <来源>\收纳箱 建的」 */
+export function isDefaultBoxFor(source: string, inbox: string): boolean {
+  if (!source || !inbox) return false
+  const norm = (s: string): string => s.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+  return norm(inbox) === norm(source) + '/收纳箱'
+}
+
 export function parseLocations2(raw: string | null | undefined, fallback: ArchiveLocation): ArchiveLocation[] {
   if (!raw) return [fallback]
   try {
     const arr = JSON.parse(raw)
     if (!Array.isArray(arr)) return [fallback]
-    const list = arr
+    const list: ArchiveLocation[] = arr
       .filter((x): x is ArchiveLocation => !!x && typeof x.source === 'string' && typeof x.inbox === 'string')
       .map((x, i) => ({
         id: typeof x.id === 'string' && x.id ? x.id : `loc-${i}`,
         name: typeof x.name === 'string' && x.name ? x.name : `收纳 ${i + 1}`,
         source: x.source,
         inbox: x.inbox,
+        // 老版本建的位置没有 owned 字段，但它一定是我们按「<来源>\收纳箱」建的；
+        // 这里按路径形状回填，否则用户自己建的自定义收纳箱会删不掉。
+        owned: x.owned === true || isDefaultBoxFor(x.source, x.inbox),
       }))
     if (!list.some((x) => x.id === DEFAULT_LOCATION_ID)) list.unshift(fallback)
     return list
@@ -85,7 +101,9 @@ export function parseLocations2(raw: string | null | undefined, fallback: Archiv
 }
 
 export function serializeLocations2(list: ArchiveLocation[]): string {
-  return JSON.stringify(list.map((x) => ({ id: x.id, name: x.name, source: x.source, inbox: x.inbox })))
+  return JSON.stringify(
+    list.map((x) => ({ id: x.id, name: x.name, source: x.source, inbox: x.inbox, owned: x.owned === true })),
+  )
 }
 
 export type ThemeSource = 'light' | 'dark' | 'system'

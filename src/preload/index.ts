@@ -71,6 +71,12 @@ const api = {
     add: (name: string, source: string, inbox?: string) => ipcRenderer.invoke('loc:add', name, source, inbox),
     rename: (id: string, name: string) => ipcRenderer.invoke('loc:rename', id, name),
     remove: (id: string) => ipcRenderer.invoke('loc:remove', id),
+    delete: (id: string) => ipcRenderer.invoke('loc:delete', id),
+    onChanged: (cb: () => void) => {
+      const h = (): void => cb()
+      ipcRenderer.on('loc:changed', h)
+      return () => ipcRenderer.removeListener('loc:changed', h)
+    },
     candidates: (id: string) => ipcRenderer.invoke('loc:candidates', id),
     organize: (id: string, only?: string[]) => ipcRenderer.invoke('loc:organize', id, only),
     undo: (id: string) => ipcRenderer.invoke('loc:undo', id),

@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { join, dirname } from 'node:path'
 import os from 'node:os'
 import { basename } from 'node:path'
-import { stat, cp, mkdir } from 'node:fs/promises'
+import { stat, cp, mkdir, readdir, rmdir } from 'node:fs/promises'
 import type { Db } from './db'
 import {
   getSetting,
@@ -406,7 +406,10 @@ export function registerIpc(ctx: Ctx): void {
     } catch (e) {
       return { ok: false, error: '建收纳箱失败：' + String(e) }
     }
-    locSave([...list, { id, name: label, source, inbox: box }])
+    // 默认收纳箱（<来源>\收纳箱）是我们替用户建的，删除收纳箱时可以连空文件夹一起删；
+    // 用户自己指定的现成文件夹则 owned=false，只从列表移除，绝不删文件夹。
+    const owned = !(typeof inbox === 'string' && inbox)
+    locSave([...list, { id, name: label, source, inbox: box, owned }])
     return { ok: true, id, inbox: box }
   })
 
@@ -414,6 +417,86 @@ export function registerIpc(ctx: Ctx): void {
     if (typeof id !== 'string' || typeof name !== 'string' || !name.trim()) return { ok: false }
     locSave(locList().map((x) => (x.id === id ? { ...x, name: name.trim() } : x)))
     return { ok: true }
+  })
+
+  /** 自底向上删掉空目录；返回是否删到了整个根目录。有内容的目录绝不碰。 */
+  const removeEmptyTree = async (root: string): Promise<boolean> => {
+    const walk = async (dir: string): Promise<boolean> => {
+      let entries
+      try {
+        entries = await readdir(dir, { withFileTypes: true })
+      } catch {
+        return false
+      }
+      let empty = true
+      for (const e of entries) {
+        if (e.isDirectory()) {
+          const gone = await walk(join(dir, e.name))
+          if (!gone) empty = false
+        } else {
+          empty = false
+        }
+      }
+      if (!empty) return false
+      try {
+        await rmdir(dir)
+        return true
+      } catch {
+        return false
+      }
+    }
+    return walk(root)
+  }
+
+  ipcMain.handle('loc:delete', async (_e, id: unknown) => {
+    if (typeof id !== 'string') return { ok: false, error: '参数不对' }
+    if (id === DEFAULT_LOCATION_ID) return { ok: false, error: '桌面位置不能删除' }
+    const list = locList()
+    const loc = list.find((x) => x.id === id)
+    if (!loc) return { ok: false, error: '这个收纳位置已经不存在了' }
+
+    // 第一步：把还在收纳箱里的文件全部还原回原位置。
+    // 只要有一个没还原成功就不删任何东西 —— 用户数据优先。
+    await reconcileMoves(db)
+    const before = listMoves(db, 5000, id).filter((m) => !m.undoneAt).length
+    if (before > 0) {
+      const r = await undoAllMoves(db, id)
+      if (r.failed > 0) {
+        return {
+          ok: false,
+          error: `还有 ${r.failed} 个文件没能还原（可能原位置已有同名文件），先处理它们再删除`,
+          restored: r.restored,
+          failed: r.failed,
+        }
+      }
+    }
+
+    // 第二步：只删「我们建的那种收纳箱」里的空文件夹；有内容一律保留。
+    let removedFolder = false
+    let keptFolder: string | null = null
+    if (loc.owned) {
+      // 递归只删空目录：还原后「文档/图片」等分类子夹会留下空壳，一并清掉；
+      // 只要里面还有任何文件，这个目录就保留，绝不删除用户数据。
+      const cleared = await removeEmptyTree(loc.inbox)
+      removedFolder = cleared
+      if (!cleared) keptFolder = loc.inbox
+    } else {
+      keptFolder = loc.inbox
+    }
+
+    // 第三步：从列表移除定义
+    locSave(list.filter((x) => x.id !== id))
+    for (const w of BrowserWindow.getAllWindows()) {
+      w.webContents.send('loc:changed', {})
+      w.webContents.send('fs:changed', { dir: loc.source })
+    }
+    return {
+      ok: true,
+      restored: before,
+      removedFolder,
+      keptFolder,
+      owned: !!loc.owned,
+    }
   })
 
   ipcMain.handle('loc:remove', (_e, id: unknown) => {

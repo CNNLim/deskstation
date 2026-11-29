@@ -104,6 +104,16 @@ export type Api = {
     add: (name: string, source: string, inbox?: string) => Promise<{ ok: boolean; id?: string; inbox?: string; error?: string }>
     rename: (id: string, name: string) => Promise<{ ok: boolean }>
     remove: (id: string) => Promise<{ ok: boolean; error?: string }>
+    delete: (id: string) => Promise<{
+      ok: boolean
+      error?: string
+      restored?: number
+      failed?: number
+      removedFolder?: boolean
+      keptFolder?: string | null
+      owned?: boolean
+    }>
+    onChanged: (cb: () => void) => () => void
     candidates: (id: string) => Promise<
       { path: string; name: string; ext: string; size: number; mtime: number; decision: 'move' | 'skip'; reason: string }[]
     >

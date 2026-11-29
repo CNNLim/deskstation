@@ -57,6 +57,8 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
   // 收纳位置：名称 + 来源文件夹 + 自己的收纳箱，左栏逐个列出
   const [archives, setArchives] = useState<ArchiveLocation[]>([])
   const [locMenu, setLocMenu] = useState<{ x: number; y: number; loc: ArchiveLocation } | null>(null)
+  // 删除收纳箱的二次确认（4 秒内再点才算）
+  const [delArm, setDelArm] = useState<string | null>(null)
   const [newLocOpen, setNewLocOpen] = useState(false)
   const [newLocSource, setNewLocSource] = useState('')
   // 整理当前文件夹：二次确认 + 忙碌态
@@ -317,6 +319,21 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
           ]
         })
       : shown.map((item, idx) => ({ kind: 'row' as const, item, idx }))
+
+  // 收纳位置变化（新建/删除/重命名/整理后）：侧栏自动刷新，不用手动点
+  useEffect(() => {
+    const off = window.api.loc.onChanged(() => {
+      void window.api.loc.list().then(setArchives)
+    })
+    return off
+  }, [])
+
+  // 二次确认 4 秒后自动解除，避免误点
+  useEffect(() => {
+    if (!delArm) return
+    const timer = window.setTimeout(() => setDelArm(null), 4000)
+    return () => window.clearTimeout(timer)
+  }, [delArm])
 
   // 收纳位置二级菜单：点别处关闭
   useEffect(() => {
@@ -1120,14 +1137,46 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
             className="menu-item menu-item--danger"
             onClick={async () => {
               const loc = locMenu.loc
+              // 两步确认：第一次只「上膛」，4 秒内再点才真删
+              if (delArm !== loc.id) {
+                setDelArm(loc.id)
+                onToast('再点一次确认删除「' + loc.name + '」')
+                return
+              }
+              setDelArm(null)
+              setLocMenu(null)
+              const r = await window.api.loc.delete(loc.id)
+              if (!r.ok) {
+                onToast(r.error ?? '删除失败')
+              } else if (r.removedFolder) {
+                onToast('已删除收纳箱「' + loc.name + '」，文件都还原了')
+              } else if (r.keptFolder) {
+                onToast('已从列表移除；文件夹里还有内容，已原样保留')
+              } else {
+                onToast('已删除')
+              }
+              setArchives(await window.api.loc.list())
+            }}
+          >
+            <IconTrash size={15} />
+            删除收纳箱
+            <span className="menu-item__hint">
+              {delArm === locMenu.loc.id ? '再点确认' : '先还原文件，再删空盒'}
+            </span>
+          </button>
+
+          <button
+            className="menu-item"
+            onClick={async () => {
+              const loc = locMenu.loc
               setLocMenu(null)
               const r = await window.api.loc.remove(loc.id)
               if (!r.ok) onToast(r.error ?? '移除失败')
               else setArchives(await window.api.loc.list())
             }}
           >
-            <IconTrash size={15} />
-            从列表移除
+            <IconFolder size={15} />
+            只从列表移除
             <span className="menu-item__hint">不删文件</span>
           </button>
         </div>
