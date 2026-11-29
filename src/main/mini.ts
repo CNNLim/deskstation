@@ -150,7 +150,10 @@ export function openPanel(ctx: Ctx, folder?: string): BrowserWindow {
     },
   })
 
-  win.setAlwaysOnTop(true, 'floating')
+  // 「总在最上方」可在小窗右键菜单里开关（默认开）。
+  // 有些用户需要让它被其他窗口盖住，硬编码置顶会一直挡着别人。
+  // 创建时直接读设置（默认置顶，用户可在右键菜单里关掉）
+  win.setAlwaysOnTop(getSetting(ctx.db, 'miniOnTop:' + key) !== '0', 'floating')
   win.setVisibleOnAllWorkspaces(true)
   win.setMenuBarVisibility(false)
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -210,7 +213,26 @@ export function listPanels(): { key: string; visible: boolean; window: BrowserWi
     .map(([key, window]) => ({ key, visible: window.isVisible(), window }))
 }
 
+/**
+ * 小窗显示时重新应用一次「总在最上方」。
+ * 主窗口被激活（点击、Alt+Tab）之后，floating 层级的小窗会退到后面，
+ * 表现就是「小窗被别的窗口挡住了」。每次 show 都重新抬一次。
+ */
+export function reassertOnTop(key: string): void {
+  const w = getMiniWindow(key)
+  if (!w || w.isDestroyed() || !stateCtx) return
+  if (!isPinnedTop(stateCtx.db, key)) return
+  w.setAlwaysOnTop(true, 'floating')
+  w.moveTop()
+}
+
 export function showPanel(key = ''): void {
+  // 先按设置把置顶层级抬起来，再显示（避免显示出来立刻被主窗口盖住）
+  try {
+    reassertOnTop(key)
+  } catch {
+    /* 抬不起来就按原样显示 */
+  }
   const w = getMiniWindow(key)
   if (!w) return
   if (w.isMinimized()) w.restore()
@@ -236,6 +258,23 @@ export function togglePanel(key = ''): boolean {
   }
   showPanel(key)
   return true
+}
+
+/** 这个小窗是否「总在最上方」（默认 true，用户可关掉） */
+export function isPinnedTop(db: Db, key: string): boolean {
+  return getSetting(db, 'miniOnTop:' + keyOf(key)) !== '0'
+}
+
+/** 切换「总在最上方」：立即作用到窗口并持久化，返回生效后的状态 */
+export function setPinnedTop(db: Db, key: string, on: boolean): boolean {
+  setSetting(db, 'miniOnTop:' + keyOf(key), on ? '1' : '0')
+  const w = getMiniWindow(key)
+  if (w && !w.isDestroyed()) {
+    // 'floating' 让它在普通窗口之上，但不会盖住全屏应用
+    w.setAlwaysOnTop(on, 'floating')
+    return w.isAlwaysOnTop()
+  }
+  return on
 }
 
 /** 关闭某个面板并从「已钉住」列表里移除 */

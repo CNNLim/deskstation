@@ -197,6 +197,8 @@ export type Api = {
       userSized?: boolean
     }>
     hide: (key?: string) => Promise<{ ok: boolean }>
+    onTop: (key?: string) => Promise<boolean>
+    setOnTop: (key: string, on: boolean) => Promise<boolean>
     show: (key?: string) => Promise<{ ok: boolean }>
     fit: (key: string, h: number) => Promise<{ ok: boolean; height?: number }>
     openInMain: (p?: string) => Promise<{ ok: boolean }>

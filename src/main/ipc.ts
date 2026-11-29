@@ -11,7 +11,7 @@ import {
   getSetting, setSetting, listMoves, countFiles, countDirs, ftsCount, upsertFiles, removeMissingIn, clearIndex, markHidden, isHiddenPath, recentFiles, listDir, countMovesToday, readRules, writeRules, } from './db'
 import { detectHidden, forgetHidden } from './hidden'
 import { getIcons, forgetIconsIn } from './icons'
-import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing } from './mini'
+import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop } from './mini'
 import { trayInfo } from './tray'
 import { readPreview } from './preview'
 import { readDirLive } from './scanner'
@@ -509,7 +509,7 @@ export function registerIpc(ctx: Ctx): void {
     // 默认收纳文件夹允许「清空并还原」，但不允许从列表移除（它承载桌面收纳）
     if (id === DEFAULT_LOCATION_ID) {
       await reconcileMoves(db)
-      const r = await undoAllMoves(db)
+      const r = await undoAllMoves(db, undefined, paths.desktop)
       let removedFolder = false
       if (r.failed === 0) {
         const cleared = await removeEmptyTree(paths.inbox)
@@ -540,7 +540,7 @@ export function registerIpc(ctx: Ctx): void {
     await reconcileMoves(db)
     const before = listMoves(db, 5000, id).filter((m) => !m.undoneAt).length
     if (before > 0) {
-      const r = await undoAllMoves(db, id)
+      const r = await undoAllMoves(db, id, paths.desktop)
       if (r.failed > 0) {
         return {
           ok: false,
@@ -723,7 +723,7 @@ export function registerIpc(ctx: Ctx): void {
   ipcMain.handle('loc:undo', async (_e, id: unknown) => {
     if (typeof id !== 'string') return { ok: false }
     const loc = locList().find((x) => x.id === id) ?? locFallback()
-    const r = await undoAllMoves(db, loc.id)
+    const r = await undoAllMoves(db, loc.id, paths.desktop)
     writeRestorePlan(db, paths.dataDir, paths.inbox)
     for (const w of BrowserWindow.getAllWindows()) w.webContents.send('fs:changed', { dir: loc.source })
     return r
@@ -747,7 +747,7 @@ export function registerIpc(ctx: Ctx): void {
 
   ipcMain.handle('organize:undoAll', async () => {
     await reconcileMoves(db)
-    const r = await undoAllMoves(db)
+    const r = await undoAllMoves(db, undefined, paths.desktop)
     writeRestorePlan(db, paths.dataDir, paths.inbox)
     // 还原后桌面内容变了，通知所有窗口刷新
     for (const w of BrowserWindow.getAllWindows()) w.webContents.send('fs:changed', { dir: paths.desktop })
@@ -762,7 +762,7 @@ export function registerIpc(ctx: Ctx): void {
 
   ipcMain.handle('organize:undo', async (_e, id: unknown) => {
     if (typeof id !== 'number') return { ok: false, error: '记录无效' }
-    return undoMove(db, id)
+    return undoMove(db, id, paths.desktop)
   })
 
   /**
@@ -826,6 +826,18 @@ export function registerIpc(ctx: Ctx): void {
       apps = []
     }
     return { mode: 'default', recent, apps: apps.slice(0, 6), todayMoved, userSized }
+  })
+
+  /** 小窗「总在最上方」：读当前状态 */
+  ipcMain.handle('mini:onTop', (_e, key: unknown) => {
+    const k = typeof key === 'string' ? key : ''
+    return isPinnedTop(db, k)
+  })
+
+  /** 小窗「总在最上方」：设置并立即生效 */
+  ipcMain.handle('mini:setOnTop', (_e, key: unknown, on: unknown) => {
+    const k = typeof key === 'string' ? key : ''
+    return setPinnedTop(db, k, on === true)
   })
 
   ipcMain.handle('mini:hide', (_e, key?: unknown) => {

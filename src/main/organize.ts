@@ -342,6 +342,8 @@ export async function reconcileMoves(db: Db): Promise<number> {
 export async function undoAllMoves(
   db: Db,
   scope?: string,
+  /** 兜底目录：写不回原位置时放到这里（隔离运行时是沙盒桌面） */
+  userDesktop?: string,
 ): Promise<{ ok: boolean; restored: number; failed: number; skipped: { name: string; reason: string }[] }> {
   // scope 有值 = 只撤销这个收纳位置的整理
   const rows = scope ? listMoves(db, 5000, scope) : listMoves(db, 5000)
@@ -351,7 +353,7 @@ export async function undoAllMoves(
   const skipped: { name: string; reason: string }[] = []
 
   for (const rec of pending) {
-    const r = await undoMove(db, rec.id)
+    const r = await undoMove(db, rec.id, userDesktop)
     if (r.ok) {
       restored++
     } else {
@@ -364,7 +366,12 @@ export async function undoAllMoves(
 }
 
 /** 单条还原 */
-export async function undoMove(db: Db, id: number): Promise<{ ok: boolean; error?: string }> {
+export async function undoMove(
+  db: Db,
+  id: number,
+  /** 兜底目录：写不回原位置时放到这里（隔离运行时是沙盒桌面） */
+  userDesktop?: string,
+): Promise<{ ok: boolean; error?: string }> {
   const rows = listMoves(db, 1000)
   const rec = rows.find((r) => r.id === id)
   if (!rec) return { ok: false, error: '找不到这条记录' }
@@ -403,7 +410,9 @@ export async function undoMove(db: Db, id: number): Promise<{ ok: boolean; error
        * 兜底：复制到「你的桌面」同名文件旁边，并把这条记录标记为已还原，
        * 同时把「本来该回哪」写进返回值，界面上明确告诉用户。
        */
-      const fallback = await tryRestoreToUserDesktop(rec)
+      const fallback = userDesktop
+        ? await tryRestoreToUserDesktop(rec, userDesktop)
+        : null
       if (fallback) {
         try {
           await unlink(rec.dstPath)
@@ -428,13 +437,12 @@ export async function undoMove(db: Db, id: number): Promise<{ ok: boolean; error
  * 还原兜底：把收纳箱里的文件复制到「用户桌面」。
  * 只在写回原位置失败时调用，保证文件始终能被用户拿到。
  */
-async function tryRestoreToUserDesktop(rec: {
-  dstPath: string
-  name: string
-}): Promise<string | null> {
+async function tryRestoreToUserDesktop(
+  rec: { dstPath: string; name: string },
+  userDesktop: string,
+): Promise<string | null> {
   try {
-    const home = os.homedir()
-    const desk = path.join(home, 'Desktop')
+    const desk = userDesktop
     await mkdir(desk, { recursive: true })
     const target = path.join(desk, rec.name)
     if (existsSync(target)) return null

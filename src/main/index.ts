@@ -33,6 +33,8 @@ import {
   saveBoundsNow as saveMiniBoundsNow,
   openPanel,
   pinnedFolders as readPinnedFolders,
+  reassertOnTop,
+  listPanels as readPanelsForTop,
 } from './mini'
 import { createTray, refreshTray, destroyTray, hasTray, type TrayCtx } from './tray'
 import { registerPreviewScheme, handlePreviewProtocol } from './preview'
@@ -492,6 +494,20 @@ export function createMainWindow(): BrowserWindow {
   return win
 }
 
+/**
+ * 把「总在最上方」的小窗重新抬起来。
+ * 主窗口被激活后，floating 层级的小窗会退到它下面 —— 用户看到的就是「小窗被挡住」。
+ */
+function keepMiniOnTop(): void {
+  try {
+    for (const p of readPanelsForTop()) {
+      if (p.key) reassertOnTop(p.key)
+    }
+  } catch {
+    /* 没有小窗就算了 */
+  }
+}
+
 /** 主界面：关掉只是收起来，不退出——托盘里还能叫回来 */
 function showMainWindow(): void {
   if (!mainWindow || mainWindow.isDestroyed()) {
@@ -501,6 +517,8 @@ function showMainWindow(): void {
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show()
   mainWindow.focus()
+  // 主窗口刚被抬到前面，把「总在最上方」的小窗再抬一次
+  keepMiniOnTop()
 }
 
 /** 收纳相关事件写日志：出问题时能回溯「谁在什么时候搬了什么」 */

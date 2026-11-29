@@ -126,6 +126,8 @@ const api = {
   mini: {
     data: (key?: string) => ipcRenderer.invoke('mini:data', key ?? ''),
     hide: (key?: string) => ipcRenderer.invoke('mini:hide', key ?? ''),
+    onTop: (key?: string) => ipcRenderer.invoke('mini:onTop', key ?? ''),
+    setOnTop: (key: string, on: boolean) => ipcRenderer.invoke('mini:setOnTop', key, on),
     show: (key?: string) => ipcRenderer.invoke('mini:show', key ?? ''),
     fit: (key: string, h: number) => ipcRenderer.invoke('mini:fit', key, h),
     openInMain: (p?: string) => ipcRenderer.invoke('mini:openMain', p),

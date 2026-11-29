@@ -29,6 +29,8 @@ export default function Mini(): JSX.Element {
   const [ready, setReady] = useState(false)
   const [err, setErr] = useState('')
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  // 「总在最上方」当前状态（右键菜单里切换）
+  const [onTop, setOnTop] = useState(true)
 
   const inputRef = useRef<HTMLInputElement>(null)
   const headerRef = useRef<HTMLDivElement>(null)
@@ -175,6 +177,12 @@ export default function Mini(): JSX.Element {
 
   // 顶部右键菜单：不放底栏，调整项都收在这里（统一走 useDismissMenu）
   useDismissMenu(menu, useCallback(() => setMenu(null), []))
+
+  // 每次打开菜单都重新读一次，保证显示的是真实状态
+  useEffect(() => {
+    if (!menu) return
+    void window.api.mini.onTop(key).then((v) => setOnTop(!!v))
+  }, [menu, key])
 
   const menuItem = (label: string, onClick: () => void): JSX.Element => (
     <button
@@ -394,9 +402,26 @@ export default function Mini(): JSX.Element {
       {menu &&
         createPortal(
           (() => {
-            // 菜单必须完整落在窗口内：小窗可能只有 300 多高，
-            // 按项数估算高度并把 top 夹住，否则下面的项会被挤出窗口点不到。
-            const itemCount = isFolderPanel ? 6 : 4
+            /**
+             * 菜单必须完整落在窗口内：小窗可能只有 300 多高，
+             * 按项数估算高度并把 top 夹住，否则下面的项会被挤出窗口点不到。
+             *
+             * 这里的项数必须和下面真正渲染的项**一一对应**：
+             * 之前是硬编码的数字，加了一项之后估算少一行，
+             * 最后一项就被挤出视口点不到了（真被这样坑过）。
+             * 现在显式列出，加项时一眼能看到要同步改。
+             */
+            const itemList = [
+              true, // 打开主界面
+              isFolderPanel, // 在资源管理器中打开
+              isFolderPanel, // 复制文件夹路径
+              isFolderPanel, // 取消钉住
+              true, // 大小适应内容
+              true, // 总在最上方
+              true, // 位置复位
+              true, // 关闭/收起
+            ]
+            const itemCount = itemList.filter(Boolean).length
             const estH = itemCount * 29 + 8
             const vh = window.innerHeight
             const vw = window.innerWidth
@@ -434,6 +459,14 @@ export default function Mini(): JSX.Element {
                 setFitNonce((n) => n + 1)
               })
             })}
+            {menuItem(
+              (onTop ? '✓ ' : '') + '总在最上方（不被其他窗口盖住）',
+              () => {
+                const next = !onTop
+                setOnTop(next)
+                void window.api.mini.setOnTop(key, next)
+              },
+            )}
             {menuItem('位置复位', () => void window.api.mini.resetPos(key))}
             {isFolderPanel
               ? menuItem('关闭这个小窗', () => void window.api.mini.close(folder))

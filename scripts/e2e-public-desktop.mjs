@@ -68,25 +68,34 @@ console.log('[1] 候选:', JSON.stringify(names))
 check('公共桌面的软件出现在候选里', names.includes('ZZTEST-公共软件A.lnk'), JSON.stringify(names))
 check('用户桌面的软件也在', names.includes('ZZTEST-用户软件A.lnk'))
 check('公共桌面的 .exe 也在', names.includes('ZZTEST-公共绿色版.exe'))
+// 0.1.29 起策略变了：公共桌面（所有用户共享，普通账户无写权限）只识别、不搬走，
+// 否则会出现「能收纳却还原不回来」的死局。这里按新契约断言。
 check(
-  '两边的软件都标为可整理（用户可自行勾选）',
-  byName('ZZTEST-公共软件A.lnk')?.decision === 'move' && byName('ZZTEST-用户软件A.lnk')?.decision === 'move',
-  JSON.stringify([byName('ZZTEST-公共软件A.lnk')?.decision, byName('ZZTEST-用户软件A.lnk')?.decision]),
+  '用户桌面的软件标为可整理',
+  byName('ZZTEST-用户软件A.lnk')?.decision === 'move',
+  String(byName('ZZTEST-用户软件A.lnk')?.decision),
+)
+check(
+  '公共桌面的软件标为「只识别不搬走」',
+  byName('ZZTEST-公共软件A.lnk')?.decision === 'skip' && /公共桌面/.test(byName('ZZTEST-公共软件A.lnk')?.reason ?? ''),
+  JSON.stringify([byName('ZZTEST-公共软件A.lnk')?.decision, byName('ZZTEST-公共软件A.lnk')?.reason]),
 )
 
-// 4) 只勾选一部分：公共软件A + 用户文档
+// 4) 只勾选一部分：用户文档（公共桌面的会被策略拦下）
 const pick = cands
   .filter((c) => ['ZZTEST-公共软件A.lnk', 'ZZTEST-用户文档.pdf'].includes(c.name))
   .map((c) => c.path)
 const applied = await page.evaluate((p) => window.api.loc.organize('desktop', p), pick)
 console.log('[4] 整理结果:', JSON.stringify(applied))
-check('整理成功', applied?.ok === true && applied.moved === 2, JSON.stringify(applied))
+check('用户桌面那一个被整理', applied?.ok === true && applied.moved === 1, JSON.stringify(applied))
+check('公共桌面的被策略拦下并说明', (applied?.blockedByPolicy ?? 0) >= 1, JSON.stringify(applied?.blockedReason))
 
 const userAfter = readdirSync(userDesk)
 const pubAfter = readdirSync(pubDesk)
 console.log('[5] 用户桌面:', JSON.stringify(userAfter), '公共桌面:', JSON.stringify(pubAfter))
 check('勾选的用户文件被搬走', !userAfter.includes('ZZTEST-用户文档.pdf'), JSON.stringify(userAfter))
-check('勾选的公共软件被搬走', !pubAfter.includes('ZZTEST-公共软件A.lnk'), JSON.stringify(pubAfter))
+// 新策略：公共桌面文件**不应**被搬走
+check('公共软件没有被搬走（策略保护）', pubAfter.includes('ZZTEST-公共软件A.lnk'), JSON.stringify(pubAfter))
 check('未勾选的公共软件原样还在', pubAfter.includes('ZZTEST-公共软件B.lnk'), JSON.stringify(pubAfter))
 check('未勾选的用户软件原样还在', userAfter.includes('ZZTEST-用户软件A.lnk'), JSON.stringify(userAfter))
 
