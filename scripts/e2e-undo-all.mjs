@@ -1,8 +1,8 @@
 /**
- * 一键全部还原 验证（真实文件、真实搬动）
+ * 全部还原 验证（真实文件、真实搬动）
  *  1. 桌面放 3 个测试文件
  *  2. 用收纳接口把它们搬进收纳箱（等价于点「收纳这 N 个」）
- *  3. 点「一键全部还原」→ 二次确认生效
+ *  3. 点「全部还原」→ 二次确认生效
  *  4. 三个文件全部回到桌面，账本里未还原数为 0
  *  5. 清理
  */
@@ -69,19 +69,31 @@ const movedToInbox = names.every((n) => existsSync(join(inbox, n)))
 check('三个文件已进收纳箱', movedToInbox === true)
 check('桌面已没有这三个文件', paths.every((p) => !existsSync(p)) === true)
 
+// 这一步是用后端 API 直接整理的（不经过界面按钮），
+// 所以先刷新一次让界面重新读账本，再进收纳页。
+await page.reload()
+await page.waitForLoadState('domcontentloaded')
+await waitUiReady(page)
 await page.getByRole('button', { name: '收纳', exact: true }).click()
-await page.waitForTimeout(1200)
-
-const btnText = await page.evaluate(() => {
-  const b = Array.from(document.querySelectorAll('button')).find((x) => (x.textContent ?? '').includes('一键全部还原'))
-  return b ? b.textContent.trim() : ''
-})
+// 轮询等按钮出现：进页时 activeLoc 从空到确定会重跑一次 load，
+// 固定 sleep 容易在半途读到旧数据
+let btnText = ''
+for (let i = 0; i < 40; i++) {
+  btnText = await page.evaluate(() => {
+    const b = Array.from(document.querySelectorAll('button')).find((x) =>
+      (x.textContent ?? '').includes('全部还原'),
+    )
+    return b ? b.textContent.trim() : ''
+  })
+  if (btnText) break
+  await page.waitForTimeout(250)
+}
 console.log('[step] 按钮文案:', btnText)
-check('账本里出现「一键全部还原」按钮', btnText.includes('一键全部还原'), btnText)
+check('右栏出现「全部还原」按钮', btnText.includes('全部还原'), btnText)
 check('按钮显示待还原数量（>=3）', /（(\d+)）/.test(btnText) && Number(btnText.match(/（(\d+)）/)[1]) >= 3, btnText)
 
 // 第一次点：进入确认态
-await page.getByRole('button', { name: /一键全部还原/ }).click()
+await page.getByRole('button', { name: /全部还原/ }).click()
 await page.waitForTimeout(400)
 const armedText = await page.evaluate(() => {
   const b = Array.from(document.querySelectorAll('button')).find((x) => (b2) => false) // placeholder

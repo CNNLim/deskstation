@@ -43,9 +43,13 @@ const gridInfo = async () => {
     const el = document.querySelector('div[style*="grid-template-columns"]')
     if (!el) return null
     const cs = getComputedStyle(el)
-    const cells = Array.from(el.children)
-    const names = cells.slice(0, 5).map((c) => {
-      const t = c.querySelector('div')
+    const all = Array.from(el.children)
+    // 图标视图现在会渲染「分类标题」行（占满整行），它不是文件格子；
+    // 只统计真正的文件格（.icon-cell）。
+    const cells = all.filter((c) => c.classList && c.classList.contains('icon-cell'))
+    const names = (cells.length > 0 ? cells : all).slice(0, 5).map((c) => {
+      // 文件名用 span 承载（两行省略号），兼容旧的 div 结构
+      const t = c.querySelector('span') ?? c.querySelector('div')
       return {
         text: (t ? t.textContent : '').trim(),
         title: c.getAttribute('title') || '',

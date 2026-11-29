@@ -119,6 +119,10 @@ export default function Organize({ onToast }: Props): JSX.Element {
 
   const load = useCallback(async () => {
     setLoading(true)
+    // 立刻清空：切换工作区时绝不能残留上一个位置的勾选/列表/账本
+    setSelected(new Set())
+    setCands([])
+    setMoves([])
     try {
       const [list, m, r] = await Promise.all([
         window.api.loc.list(),
@@ -142,6 +146,44 @@ export default function Organize({ onToast }: Props): JSX.Element {
   }, [activeLoc])
 
   /**
+   * 位置被删除/新增/重命名时（可能发生在浏览页的右键菜单里），
+   * 本页必须跟着走：当前选中的位置没了就切回默认，并清空旧内容。
+   */
+  useEffect(() => {
+    const off = window.api.loc.onChanged(() => {
+      void (async () => {
+        const list = await window.api.loc.list()
+        setLocs(list)
+        const stillThere = list.some((x) => x.id === activeLoc)
+        if (!stillThere) {
+          const fallback = list[0]?.id ?? 'desktop'
+          setSelected(new Set())
+          setCands([])
+          setMoves([])
+          setActiveLoc(fallback)
+          setCands(await window.api.loc.candidates(fallback))
+          setMoves(await window.api.loc.moves(fallback))
+        } else {
+          await load()
+        }
+      })()
+    })
+    return off
+  }, [activeLoc, load])
+
+  /**
+   * 磁盘/账本有变化就重新读一次（主进程整理完会广播）。
+   * 这样不管是本页点的整理、还是别的窗口/别处触发的整理，
+   * 右栏「已收纳」和左栏清单都会立刻跟上，不会停在旧数据上。
+   */
+  useEffect(() => {
+    const off = window.api.fs.onChange(() => {
+      void load()
+    })
+    return off
+  }, [load])
+
+  /**
    * 勾选状态维护（这里踩过坑）：
    *
    * 自动对账每 6 秒会刷新 cands（新数组），如果无脑「重置为全选」，
@@ -157,10 +199,16 @@ export default function Organize({ onToast }: Props): JSX.Element {
 
   useEffect(() => {
     isFirstForLoc.current = true
-    seenOnce.current = new Set()
+    // 注意：这里**不能**清空 seenOnce。
+    // 清了的话，新位置的第一批候选会被当成「新出现的项」全部自动勾上，
+    // 表现为「切换工作区后勾选没清掉、串到别的位置」。
   }, [activeLoc])
 
   useEffect(() => {
+    // 空数组不消费「首次」标记：
+    // 切换工作区时会先把 cands 清空，这个空数组会让标记提前用掉，
+    // 等真数据到达时就被当成「新出现的项」全部自动勾上（勾选会串位置）。
+    if (cands.length === 0) return
     const movableNow = cands.filter((c) => c.decision === 'move').map((c) => c.path)
     setSelected((prev) => {
       // 换位置 / 第一次：默认「不勾选」。
@@ -324,7 +372,24 @@ export default function Organize({ onToast }: Props): JSX.Element {
                 data-on={active ? '1' : '0'}
                 onClick={() => setActiveLoc(l.id)}
                 title={'来源：' + l.source + '\n收纳箱：' + l.inbox}
+                style={active ? undefined : { color: 'var(--text-2)' }}
               >
+                {/* 蓝色高亮的那个才是「当前正在被修改」的工作区 */}
+                {active && (
+                  <span
+                    aria-hidden
+                    style={{
+                      display: 'inline-block',
+                      width: 5,
+                      height: 5,
+                      borderRadius: 999,
+                      background: 'currentColor',
+                      marginRight: 6,
+                      verticalAlign: 'middle',
+                      opacity: 0.9,
+                    }}
+                  />
+                )}
                 {l.name}
               </button>
             )

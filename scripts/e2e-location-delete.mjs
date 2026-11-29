@@ -121,7 +121,8 @@ await page.evaluate((id) => window.api.loc.delete(id), legacyLoc.id)
 // 7. 桌面位置不可删
 const delDesk = await page.evaluate(() => window.api.loc.delete('desktop'))
 console.log('[7] 删桌面:', JSON.stringify(delDesk))
-check('桌面位置拒绝删除', delDesk.ok === false, JSON.stringify(delDesk))
+// 0.1.18 起改为：桌面位置可以「清空并全部还原」，但位置本身保留
+check('桌面位置可清空还原，且位置保留', (await page.evaluate(() => window.api.loc.delete('desktop')))?.isDefault === true)
 
 // 8. 复原后立刻同步（pending 归零，不需要等）
 const made2 = await page.evaluate(async (src) => {

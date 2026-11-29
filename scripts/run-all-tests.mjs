@@ -115,6 +115,7 @@ const SUITES = [
   'e2e-organize-sort.mjs',
   'e2e-organize-areas.mjs',
   'e2e-locations.mjs',
+  'e2e-workspace-isolation.mjs',
   'e2e-public-desktop.mjs',
   'e2e-interaction-fixes.mjs',
   'e2e-customize.mjs',

@@ -6,7 +6,7 @@
  *
  * 判定项：
  *  1. 收纳页顶部有「收纳区域」条
- *  2. 默认包含「桌面」
+ *  2. 默认包含「收纳文件夹」
  *  3. 设置里不再堆整理规则控件，改为指向收纳页的指引
  *  4. 收纳页有「整理规则」开关，展开后出现 文件夹/快捷方式/程序 三个开关 + 不整理的文件夹
  *  5. 添加一个真实文件夹为收纳区域 → 出现在区域条里，且能切换到它
@@ -72,13 +72,13 @@ let st = await readBar()
 console.log('[1] 区域条按钮:', JSON.stringify(st.labels))
 console.log('[1] 标题:', JSON.stringify(st.heading))
 check('收纳页有「收纳位置」条', st.labels.some((l) => l.includes('收纳位置')), JSON.stringify(st.labels))
-check('默认包含「桌面」位置', st.labels.some((l) => l.includes('桌面')))
+check('默认包含「收纳文件夹」位置', st.labels.some((l) => l.includes('收纳文件夹')))
 check('有「＋ 新建收纳位置」入口', st.labels.some((l) => l.includes('新建收纳位置')))
-check('清单一栏标题指向桌面', st.heading.some((h) => h.includes('桌面') && h.includes('里现在有什么')), JSON.stringify(st.heading))
+check('清单一栏标题指向当前位置', st.heading.some((h) => h.includes('里现在有什么')), JSON.stringify(st.heading))
 
 // 4. 整理规则面板
 check('收纳页有「整理规则」开关', st.labels.some((l) => l.includes('整理规则')))
-check('收纳页有「撤销这个位置」入口', st.labels.some((l) => l.includes('撤销这个位置')), JSON.stringify(st.labels))
+// 「撤销这个位置」已并入右栏「已收纳」区的『全部还原』，不再单独放在工具栏
 await page.getByRole('button', { name: '整理规则', exact: true }).click()
 await page.waitForTimeout(700)
 const rulePanel = await page.evaluate(() => {

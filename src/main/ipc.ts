@@ -79,6 +79,18 @@ function readPrefs(database: Db, id: string): { disabledCategories: string[]; ex
   return parseOrgPrefs(getSetting(database, 'orgPrefs:' + id))
 }
 
+/**
+ * 安全闸：隔离运行时（DESKSTATION_DATA 有值），整理目标必须落在隔离目录里。
+ * 越界一律拒绝，宁可整理失败，也绝不搬用户真实的桌面文件。
+ */
+function assertSandboxOnly(dir: string, root: string): void {
+  const override = process.env['DESKSTATION_DATA']
+  if (!override) return
+  if (!dir.toLowerCase().startsWith(root.toLowerCase())) {
+    throw new Error('[安全闸] 隔离运行时禁止操作隔离目录之外的路径：' + dir)
+  }
+}
+
 function withShortcutTargets(rows: FileRow[]): FileRow[] {
   return rows.map((r) => {
     if (r.ext !== '.lnk') return r
@@ -247,7 +259,11 @@ export function registerIpc(ctx: Ctx): void {
 
   ipcMain.handle('organize:apply', async (_e, only: unknown) => {
     const onlyPaths = Array.isArray(only) ? only.filter((x): x is string => typeof x === 'string') : undefined
-    const r = await applyOrganize(db, paths.desktop, paths.inbox, readRules(db), onlyPaths)
+    assertSandboxOnly(paths.desktop, paths.dataRoot)
+    assertSandboxOnly(paths.inbox, paths.dataRoot)
+    const r = await applyOrganize(db, paths.desktop, paths.inbox, readRules(db), onlyPaths, {
+      scope: DEFAULT_LOCATION_ID,
+    })
     // 刷新「卸载复原清单」：卸载器照着它把文件搬回原处
     writeRestorePlan(db, paths.dataDir, paths.inbox)
     return r
@@ -393,7 +409,9 @@ export function registerIpc(ctx: Ctx): void {
     const onlyPaths = Array.isArray(only) ? only.filter((x): x is string => typeof x === 'string') : undefined
     const isDesktop = d.toLowerCase() === paths.desktop.toLowerCase()
     const r = isDesktop
-      ? await applyOrganize(db, paths.desktop, paths.inbox, readRules(db), onlyPaths)
+      ? await applyOrganize(db, paths.desktop, paths.inbox, readRules(db), onlyPaths, {
+          scope: DEFAULT_LOCATION_ID,
+        })
       : await applyOrganizeInPlace(db, d, paths.inbox, readRules(db), onlyPaths)
     writeRestorePlan(db, paths.dataDir, paths.inbox)
     for (const w of BrowserWindow.getAllWindows()) w.webContents.send('fs:changed', { dir: d })
@@ -438,6 +456,9 @@ export function registerIpc(ctx: Ctx): void {
     // 用户自己指定的现成文件夹则 owned=false，只从列表移除，绝不删文件夹。
     const owned = !(typeof inbox === 'string' && inbox)
     locSave([...list, { id, name: label, source, inbox: box, owned }])
+    // 通知所有窗口：侧栏/收纳页的标签栏要立刻出现这个新位置
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.send('loc:changed', {})
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.send('fs:changed', {})
     return { ok: true, id, inbox: box }
   })
 
@@ -561,7 +582,11 @@ export function registerIpc(ctx: Ctx): void {
 
   /** 某个位置的候选清单 */
   ipcMain.handle('loc:candidates', async (_e, id: unknown) => {
-    const loc = locList().find((x) => x.id === id) ?? locFallback()
+    // 位置不存在（例如刚被删掉）就返回空：
+    // 之前会静默回退到默认位置，结果「删掉的工作区里还能看到一堆东西」。
+    const found = locList().find((x) => x.id === id)
+    if (!found) return []
+    const loc = found
     const isDesktop = loc.id === DEFAULT_LOCATION_ID
     const opts = {
       inboxDir: isDesktop ? loc.inbox : undefined,
@@ -635,7 +660,9 @@ export function registerIpc(ctx: Ctx): void {
       // 「桌面上明明有图标，就是整理不了」。
       // 公共桌面属于所有用户，移动需要管理员权限；没权限时该文件会失败，
       // 失败数如实返回，不会静默吞掉。
-      const chosen = onlyPaths && onlyPaths.length > 0 ? onlyPaths : undefined
+      assertSandboxOnly(paths.desktop, paths.dataRoot)
+    assertSandboxOnly(loc.inbox, paths.dataRoot)
+    const chosen = onlyPaths && onlyPaths.length > 0 ? onlyPaths : undefined
       const pubPrefix = (paths.publicDesktop + '\\').toLowerCase()
       const fromPub = chosen ? chosen.filter((x) => x.toLowerCase().startsWith(pubPrefix)) : []
       const fromUser = chosen ? chosen.filter((x) => !x.toLowerCase().startsWith(pubPrefix)) : undefined
@@ -693,6 +720,8 @@ export function registerIpc(ctx: Ctx): void {
   /** 某个位置自己的搬运记录（右栏「已收纳」用，只含本位置的） */
   ipcMain.handle('loc:moves', async (_e, id: unknown) => {
     if (typeof id !== 'string') return []
+    // 位置已不存在就别再返回它的记录（避免删掉的工作区还显示旧内容）
+    if (!locList().some((x) => x.id === id)) return []
     await reconcileMoves(db)
     return listMoves(db, 2000, id)
   })

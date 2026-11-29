@@ -9,7 +9,7 @@
  *
  * 判定项：
  *  1. 侧栏有「收纳位置」区，默认含「桌面」，且每个条目都标注「收纳箱」
- *  2. 侧栏有「＋ 新建收纳位置」入口
+ *  2. 侧栏不再有「新建收纳位置」入口（已按要求移除，统一走收纳页顶部）
  *  3. 建位置：名称自定义、来源=所选文件夹、收纳箱默认落在来源\收纳箱
  *  4. 候选只来自该来源文件夹
  *  5. 整理后文件进该位置自己的收纳箱（按类别分子夹），与默认收纳箱不同
@@ -65,9 +65,10 @@ const sidebar = await page.evaluate(() => {
   return { btns }
 })
 console.log('[1] 侧栏按钮:', JSON.stringify(sidebar.btns))
-check('侧栏有「桌面」收纳位置', sidebar.btns.some((b) => b.includes('桌面')))
+check('侧栏有默认收纳位置（收纳文件夹）', sidebar.btns.some((b) => b.includes('收纳文件夹')))
 check('侧栏位置条目带「收纳箱」标注', sidebar.btns.filter((b) => b.includes('收纳箱')).length >= 1)
-check('侧栏有「＋ 新建收纳位置」', sidebar.btns.some((b) => b.includes('新建收纳位置')))
+// 侧栏那个入口已按用户要求删除；新建入口统一在「收纳」页顶部
+check('侧栏不再有「新建收纳位置」（已按要求移除）', (await page.locator('aside').first().innerText()).includes('新建收纳位置') === false)
 
 // ── 3. 建两个位置 ─────────────────────────────────────
 const created = await page.evaluate(
