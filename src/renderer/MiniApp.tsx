@@ -175,15 +175,22 @@ export default function Mini(): JSX.Element {
   // 顶部右键菜单：不放底栏，调整项都收在这里
   useEffect(() => {
     if (!menu) return
-    const close = (): void => setMenu(null)
+    const close = (e: MouseEvent): void => {
+      // 点在菜单自己身上不能关：mousedown 先关掉菜单会让 item 的 click 永远不触发
+      const el = e.target as HTMLElement | null
+      if (el?.closest?.('.mini-menu, .menu')) return
+      setMenu(null)
+    }
+    const onBlur = (): void => setMenu(null)
+    const onKey = (): void => setMenu(null)
     // 用 mousedown 而不是 click：右键不触发 click，会导致旧菜单一直挂着挡住列表
     window.addEventListener('mousedown', close)
-    window.addEventListener('blur', close)
-    window.addEventListener('keydown', close)
+    window.addEventListener('blur', onBlur)
+    window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('mousedown', close)
-      window.removeEventListener('blur', close)
-      window.removeEventListener('keydown', close)
+      window.removeEventListener('blur', onBlur)
+      window.removeEventListener('keydown', onKey)
     }
   }, [menu])
 

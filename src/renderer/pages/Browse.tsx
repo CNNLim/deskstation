@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ArchiveLocation } from '../api'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { NewLocationDialog } from '../components/NewLocationDialog'
 import { IconFolder, IconInbox, IconPencil, IconPlus, IconTrash, IconUndo } from '../components/icons'
 import type { FileRow, SearchHit, ViewMode, IconSize, SidebarLocation } from '../../shared/types'
@@ -58,7 +59,8 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
   const [archives, setArchives] = useState<ArchiveLocation[]>([])
   const [locMenu, setLocMenu] = useState<{ x: number; y: number; loc: ArchiveLocation } | null>(null)
   // 删除收纳箱的二次确认（4 秒内再点才算）
-  const [delArm, setDelArm] = useState<string | null>(null)
+  // 待确认删除的收纳位置（弹真正的确认框，不用「点两次」那种坑人交互）
+  const [delConfirm, setDelConfirm] = useState<ArchiveLocation | null>(null)
   const [newLocOpen, setNewLocOpen] = useState(false)
   const [newLocSource, setNewLocSource] = useState('')
   // 整理当前文件夹：二次确认 + 忙碌态
@@ -328,17 +330,16 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
     return off
   }, [])
 
-  // 二次确认 4 秒后自动解除，避免误点
-  useEffect(() => {
-    if (!delArm) return
-    const timer = window.setTimeout(() => setDelArm(null), 4000)
-    return () => window.clearTimeout(timer)
-  }, [delArm])
-
   // 收纳位置二级菜单：点别处关闭
+  // 注意：必须判断「点的是不是菜单自己」，否则 mousedown 先把菜单卸载掉，
+  // 菜单项上的 click 永远不会触发 —— 表现就是「点什么都没反应」。
   useEffect(() => {
     if (!locMenu) return
-    const close = (): void => setLocMenu(null)
+    const close = (e: MouseEvent): void => {
+      const el = e.target as HTMLElement | null
+      if (el?.closest?.('.menu')) return
+      setLocMenu(null)
+    }
     window.addEventListener('mousedown', close)
     return () => window.removeEventListener('mousedown', close)
   }, [locMenu])
@@ -1074,6 +1075,7 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
           role="menu"
           className="menu"
           onClick={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}
           style={{ left: Math.min(locMenu.x, window.innerWidth - 260), top: locMenu.y }}
         >
@@ -1135,34 +1137,15 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
 
           <button
             className="menu-item menu-item--danger"
-            onClick={async () => {
+            onClick={() => {
               const loc = locMenu.loc
-              // 两步确认：第一次只「上膛」，4 秒内再点才真删
-              if (delArm !== loc.id) {
-                setDelArm(loc.id)
-                onToast('再点一次确认删除「' + loc.name + '」')
-                return
-              }
-              setDelArm(null)
               setLocMenu(null)
-              const r = await window.api.loc.delete(loc.id)
-              if (!r.ok) {
-                onToast(r.error ?? '删除失败')
-              } else if (r.removedFolder) {
-                onToast('已删除收纳箱「' + loc.name + '」，文件都还原了')
-              } else if (r.keptFolder) {
-                onToast('已从列表移除；文件夹里还有内容，已原样保留')
-              } else {
-                onToast('已删除')
-              }
-              setArchives(await window.api.loc.list())
+              setDelConfirm(loc)
             }}
           >
             <IconTrash size={15} />
             删除收纳箱
-            <span className="menu-item__hint">
-              {delArm === locMenu.loc.id ? '再点确认' : '先还原文件，再删空盒'}
-            </span>
+                        <span className="menu-item__hint">先还原文件，再删空盒</span>
           </button>
 
           <button
@@ -1181,6 +1164,37 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
           </button>
         </div>
       )}
+
+      {/* 删除收纳箱确认：说清会做什么，再动手 */}
+      <ConfirmDialog
+        open={!!delConfirm}
+        title={'删除收纳箱「' + (delConfirm?.name ?? '') + '」' }
+        danger
+        confirmText="还原并删除"
+        lines={[
+          '先把收纳箱里还没还原的文件全部还原回原位置',
+          '再删掉这个收纳箱文件夹（只删空目录，里面有东西就保留）',
+          '最后从侧栏列表移除',
+          '你的文件不会被删除；只要有一个文件还原失败，整个删除会取消',
+        ]}
+        onCancel={() => setDelConfirm(null)}
+        onConfirm={async () => {
+          const loc = delConfirm
+          setDelConfirm(null)
+          if (!loc) return
+          const r = await window.api.loc.delete(loc.id)
+          if (!r.ok) {
+            onToast(r.error ?? '删除失败')
+          } else if (r.removedFolder) {
+            onToast('已删除收纳箱「' + loc.name + '」，文件都还原了')
+          } else if (r.keptFolder) {
+            onToast('已从列表移除；文件夹里还有内容，已原样保留')
+          } else {
+            onToast('已删除')
+          }
+          setArchives(await window.api.loc.list())
+        }}
+      />
 
       {/* 新建收纳位置对话框 */}
       <NewLocationDialog
