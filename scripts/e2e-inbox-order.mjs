@@ -1,6 +1,6 @@
 /**
  * 收纳箱分栏 + 长按拖动排序 验证
- *  1. 收纳箱按类别分栏（办公文档 / 软件 / 游戏 / 图片 / 压缩包 / 其他）
+ *  1. 收纳箱按类别分栏（文档 / 软件 / 游戏 / 图片 / 压缩包 / 其他）
  *  2. 长按栏标题后拖动可调整顺序（真实鼠标按下-移动-松开）
  *  3. 新顺序写进设置，重启后保持
  *  4. 短按（不拖动）仍然只是展开/收起
@@ -81,7 +81,7 @@ const launch = async () => {
 let { app, page } = await launch()
 
 // 进入收纳箱
-await page.locator('aside').getByRole('button', { name: /^收纳箱/ }).first().click()
+await page.locator('aside').getByRole('button', { name: /^桌面/ }).first().click()
 await page.waitForTimeout(1500)
 
 const readHeaders = () =>
@@ -96,12 +96,12 @@ const readHeaders = () =>
 let headers = await readHeaders()
 console.log('[step] 分栏:', JSON.stringify(headers.map((h) => h.cat)))
 check('收纳箱出现多个分栏（>=4）', headers.length >= 4, `${headers.length} 栏`)
-check('存在「办公文档」栏', headers.some((h) => h.cat === 'office'))
+check('存在「文档」栏', headers.some((h) => h.cat === 'office'))
 check('存在「软件」栏', headers.some((h) => h.cat === 'app'))
 check('存在「游戏」栏', headers.some((h) => h.cat === 'game'))
 check('「软件」和「游戏」是各自独立的一栏', headers.filter((h) => ['app', 'game'].includes(h.cat)).length === 2)
 
-// 长按「办公文档」拖动到最下面一栏的位置
+// 长按「文档」拖动到最下面一栏的位置
 const officeBox = await page.locator('[data-cat="office"]').boundingBox()
 const lastCat = headers[headers.length - 1].cat
 const lastBox = await page.locator(`[data-cat="${lastCat}"]`).boundingBox()
@@ -138,7 +138,7 @@ await page.waitForTimeout(1200)
 const after = await readHeaders()
 console.log('[step] 拖动后顺序:', JSON.stringify(after.map((h) => h.cat)))
 const officeIdx = after.findIndex((h) => h.cat === 'office')
-check('拖动后「办公文档」不再排在第一位', officeIdx > 0, `位置 ${officeIdx}`)
+check('拖动后「文档」不再排在第一位', officeIdx > 0, `位置 ${officeIdx}`)
 check('拖动后总栏数不变', after.length === headers.length, `${after.length} vs ${headers.length}`)
 
 // 顺序已持久化
@@ -161,12 +161,12 @@ if (firstHeader.length > 0) {
 // 重启后顺序保持
 await app.close()
 ;({ app, page } = await launch())
-await page.locator('aside').getByRole('button', { name: /^收纳箱/ }).first().click()
+await page.locator('aside').getByRole('button', { name: /^桌面/ }).first().click()
 await page.waitForTimeout(1500)
 const afterRestart = await readHeaders()
 console.log('[step] 重启后顺序:', JSON.stringify(afterRestart.map((h) => h.cat)))
 check(
-  '重启后「办公文档」仍在拖动后的位置',
+  '重启后「文档」仍在拖动后的位置',
   afterRestart.findIndex((h) => h.cat === 'office') === officeIdx,
   `${afterRestart.findIndex((h) => h.cat === 'office')} vs ${officeIdx}`,
 )

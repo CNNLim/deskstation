@@ -1,6 +1,6 @@
 /**
  * 收纳箱分类 + 软件快速启动 验证
- *  1. 办公文档（PDF/Excel/PPT/Word 归一类）
+ *  1. 文档（PDF/Excel/PPT/Word 归一类）
  *  2. 软件（普通快捷方式）/ 游戏（名字像游戏的快捷方式）
  *  3. 图片 / 压缩包 / 其他
  *  4. 软件与游戏改为收纳箱独立分栏（收纳页那张卡片已按要求移除）
@@ -66,17 +66,17 @@ const page = await app.firstWindow()
 await page.waitForLoadState('domcontentloaded')
 await waitUiReady(page)
 
-await page.locator('aside').getByRole('button', { name: /^收纳箱/ }).first().click()
+await page.locator('aside').getByRole('button', { name: /^桌面/ }).first().click()
 await page.waitForTimeout(2200)
 
 const groups = await page.evaluate(() =>
   Array.from(document.querySelectorAll('button'))
     .map((b) => b.innerText.replace(/\n/g, ' ').trim())
-    .filter((t) => /^(办公文档|软件|游戏|图片|压缩包|其他)\s/.test(t)),
+    .filter((t) => /^(文档|软件|游戏|图片|压缩包|其他)\s/.test(t)),
 )
 console.log('[inbox] 分组:', JSON.stringify(groups))
-check('出现「办公文档」组', groups.some((g) => g.startsWith('办公文档')))
-check('办公文档组含 4 个', groups.some((g) => /^办公文档\s*4/.test(g)), groups.find((g) => g.startsWith('办公文档')) ?? '')
+check('出现「文档」组', groups.some((g) => g.startsWith('文档')))
+check('文档组含 4 个', groups.some((g) => /^文档\s*4/.test(g)), groups.find((g) => g.startsWith('文档')) ?? '')
 check('出现「软件」组', groups.some((g) => g.startsWith('软件')))
 check('出现「游戏」组', groups.some((g) => g.startsWith('游戏')), groups.find((g) => g.startsWith('游戏')) ?? '')
 check('出现「图片」组', groups.some((g) => g.startsWith('图片')))

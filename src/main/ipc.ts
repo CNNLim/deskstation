@@ -430,6 +430,7 @@ export function registerIpc(ctx: Ctx): void {
     return listCandidates(db, loc.source, {
       inboxDir: isDesktop ? loc.inbox : undefined,
       rules: readRules(db),
+      mode: isDesktop ? 'inbox' : 'inplace',
     })
   })
 

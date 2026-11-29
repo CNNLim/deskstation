@@ -54,6 +54,8 @@ export default function Organize({ onToast }: Props): JSX.Element {
   }
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  // 用户勾选要整理的条目（默认全选可整理的）：先选再整理，而不是整理完再还原
+  const [selected, setSelected] = useState<Set<string>>(new Set())
   const [inbox, setInbox] = useState('')
   // 收纳位置：名称 + 来源文件夹 + 自己的收纳箱
   const [locs, setLocs] = useState<ArchiveLocation[]>([])
@@ -80,7 +82,12 @@ export default function Organize({ onToast }: Props): JSX.Element {
     } finally {
       setLoading(false)
     }
+    // 候选变了：默认勾上所有「可整理」的，用户想留哪个就取消勾选
   }, [activeLoc])
+
+  useEffect(() => {
+    setSelected(new Set(cands.filter((c) => c.decision === 'move').map((c) => c.path)))
+  }, [cands])
 
   useEffect(() => {
     void load()
@@ -105,14 +112,16 @@ export default function Organize({ onToast }: Props): JSX.Element {
     }
   }, [])
 
+  const picked = cands.filter((c) => selected.has(c.path))
+
   const doApply = async (): Promise<void> => {
-    if (movable.length === 0) {
-      onToast('没有可搬的文件')
+    if (picked.length === 0) {
+      onToast('还没有勾选任何要整理的项目')
       return
     }
     setBusy(true)
     try {
-      const r = await window.api.loc.organize(activeLoc, movable.map((c) => c.path))
+      const r = await window.api.loc.organize(activeLoc, picked.map((c) => c.path))
       onToast(
         r.moved > 0
           ? `收纳了 ${r.moved} 个${r.failed ? `，${r.failed} 个失败` : ''}`
@@ -293,43 +302,92 @@ export default function Organize({ onToast }: Props): JSX.Element {
             {(locs.find((l) => l.id === activeLoc)?.name ?? '桌面') + ' 里现在有什么'}
           </strong>
           <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>
-            共 {cands.length} 项 · 可收纳 {movable.length} 项
+            共 {cands.length} 项 · 已勾选 {picked.length} 项
           </span>
           <div style={{ flex: 1 }} />
+          <button
+            className="btn"
+            onClick={() =>
+              setSelected(new Set(cands.filter((c) => c.decision === 'move').map((c) => c.path)))
+            }
+            disabled={busy || loading}
+            title="勾选所有可整理的项目"
+          >
+            全选
+          </button>
+          <button
+            className="btn"
+            onClick={() => setSelected(new Set())}
+            disabled={busy || loading || picked.length === 0}
+            title="一个都不勾"
+          >
+            全不选
+          </button>
+          <button
+            className="btn"
+            onClick={() => {
+              const all = cands.map((c) => c.path)
+              const cur = new Set(selected)
+              setSelected(cur.size === all.length ? new Set() : new Set(all))
+            }}
+            disabled={busy || loading || cands.length === 0}
+            title="把勾选状态反过来（保留的也能勾上一起整理）"
+          >
+            反选
+          </button>
           <button className="btn" onClick={() => void load()} disabled={busy || loading}>
             重新检查
           </button>
-          <button className="btn btn--primary" onClick={() => void doApply()} disabled={busy || movable.length === 0}>
-            {busy ? '正在搬…' : `收纳这 ${movable.length} 个`}
+          <button className="btn btn--primary" onClick={() => void doApply()} disabled={busy || picked.length === 0}>
+            {busy ? '正在搬…' : `整理勾选的 ${picked.length} 个`}
           </button>
         </header>
 
         <div style={{ flex: 1, overflowY: 'auto', padding: 8 }}>
-          {loading && <div style={{ padding: 24, color: 'var(--text-2)', fontSize: 12.5 }}>正在读取桌面…</div>}
+          {loading && <div style={{ padding: 24, color: 'var(--text-2)', fontSize: 12.5 }}>正在读取…</div>}
 
           {!loading && cands.length === 0 && (
-            <Empty title="桌面上没有东西" desc="这个文件夹是空的，没什么可整理的。" />
+            <Empty title="这里没有东西" desc="这个文件夹是空的，没什么可整理的。" />
           )}
 
           {!loading &&
-            cands.map((c) => (
+            cands.map((c) => {
+              const on = selected.has(c.path)
+              return (
               <div
                 key={c.path}
+                onClick={() =>
+                  setSelected((prev) => {
+                    const next = new Set(prev)
+                    if (next.has(c.path)) next.delete(c.path)
+                    else next.add(c.path)
+                    return next
+                  })
+                }
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: '24px 1fr auto',
+                  gridTemplateColumns: '18px 1fr auto',
                   gap: 10,
                   alignItems: 'center',
                   padding: '8px 10px',
                   borderRadius: 8,
+                  cursor: 'pointer',
+                  background: on ? 'var(--bg-sub)' : 'transparent',
                 }}
                 title={c.path}
               >
-                <FileIcon url={candIcons[c.path]} ext={c.ext} isDir={false} size={24} />
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 12.5, wordBreak: 'break-all' }}>{c.name}</div>
-                  <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>
-                    {fmtSize(c.size)} · {c.reason}
+                <input
+                  type="checkbox"
+                  checked={on}
+                  readOnly
+                  style={{ cursor: 'pointer' }}
+                  aria-label={'选择 ' + c.name}
+                />
+                <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <FileIcon url={candIcons[c.path]} ext={c.ext} isDir={false} size={22} />
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 12.5, wordBreak: 'break-all' }}>{c.name}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>{c.reason}</div>
                   </div>
                 </div>
                 <span
@@ -338,14 +396,15 @@ export default function Organize({ onToast }: Props): JSX.Element {
                     padding: '2px 8px',
                     borderRadius: 999,
                     border: '1px solid var(--stroke)',
-                    color: c.decision === 'move' ? 'var(--success)' : 'var(--text-3)',
+                    color: on ? 'var(--success)' : 'var(--text-3)',
                     whiteSpace: 'nowrap',
                   }}
                 >
-                  {c.decision === 'move' ? '将收纳' : '保留'}
+                  {on ? '整理' : '保留'}
                 </span>
               </div>
-            ))}
+              )
+            })}
         </div>
 
         <footer

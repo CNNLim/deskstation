@@ -193,16 +193,51 @@ export function serializeLocations(list: SidebarLocation[]): string {
 }
 
 // ── 收纳分类 ──
-export const CATEGORY_ORDER = ['office', 'app', 'game', 'image', 'archive', 'other'] as const
+export const CATEGORY_ORDER = [
+  'office',
+  'image',
+  'video',
+  'audio',
+  'archive',
+  'setup',
+  'code',
+  'font',
+  'app',
+  'game',
+  'folder',
+  'other',
+] as const
 export type DocCategory = (typeof CATEGORY_ORDER)[number]
 
 export const CATEGORY_LABEL: Record<DocCategory, string> = {
-  office: '办公文档',
+  office: '文档',
+  image: '图片',
+  video: '视频',
+  audio: '音频',
+  archive: '压缩包',
+  setup: '安装包',
+  code: '代码与数据',
+  font: '字体',
   app: '软件',
   game: '游戏',
-  image: '图片',
-  archive: '压缩包',
+  folder: '文件夹',
   other: '其他',
+}
+
+/** 每个类别一句话说明，界面里直接告诉用户「为什么分到这里」 */
+export const CATEGORY_HINT: Record<DocCategory, string> = {
+  office: 'PDF / Word / Excel / PPT / 文本',
+  image: 'png / jpg / tif / bmp / gif / webp',
+  video: 'mp4 / mov / avi / mkv',
+  audio: 'mp3 / m4a / wav / flac',
+  archive: 'zip / rar / 7z / tar',
+  setup: 'exe / msi 等安装程序',
+  code: 'json / py / js / xml / sql 等',
+  font: 'ttf / otf / woff',
+  app: '可执行程序本体',
+  game: '识别为游戏的程序',
+  folder: '整个文件夹（默认整包不动）',
+  other: '其余类型',
 }
 
 const EXT_TO_CATEGORY: Record<string, DocCategory> = {
@@ -248,6 +283,32 @@ const EXT_TO_CATEGORY: Record<string, DocCategory> = {
 }
 
 /** 游戏识别的关键词：命中快捷方式名字或它指向的程序路径 */
+
+// 纯文本 / 电子书：都归「文档」（实测 .txt 漏了映射会掉进「其他」）
+for (const e of ['.txt', '.log', '.tex', '.epub', '.mobi', '.azw3', '.nfo', '.ini', '.cfg', '.conf']) {
+  EXT_TO_CATEGORY[e] = 'office'
+}
+// 视频
+for (const e of ['.mp4', '.mov', '.avi', '.mkv', '.wmv', '.flv', '.webm', '.m4v', '.mpg', '.mpeg', '.rmvb', '.3gp']) {
+  EXT_TO_CATEGORY[e] = 'video'
+}
+// 音频
+for (const e of ['.mp3', '.m4a', '.wav', '.flac', '.aac', '.ogg', '.wma', '.aiff', '.ape']) {
+  EXT_TO_CATEGORY[e] = 'audio'
+}
+// 安装包：单独成类，一眼能和「软件本体」区分
+for (const e of ['.msi', '.msix', '.appx', '.msu', '.pkg']) {
+  EXT_TO_CATEGORY[e] = 'setup'
+}
+// 代码与数据
+for (const e of ['.json', '.xml', '.yaml', '.yml', '.py', '.js', '.ts', '.tsx', '.jsx', '.java', '.c', '.cpp', '.h', '.cs', '.go', '.rs', '.sql', '.sh', '.bat', '.ps1', '.ipynb', '.db', '.sqlite']) {
+  EXT_TO_CATEGORY[e] = 'code'
+}
+// 字体
+for (const e of ['.ttf', '.otf', '.woff', '.woff2', '.fon', '.ttc']) {
+  EXT_TO_CATEGORY[e] = 'font'
+}
+
 const GAME_HINT =
   /steam|epicgames|epic games|battle\.net|blizzard|origin|uplay|wegame|riot|gog galaxy|minecraft|valorant|league of legends|genshin|原神|游戏|game|csgo|cs2|dota|pubg|warcraft|hearthstone|diablo|overwatch/i
 
@@ -256,11 +317,20 @@ const GAME_HINT =
  * 游戏与软件的区分靠「快捷方式名字」和「它指向的程序路径」两个线索，
  * 因为 .lnk 本身看不出是游戏还是普通软件。
  */
+/** 安装程序的名字特征：setup / install / 安装 / 绿化 / 补丁 等 */
+const SETUP_HINT = /(setup|installer|install|_x64|_x86|win64|win32|安装|安装包|补丁|绿化|单文件版)/i
+
 export function docCategory(ext: string, name = '', target = ''): DocCategory {
-  const byExt = EXT_TO_CATEGORY[ext.toLowerCase()] ?? 'other'
-  if (byExt !== 'app') return byExt
+  const e = ext.toLowerCase()
+  const byExt = EXT_TO_CATEGORY[e] ?? 'other'
   const hay = `${name} ${target}`
-  return GAME_HINT.test(hay) ? 'game' : 'app'
+  // .exe 再细分：游戏 > 安装包 > 软件
+  if (byExt === 'app') {
+    if (GAME_HINT.test(hay)) return 'game'
+    if (SETUP_HINT.test(hay)) return 'setup'
+    return 'app'
+  }
+  return byExt
 }
 
 /** 把文件按类分组，保持 CATEGORY_ORDER 顺序，空组不返回 */
@@ -297,6 +367,8 @@ export type DecideCtx = {
   rules: OrganizeRules
   /** 本程序自己的文件（安装包/主程序/快捷方式），永不收纳 */
   selfNames?: string[]
+  /** inbox = 搬进收纳箱；inplace = 就地按类别归类 */
+  mode?: 'inbox' | 'inplace'
 }
 
 /** 系统/临时垃圾，任何规则下都不收纳（动了会伤系统或没意义） */
@@ -461,6 +533,11 @@ export function decideOrganize(
   if (exts.includes(ext)) return { decision: 'skip', reason: `按你的规则跳过（${ext}）` }
 
   if (f.isDir && !rules.organizeFolders) return { decision: 'skip', reason: '规则设为不整理文件夹' }
+  // 就地整理（整理某个文件夹）时，已有的子文件夹一律保持原样：
+  // 把文件夹塞进「其他」只会打乱用户自己的结构，这不是「合理分类」。
+  if (f.isDir && ctx.mode === 'inplace') {
+    return { decision: 'skip', reason: '已有文件夹，保持原样（只归类散落的文件）' }
+  }
   const isShortcut = ext === '.lnk' || ext === '.url'
   if (isShortcut && !rules.organizeShortcuts) return { decision: 'skip', reason: '规则设为不整理快捷方式' }
   const isProgram = PROGRAM_EXT.has(ext)
@@ -470,13 +547,16 @@ export function decideOrganize(
     return { decision: 'skip', reason: `超过 ${rules.maxSizeMB} MB，按规则跳过` }
   }
 
-  if (f.isDir) return { decision: 'move', reason: '文件夹，按类别收纳' }
-  if (isShortcut) return { decision: 'move', reason: '快捷方式，收进「软件/游戏」栏' }
-  if (isProgram) return { decision: 'move', reason: '程序文件' }
+  // 分类理由直接写清会进哪个文件子夹，用户一眼能对上
+  const cat = docCategory(ext, f.name, (f as { target?: string }).target ?? '')
+  const label = CATEGORY_LABEL[cat]
+  if (f.isDir) return { decision: 'move', reason: `文件夹，整包收进「${label}」` }
+  if (isShortcut) return { decision: 'move', reason: '快捷方式' }
+  if (isProgram) return { decision: 'move', reason: `程序，收进「${label}」` }
   if (f.name.startsWith('~$') || f.name.startsWith('.~')) {
     return { decision: 'move', reason: 'Office 临时文件' }
   }
-  return { decision: 'move', reason: '文件，按类别收纳' }
+  return { decision: 'move', reason: `收进「${label}」` }
 }
 
 /** 1-2 字符查询用 LIKE，3 字符以上用 FTS5 trigram */

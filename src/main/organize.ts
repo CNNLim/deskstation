@@ -44,7 +44,12 @@ async function sha256Of(path: string, size: number): Promise<string> {
 export async function listCandidates(
   db: Db,
   dir: string,
-  opts: { inboxDir?: string; rules: OrganizeRules },
+  opts: {
+    inboxDir?: string
+    rules: OrganizeRules
+    /** 决定时用的模式：inplace 时已有子文件夹保持原样 */
+    mode?: 'inbox' | 'inplace'
+  },
 ): Promise<OrganizeCandidate[]> {
   const hidden = new Set((await detectHidden(dir)).map((p) => p.toLowerCase()))
   const out: OrganizeCandidate[] = []
@@ -72,7 +77,7 @@ export async function listCandidates(
     const ext = isDir ? '' : extname(e.name).toLowerCase()
     const d = decideOrganize(
       { path: full, name: e.name, ext, size, isDir },
-      { inboxDir: opts.inboxDir, rules: opts.rules, selfNames: SELF_HINTS },
+      { inboxDir: opts.inboxDir, rules: opts.rules, selfNames: SELF_HINTS, mode: opts.mode },
     )
     out.push({ path: full, name: e.name, ext, size, mtime, decision: d.decision, reason: d.reason })
   }

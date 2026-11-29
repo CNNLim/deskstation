@@ -109,7 +109,7 @@ const org = await page.evaluate((id) => window.api.loc.organize(id), loc1.id)
 console.log('[5] 整理结果:', JSON.stringify({ moved: org.moved, inbox: org.inbox }))
 check('整理搬走了 3 个', org.moved === 3, `moved=${org.moved}`)
 check('收纳箱就是该位置自己的（不是默认收纳箱）', org.inbox === join(work, '收纳箱'), org.inbox)
-check('文件按类别进了子夹', existsSync(join(work, '收纳箱', '办公文档')), readdirSync(join(work, '收纳箱')).join(','))
+check('文件按类别进了子夹', existsSync(join(work, '收纳箱', '文档')), readdirSync(join(work, '收纳箱')).join(','))
 check('来源文件夹已空出测试文件', !existsSync(join(work, 'ZZTEST-报告.pdf')))
 
 // ── 6. pending + 一键撤销 ──────────────────────────────

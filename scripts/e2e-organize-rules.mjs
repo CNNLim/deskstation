@@ -144,9 +144,9 @@ console.log('[3] 整理文件夹结果:', JSON.stringify(folderRes))
 check('文件夹整理成功搬走 4 个', folderRes.moved === 4, `moved=${folderRes.moved}`)
 const afterInplace = readdirSync(work)
 console.log('[3] 整理后目录内容:', JSON.stringify(afterInplace))
-check('按类别建立了子文件夹', afterInplace.some((n) => ['办公文档', '图片', '压缩包'].includes(n)), JSON.stringify(afterInplace))
-const inOffice = existsSync(join(work, '办公文档'))
-check('办公文档子文件夹里有 pdf/xlsx', inOffice && readdirSync(join(work, '办公文档')).length === 2, inOffice ? JSON.stringify(readdirSync(join(work, '办公文档'))) : '不存在')
+check('按类别建立了子文件夹', afterInplace.some((n) => ['文档', '图片', '压缩包'].includes(n)), JSON.stringify(afterInplace))
+const inOffice = existsSync(join(work, '文档'))
+check('文档子文件夹里有 pdf/xlsx', inOffice && readdirSync(join(work, '文档')).length === 2, inOffice ? JSON.stringify(readdirSync(join(work, '文档'))) : '不存在')
 
 // 复原这个文件夹
 const restoreFolder = await page.evaluate(() => window.api.organize.undoAll())
