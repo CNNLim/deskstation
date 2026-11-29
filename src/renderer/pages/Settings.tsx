@@ -101,8 +101,16 @@ export default function Settings({ onToast }: Props): JSX.Element {
   if (!s) {
     return (
       <div style={{ height: '100%', display: 'flex' }}>
+        <aside style={{ width: 210, borderRight: '1px solid var(--stroke)' }} />
+        <div style={{ padding: 24, color: 'var(--text-2)' }}>读取设置…</div>
+      </div>
+    )
+  }
 
-      {/* 重命名收纳箱：Electron 不支持 window.prompt，用应用内对话框 */}
+  return (
+    <div style={{ display: 'flex', height: '100%', minHeight: 0 }}>
+      {/* 重命名收纳箱：Electron 不支持 window.prompt，必须用应用内对话框。
+          注意：要挂在「设置已加载」的这个分支里，挂在 if (!s) 里永远不会显示。 */}
       <PromptDialog
         open={!!renameBox}
         title="重命名收纳箱"
@@ -118,14 +126,6 @@ export default function Settings({ onToast }: Props): JSX.Element {
           onToast('已改名为「' + next + '」')
         }}
       />
-        <aside style={{ width: 210, borderRight: '1px solid var(--stroke)' }} />
-        <div style={{ padding: 24, color: 'var(--text-2)' }}>读取设置…</div>
-      </div>
-    )
-  }
-
-  return (
-    <div style={{ display: 'flex', height: '100%', minHeight: 0 }}>
       {/* 左：分类导航 */}
       <aside
         style={{
