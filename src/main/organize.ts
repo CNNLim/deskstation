@@ -1,10 +1,10 @@
-import { readdir, lstat, rename, copyFile, unlink, mkdir, open } from 'node:fs/promises'
+import { readdir, lstat, rename, copyFile, unlink, mkdir, open, stat } from 'node:fs/promises'
 import type { Dirent } from 'node:fs'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, extname, basename, dirname } from 'node:path'
 import { createHash } from 'node:crypto'
 import type { Db } from './db'
-import { insertMove, listMoves, markUndone, isHiddenPath } from './db'
+import { insertMove, listMoves, markUndone, markMoveUndone, isHiddenPath } from './db'
 import { detectHidden } from './hidden'
 import { decideOrganize, docCategory, CATEGORY_LABEL } from '../shared/types'
 import type { OrganizeCandidate, OrganizeRules } from '../shared/types'
@@ -302,6 +302,32 @@ export async function applyOrganizeInPlace(
  * 逐条复用 undoMove 而不是自己搬文件，这样「原位置已有同名文件」「收纳箱里已不在」
  * 这些安全判断与单条还原完全一致，不会因为批量而绕过保护。
  */
+/**
+ * 账本对账：收纳箱里已经找不到的文件，说明它已不在「待还原」状态
+ * （用户自己搬回去了、手动删了、或被别的软件移走）。
+ *
+ * 不做这一步，界面就会一直挂着一堆「还原」按钮 —— 用户手动复原后软件还在提示要还原。
+ * 返回本次修正了多少条。
+ */
+export async function reconcileMoves(db: Db): Promise<number> {
+  const rows = listMoves(db, 5000).filter((r) => !r.undoneAt)
+  let fixed = 0
+  for (const r of rows) {
+    let exists = false
+    try {
+      await stat(r.dstPath)
+      exists = true
+    } catch {
+      exists = false
+    }
+    if (!exists) {
+      markMoveUndone(db, r.id)
+      fixed++
+    }
+  }
+  return fixed
+}
+
 export async function undoAllMoves(
   db: Db,
   scope?: string,

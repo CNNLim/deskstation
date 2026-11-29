@@ -372,6 +372,16 @@ export function insertMove(
   return Number(r.lastInsertRowid)
 }
 
+/**
+ * 把一条账本记录标记为「已还原」。
+ * 用于对账：收纳箱里已经找不到文件时，说明用户自己搬回去了或删了，
+ * 不该再显示成「待还原」。
+ */
+export function markMoveUndone(db: Db, id: number): void {
+  ensureMoveScope(db)
+  db.prepare('UPDATE moves SET undone_at = ? WHERE id = ? AND undone_at IS NULL').run(Date.now(), id)
+}
+
 export function listMoves(db: Db, limit = 200, scope?: string): MoveRecord[] {
   ensureMoveScope(db)
   const rows = (
@@ -397,6 +407,8 @@ export function listMoves(db: Db, limit = 200, scope?: string): MoveRecord[] {
     size: r.size,
     createdAt: r.created_at,
     undoneAt: r.undone_at,
+    // scope 必须带出来：界面/测试要按收纳位置区分记录
+    scope: r.scope ?? '',
   }))
 }
 

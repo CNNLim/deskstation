@@ -39,6 +39,7 @@ import {
   listDesktopCandidates,
   undoMove,
   undoAllMoves,
+  reconcileMoves,
   writeRestorePlan,
 } from './organize'
 import type { AppSettings, IndexState, OrganizeMode, ThemeSource, ViewMode, IconSize, IndexScope, FileRow } from '../shared/types'
@@ -474,12 +475,14 @@ export function registerIpc(ctx: Ctx): void {
   })
 
   /** 某个位置有多少条可撤销记录 */
-  ipcMain.handle('loc:pending', (_e, id: unknown) => {
+  ipcMain.handle('loc:pending', async (_e, id: unknown) => {
     if (typeof id !== 'string') return 0
+    await reconcileMoves(db)
     return listMoves(db, 5000, id).filter((m) => !m.undoneAt).length
   })
 
   ipcMain.handle('organize:undoAll', async () => {
+    await reconcileMoves(db)
     const r = await undoAllMoves(db)
     writeRestorePlan(db, paths.dataDir, paths.inbox)
     // 还原后桌面内容变了，通知所有窗口刷新
@@ -487,7 +490,11 @@ export function registerIpc(ctx: Ctx): void {
     return r
   })
 
-  ipcMain.handle('organize:list', () => listMoves(db))
+  ipcMain.handle('organize:list', async () => {
+    // 先对账：收纳箱里已经没有的文件，标记为已还原，界面就不会再提示要还原
+    await reconcileMoves(db)
+    return listMoves(db)
+  })
 
   ipcMain.handle('organize:undo', async (_e, id: unknown) => {
     if (typeof id !== 'number') return { ok: false, error: '记录无效' }

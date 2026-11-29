@@ -93,6 +93,34 @@ export default function Organize({ onToast }: Props): JSX.Element {
     void load()
   }, [load])
 
+  /**
+   * 自动对账：用户可能在资源管理器里自己把文件搬回去了、或者删了。
+   * 切回窗口 / 每隔几秒重新读一次账本，界面就不会一直挂「待还原」。
+   */
+  useEffect(() => {
+    let alive = true
+    const sync = async (): Promise<void> => {
+      if (!alive) return
+      try {
+        const [m, c] = await Promise.all([window.api.organize.list(), window.api.organize.candidates()])
+        if (!alive) return
+        setMoves(m)
+        setCands(c)
+      } catch {
+        /* 忽略：下一次再试 */
+      }
+    }
+    const onFocus = (): void => void sync()
+    window.addEventListener('focus', onFocus)
+    // 应用内切页回来时也刷一次
+    const timer = window.setInterval(() => void sync(), 6000)
+    return () => {
+      alive = false
+      window.removeEventListener('focus', onFocus)
+      window.clearInterval(timer)
+    }
+  }, [])
+
   const movable = cands.filter((c) => c.decision === 'move')
   const candIcons = useFileIcons(cands.slice(0, 120).map((c) => c.path), 'normal')
 
