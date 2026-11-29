@@ -84,6 +84,7 @@ const api = {
     organize: (id: string, only?: string[]) => ipcRenderer.invoke('loc:organize', id, only),
     undo: (id: string) => ipcRenderer.invoke('loc:undo', id),
     pending: (id: string) => ipcRenderer.invoke('loc:pending', id),
+    moves: (id: string) => ipcRenderer.invoke('loc:moves', id),
   },
 
   areas: {

@@ -127,6 +127,7 @@ export type Api = {
     }>
     undo: (id: string) => Promise<{ ok: boolean; restored: number; failed: number; skipped: { name: string; reason: string }[] }>
     pending: (id: string) => Promise<number>
+    moves: (id: string) => Promise<MoveRecord[]>
     prefs: (id: string) => Promise<{ disabledCategories: string[]; excluded: string[] }>
     setPrefs: (
       id: string,

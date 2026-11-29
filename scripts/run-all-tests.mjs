@@ -110,6 +110,7 @@ const SUITES = [
   'e2e-hidden.mjs',
   'e2e-auto.mjs',
   'e2e-undo-all.mjs',
+  'e2e-undo-restore.mjs',
   'e2e-organize-rules.mjs',
   'e2e-organize-sort.mjs',
   'e2e-organize-areas.mjs',

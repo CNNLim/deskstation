@@ -690,6 +690,13 @@ export function registerIpc(ctx: Ctx): void {
   })
 
   /** 某个位置有多少条可撤销记录 */
+  /** 某个位置自己的搬运记录（右栏「已收纳」用，只含本位置的） */
+  ipcMain.handle('loc:moves', async (_e, id: unknown) => {
+    if (typeof id !== 'string') return []
+    await reconcileMoves(db)
+    return listMoves(db, 2000, id)
+  })
+
   ipcMain.handle('loc:pending', async (_e, id: unknown) => {
     if (typeof id !== 'string') return 0
     await reconcileMoves(db)

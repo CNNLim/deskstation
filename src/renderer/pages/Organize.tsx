@@ -45,7 +45,8 @@ export default function Organize({ onToast }: Props): JSX.Element {
     setUndoAllArmed(false)
     setUndoAllBusy(true)
     try {
-      const r = await window.api.organize.undoAll()
+      // 只还原当前选中的位置：右栏列的就是这个位置的东西，作用域必须一致
+      const r = await window.api.loc.undo(activeLoc)
       if (r.restored > 0) {
         onToast(`已还原 ${r.restored} 个文件`)
       }
@@ -121,7 +122,7 @@ export default function Organize({ onToast }: Props): JSX.Element {
     try {
       const [list, m, r] = await Promise.all([
         window.api.loc.list(),
-        window.api.organize.list(),
+        window.api.loc.moves(activeLoc || 'desktop'),
         window.api.organize.getRules(),
       ])
       setLocs(list)
@@ -207,7 +208,7 @@ export default function Organize({ onToast }: Props): JSX.Element {
       if (!alive) return
       try {
         const [m, c] = await Promise.all([
-          window.api.organize.list(),
+          window.api.loc.moves(activeLoc || 'desktop'),
           window.api.loc.candidates(activeLoc || 'desktop'),
         ])
         if (!alive) return
@@ -336,22 +337,6 @@ export default function Organize({ onToast }: Props): JSX.Element {
         <div style={{ flex: 1 }} />
         <button
           className="btn btn--sm"
-          title="只撤销当前这个位置的整理，别的位置不受影响"
-          onClick={async () => {
-            const r = await window.api.loc.undo(activeLoc)
-            onToast(
-              r.restored > 0
-                ? '已撤销 ' + r.restored + ' 个' + (r.failed ? '，' + r.failed + ' 个跳过' : '')
-                : '这个位置没有可撤销的记录',
-            )
-            await load()
-          }}
-        >
-          <IconUndo size={14} className="icon icon--sm" />
-          撤销这个位置
-        </button>
-        <button
-          className="btn btn--sm"
           onClick={() => setCustomOpen(true)}
           title="选择哪些类别/文件可以整理，哪些永远不动"
         >
@@ -468,9 +453,24 @@ export default function Organize({ onToast }: Props): JSX.Element {
             borderBottom: '1px solid var(--stroke)',
           }}
         >
-          <strong className="panel-title">{(locs.find((l) => l.id === activeLoc)?.name ?? '桌面') + ' 里现在有什么'}</strong>
+          <strong className="panel-title" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+            {(locs.find((l) => l.id === activeLoc)?.name ?? '桌面') + ' 里现在有什么'}
+          </strong>
           <span className="panel-count">
             共 {cands.length} 项 · 已勾选 {picked.length} 项
+          </span>
+          {/* 一句话说清方向：左边勾选 → 收进收纳箱；右边还原 → 拿回来 */}
+          <span
+            style={{
+              fontSize: 11,
+              color: 'var(--text-3)',
+              marginLeft: 2,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            勾选 → 整理
           </span>
           <div style={{ flex: 1 }} />
           {/* 排序：只在每个类别内部生效，类别分组不会被拆开 */}
@@ -677,8 +677,21 @@ export default function Organize({ onToast }: Props): JSX.Element {
             gap: 8,
           }}
         >
-          <strong style={{ fontSize: 13 }}>搬运账本</strong>
-          <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>{moves.length} 条</span>
+          <strong style={{ fontSize: 13, whiteSpace: 'nowrap', flexShrink: 0 }}>已收纳</strong>
+          <span style={{ fontSize: 11.5, color: 'var(--text-3)', whiteSpace: 'nowrap', flexShrink: 0 }}>
+            {pendingCount} 个
+          </span>
+          <span
+            style={{
+              fontSize: 11,
+              color: 'var(--text-3)',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+              display: 'none',
+            }}
+          >
+            点「还原」搬回原位置
+          </span>
           <div style={{ flex: 1 }} />
           {pendingCount > 0 && (
             <button
@@ -692,10 +705,13 @@ export default function Organize({ onToast }: Props): JSX.Element {
                 ? '正在还原…'
                 : undoAllArmed
                   ? `再点一次确认还原 ${pendingCount} 个`
-                  : `一键全部还原（${pendingCount}）`}
+                  : `全部还原（${pendingCount}）`}
             </button>
           )}
         </header>
+        <div style={{ padding: '6px 14px', fontSize: 11, color: 'var(--text-3)' }}>
+          点每条的「还原」就搬回原位置，或点右上「全部还原」
+        </div>
         <div style={{ flex: 1, overflowY: 'auto', padding: 8 }}>
           {moves.length === 0 && (
             <div style={{ padding: 20, fontSize: 12.5, color: 'var(--text-2)', lineHeight: 1.7 }}>
