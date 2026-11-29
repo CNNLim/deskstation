@@ -46,6 +46,24 @@ import { profileForCores, normalizeScope, parseInboxes, DEFAULT_INBOX_ID } from 
 
 let mainWindow: BrowserWindow | null = null
 const paths = appPaths(app.getPath('home'), process.env['DESKSTATION_DATA'] || undefined)
+
+/**
+ * 隔离运行时（测试）把 Chromium 的 userData 也指到隔离目录。
+ *
+ * 不这么做的后果：所有实例共用 %APPDATA%\DeskStation 里的缓存与单实例锁，
+ * 多套测试连着跑时互相抢锁 —— 表现为「窗口起不来」「Unable to move the cache」，
+ * 每次失败的还是不同用例（随机）。这是测试抖动的真正原因。
+ */
+if (process.env['DESKSTATION_DATA']) {
+  try {
+    const ud = join(paths.dataRoot, 'userdata')
+    mkdirSync(ud, { recursive: true })
+    app.setPath('userData', ud)
+  } catch {
+    /* 拿不到就退回默认 */
+  }
+}
+
 const db = openDb(paths.dbPath)
 
 const state: IndexState = {

@@ -58,11 +58,18 @@ const okSoft = lnk('ZZTEST-软件-记事本.lnk', notepad)
 const okGame = lnk('ZZTEST-Steam-游戏.lnk', notepad)
 console.log('[setup] 造文件:', made.length, '| 软件lnk:', okSoft, '| 游戏lnk:', okGame)
 
-// 清掉上次跑留下的顺序设置
+// 清掉上次跑留下的顺序设置。
+// 注意：库可能是空的（没复制种子 / 首次运行），此时表还不存在，
+// 不能因此挂掉 —— 让应用自己建库即可。
 {
-  const db = new DatabaseSync(dbPath())
-  db.prepare("INSERT INTO settings(key,value) VALUES('inboxGroupOrder','') ON CONFLICT(key) DO UPDATE SET value=''").run()
-  db.close()
+  try {
+    const db = new DatabaseSync(dbPath())
+    db.prepare("DELETE FROM settings WHERE key='inboxGroupOrder'").run()
+    db.prepare("INSERT INTO settings(key,value) VALUES('inboxGroupOrder','')").run()
+    db.close()
+  } catch (e) {
+    console.log('[setup] 顺序设置预置跳过（库还没建好）:', String(e).slice(0, 60))
+  }
 }
 
 const launch = async () => {
@@ -81,7 +88,7 @@ const launch = async () => {
 let { app, page } = await launch()
 
 // 进入收纳箱
-await page.locator('aside').getByRole('button', { name: /^桌面/ }).first().click()
+await page.locator('aside button', { hasText: '收纳箱' }).first().click()
 await page.waitForTimeout(1500)
 
 const readHeaders = () =>
@@ -161,7 +168,7 @@ if (firstHeader.length > 0) {
 // 重启后顺序保持
 await app.close()
 ;({ app, page } = await launch())
-await page.locator('aside').getByRole('button', { name: /^桌面/ }).first().click()
+await page.locator('aside button', { hasText: '收纳箱' }).first().click()
 await page.waitForTimeout(1500)
 const afterRestart = await readHeaders()
 console.log('[step] 重启后顺序:', JSON.stringify(afterRestart.map((h) => h.cat)))

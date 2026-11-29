@@ -6,6 +6,7 @@ import { _electron as electron } from 'playwright'
 import { writeFileSync, unlinkSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { waitUiReady } from './lib/wait.mjs'
+import { desktopPath } from './lib/paths.mjs'
 
 const desktop = desktopPath()
 const app = await electron.launch({

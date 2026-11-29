@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ArchiveLocation } from '../api'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { useDismissMenu } from '../components/useDismissMenu'
 import { NewLocationDialog } from '../components/NewLocationDialog'
 import { IconFolder, IconInbox, IconPencil, IconPlus, IconTrash, IconUndo } from '../components/icons'
 import type { FileRow, SearchHit, ViewMode, IconSize, SidebarLocation } from '../../shared/types'
@@ -99,18 +100,8 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
     }
   }, [previewOn, previewItem])
 
-  useEffect(() => {
-    if (!menu) return
-    const close = (): void => setMenu(null)
-    window.addEventListener('click', close)
-    window.addEventListener('blur', close)
-    window.addEventListener('resize', close)
-    return () => {
-      window.removeEventListener('click', close)
-      window.removeEventListener('blur', close)
-      window.removeEventListener('resize', close)
-    }
-  }, [menu])
+  // 文件右键菜单：点别处关闭（统一走 useDismissMenu，菜单内的点击不受影响）
+  useDismissMenu(menu, useCallback(() => setMenu(null), []))
 
   const loadDesktopEntries = useCallback(async (): Promise<void> => {
     try {
@@ -330,19 +321,8 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
     return off
   }, [])
 
-  // 收纳位置二级菜单：点别处关闭
-  // 注意：必须判断「点的是不是菜单自己」，否则 mousedown 先把菜单卸载掉，
-  // 菜单项上的 click 永远不会触发 —— 表现就是「点什么都没反应」。
-  useEffect(() => {
-    if (!locMenu) return
-    const close = (e: MouseEvent): void => {
-      const el = e.target as HTMLElement | null
-      if (el?.closest?.('.menu')) return
-      setLocMenu(null)
-    }
-    window.addEventListener('mousedown', close)
-    return () => window.removeEventListener('mousedown', close)
-  }, [locMenu])
+  // 收纳位置二级菜单：点别处关闭（统一走 useDismissMenu）
+  useDismissMenu(locMenu, useCallback(() => setLocMenu(null), []))
 
   const toggleGroup = (c: string): void =>
     setCollapsedGroups((m) => ({ ...m, [c]: !m[c] }))
@@ -1338,7 +1318,9 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
       {menu && (
         <div
           role="menu"
+          className="menu"
           onClick={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
           style={{
             position: 'fixed',
             left: Math.min(menu.x, window.innerWidth - 220),

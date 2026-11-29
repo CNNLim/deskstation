@@ -126,6 +126,7 @@ const SUITES = [
   'e2e-preview.mjs',
   'e2e-views.mjs',
   'e2e-sidebar.mjs',
+  'e2e-rightclick-audit.mjs',
   'e2e-settings.mjs',
   'e2e-settings-sep.mjs',
   'e2e-about.mjs',
@@ -284,7 +285,8 @@ for (const suite of suites) {
     }
     if (!ready) console.log('  [preflight] 预检始终未通过，仍然继续跑（结果会如实反映）')
 
-    console.log(`\n━━━ ${suite}（第 ${i}/${ATTEMPTS} 次${dataDir ? "，独立数据目录" : "，共用索引库"}）━━━`)
+    mkdirSync(join('test-results', 'suite-logs'), { recursive: true })
+  console.log(`\n━━━ ${suite}（第 ${i}/${ATTEMPTS} 次${dataDir ? "，独立数据目录" : "，共用索引库"}）━━━`)
     const r = spawnSync(process.execPath, [join('scripts', suite)], {
       stdio: 'inherit',
       env: {
@@ -308,7 +310,8 @@ for (const suite of suites) {
       }
     }
     if (!ok) {
-      console.log(`  ↳ 退出码 ${r.status}，${i < ATTEMPTS ? '将重跑' : '已达重试上限'}`)
+      writeFileSync(join('test-results', 'suite-logs', suite + '.log'), (r.stdout ?? '') + '\n---STDERR---\n' + (r.stderr ?? ''))
+    console.log(`  ↳ 退出码 ${r.status}，${i < ATTEMPTS ? '将重跑' : '已达重试上限'}`)
     }
   }
   results.push({ suite, status: ok ? 'PASS' : 'FAIL', attempts })

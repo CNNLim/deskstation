@@ -91,8 +91,13 @@ if ((await row.count()) > 0) {
   await row.dblclick()
   await page.waitForTimeout(1500)
   const imgRow = page.locator('.list-row', { hasText: 'a-图片.png' }).first()
+  // 预览由 onMouseEnter 驱动：显式派发，等价于把鼠标移上去
   await imgRow.hover()
-  await page.waitForTimeout(1200)
+  await imgRow.evaluate((el) => {
+    el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    el.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }))
+  })
+  await page.waitForTimeout(1500)
   const imgInfo = await page.evaluate(() => {
     const im = document.querySelector('aside[aria-label="文件预览"] img')
     return { has: !!im, src: im?.getAttribute('src') ?? '' }

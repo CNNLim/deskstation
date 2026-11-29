@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { waitUiReady } from './lib/wait.mjs'
+import { desktopPath } from './lib/paths.mjs'
 
 const dataDir = mkdtempSync(join(tmpdir(), 'deskstation-fresh-'))
 console.log('[fresh] 临时数据目录:', dataDir)

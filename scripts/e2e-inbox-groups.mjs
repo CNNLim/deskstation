@@ -36,7 +36,9 @@ function makeLnk(dir, name, target) {
   return p
 }
 
-// 隔离数据目录下收纳箱可能还不存在，先建出来再往里面写快捷方式
+// 先清空收纳箱：本用例断言精确的分组数量，
+// 跑批时上一步用例留下的文件会让数量变化（这是套件间干扰，不是产品问题）。
+rmSync(inbox, { recursive: true, force: true })
 mkdirSync(inbox, { recursive: true })
 
 const made = []
@@ -66,17 +68,18 @@ const page = await app.firstWindow()
 await page.waitForLoadState('domcontentloaded')
 await waitUiReady(page)
 
-await page.locator('aside').getByRole('button', { name: /^桌面/ }).first().click()
+// 点「桌面」这个收纳位置的收纳箱（条目里带「收纳箱」小标）
+await page.locator('aside button', { hasText: '收纳箱' }).first().click()
 await page.waitForTimeout(2200)
 
 const groups = await page.evaluate(() =>
   Array.from(document.querySelectorAll('button'))
     .map((b) => b.innerText.replace(/\n/g, ' ').trim())
-    .filter((t) => /^(文档|软件|游戏|图片|压缩包|其他)\s/.test(t)),
+    .filter((t) => /^(文档|图片|视频|音频|压缩包|安装包|代码与数据|字体|软件|游戏|其他)\s/.test(t)),
 )
 console.log('[inbox] 分组:', JSON.stringify(groups))
 check('出现「文档」组', groups.some((g) => g.startsWith('文档')))
-check('文档组含 4 个', groups.some((g) => /^文档\s*4/.test(g)), groups.find((g) => g.startsWith('文档')) ?? '')
+check('文档组含 5 个（4 个办公文档 + 1 个 txt）', groups.some((g) => /^文档\s*5/.test(g)), groups.find((g) => g.startsWith('文档')) ?? '')
 check('出现「软件」组', groups.some((g) => g.startsWith('软件')))
 check('出现「游戏」组', groups.some((g) => g.startsWith('游戏')), groups.find((g) => g.startsWith('游戏')) ?? '')
 check('出现「图片」组', groups.some((g) => g.startsWith('图片')))

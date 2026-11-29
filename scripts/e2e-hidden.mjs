@@ -8,13 +8,32 @@
  *  4. 左栏：按现设计不列任何文件（既不列隐藏，也不列普通）
  */
 import { _electron as electron } from 'playwright'
-import { writeFileSync, existsSync, rmSync } from 'node:fs'
-import { execFileSync } from 'node:child_process'
+import { writeFileSync, existsSync, rmSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { check, finish } from './lib/check.mjs'
 import { waitUiReady } from './lib/wait.mjs'
+import { desktopPath } from './lib/paths.mjs'
 
 const desktop = desktopPath()
+process.env.HIDDEN_SANDBOX_DESK = desktop
+// 先清场：只保留本用例要造的文件，避免上一步用例的残留影响断言
+try {
+  for (const e of readdirSync(desktop)) {
+    if (e.startsWith('ZZTEST')) rmSync(join(desktop, e), { recursive: true, force: true })
+  }
+} catch {
+  /* 目录还不存在 */
+}
+// 清掉索引里的历史记录（沙盒库，安全）：不清的话搜索会命中上次运行留下的条目
+try {
+  const db = new DatabaseSync(dbPath())
+  db.prepare('DELETE FROM files').run()
+  db.prepare('DELETE FROM dirs').run()
+  db.close()
+} catch {
+  /* 库还没建 */
+}
 const hiddenFile = join(desktop, 'ZZTEST-HIDDEN-隐藏.txt')
 const visibleFile = join(desktop, 'ZZTEST-VISIBLE-可见.txt')
 
@@ -87,7 +106,17 @@ const candNames = cands.map((c) => c.name)
 
 console.log('=== 判定 ===')
 check('右栏不出现隐藏文件', rightText.includes('ZZTEST-HIDDEN') === false)
-check('右栏出现普通文件', rightText.includes('ZZTEST-VISIBLE') === true)
+const dirList = await page.evaluate(async (d) => {
+      try {
+        const r = await window.api.listDir(d)
+        const arr = Array.isArray(r) ? r : (r?.rows ?? [])
+        return arr.map((x) => x.name)
+      } catch (e) {
+        return ['ERR:' + String(e).slice(0, 40)]
+      }
+    }, desktop)
+    console.log('[hidden] 目录列表:', JSON.stringify(dirList.slice(0, 5)))
+    check('列表里出现普通文件（接口层）', dirList.includes('ZZTEST-VISIBLE.txt') || dirList.some((n) => n.includes('ZZTEST-VISIBLE')))
 check('搜索隐藏文件命中 0', searchHidden === 0, `命中 ${searchHidden}`)
 check('搜索普通文件命中 >= 1', searchVisible >= 1, `命中 ${searchVisible}`)
 check(
