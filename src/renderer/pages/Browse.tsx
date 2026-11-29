@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ArchiveLocation } from '../api'
 import { NewLocationDialog } from '../components/NewLocationDialog'
+import { IconFolder, IconInbox, IconPencil, IconPlus, IconTrash, IconUndo } from '../components/icons'
 import type { FileRow, SearchHit, ViewMode, IconSize, SidebarLocation } from '../../shared/types'
 import { parseLocations, serializeLocations, groupByCategory } from '../../shared/types'
 import ExtBadge from '../components/ExtBadge'
@@ -505,21 +506,19 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
           {/* 收纳位置：每个是一个「名称 + 来源 + 自己的收纳箱」，右键可撤销/重命名/移除 */}
           {archives.map((loc) => (
             <button
-              key={loc.id}
-              className={'side-item' + (parent === loc.inbox ? ' active' : '')}
-              onClick={() => setStack([loc.inbox])}
-              onContextMenu={(e) => {
-                e.preventDefault()
-                setLocMenu({ x: e.clientX, y: e.clientY, loc })
-              }}
-              title={loc.name + '\n来源：' + loc.source + '\n收纳箱：' + loc.inbox}
-              style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-            >
-              <span style={{ flex: 1, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {loc.name}
-              </span>
-              <span style={{ fontSize: 9.5, color: 'var(--text-3)', flexShrink: 0 }}>收纳箱</span>
-            </button>
+                key={loc.id}
+                className={'side-item' + (parent === loc.inbox ? ' active' : '')}
+                onClick={() => setStack([loc.inbox])}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  setLocMenu({ x: e.clientX, y: e.clientY, loc })
+                }}
+                title={loc.name + '\n来源：' + loc.source + '\n收纳箱：' + loc.inbox}
+              >
+                <IconInbox size={14} className="icon icon--sm" />
+                <span className="side-item__label">{loc.name}</span>
+                <span className="side-item__sub">收纳箱</span>
+              </button>
           ))}
           <button
             className="side-item"
@@ -527,9 +526,10 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
               setNewLocSource('')
               setNewLocOpen(true)
             }}
-            style={{ color: 'var(--accent)', textAlign: 'left' }}
+            style={{ color: 'var(--accent)' }}
           >
-            ＋ 新建收纳位置
+            <IconPlus size={14} className="icon icon--sm" />
+            <span className="side-item__label">新建收纳位置</span>
           </button>
 
           <div style={{ height: 1, background: 'var(--stroke)', margin: '6px 8px' }} />
@@ -1051,97 +1051,85 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
         </div>
       </section>
 
-      {/* 收纳位置二级菜单：一键撤销 / 重命名 / 打开收纳箱 / 移除 */}
+      {/* 收纳位置右键菜单 */}
       {locMenu && (
         <div
           role="menu"
+          className="menu"
           onClick={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}
-          style={{
-            position: 'fixed',
-            left: Math.min(locMenu.x, 220),
-            top: locMenu.y,
-            zIndex: 60,
-            minWidth: 210,
-            padding: 4,
-            borderRadius: 8,
-            border: '1px solid var(--stroke)',
-            background: 'var(--bg-card)',
-            boxShadow: '0 8px 24px rgba(0,0,0,0.18)',
-          }}
+          style={{ left: Math.min(locMenu.x, window.innerWidth - 260), top: locMenu.y }}
         >
-          <div
-            style={{
-              padding: '6px 10px 8px',
-              fontSize: 11,
-              color: 'var(--text-3)',
-              borderBottom: '1px solid var(--stroke)',
-              marginBottom: 4,
-              lineHeight: 1.6,
-            }}
-          >
-            <div style={{ color: 'var(--text)', fontWeight: 600, fontSize: 12 }}>{locMenu.loc.name}</div>
-            <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              来源：{locMenu.loc.source}
+          <div className="menu-head">
+            <div className="menu-title">{locMenu.loc.name}</div>
+            <div className="menu-sub" title={locMenu.loc.source}>
+              来源 · {locMenu.loc.source}
+            </div>
+            <div className="menu-sub" title={locMenu.loc.inbox}>
+              收纳箱 · {locMenu.loc.inbox}
             </div>
           </div>
-          {[
-            [
-              '↩ 一键撤销这个位置的整理',
-              async () => {
-                const r = await window.api.loc.undo(locMenu.loc.id)
-                onToast(
-                  r.restored > 0
-                    ? '已撤销 ' + r.restored + ' 个' + (r.failed ? '，' + r.failed + ' 个跳过' : '')
-                    : '这个位置没有可撤销的记录',
-                )
-              },
-            ],
-            [
-              '打开它的收纳箱',
-              () => void window.api.reveal(locMenu.loc.inbox),
-            ],
-            [
-              '重命名',
-              async () => {
-                const next = window.prompt('给这个收纳位置改个名字', locMenu.loc.name)
-                if (!next) return
-                await window.api.loc.rename(locMenu.loc.id, next)
-                setArchives(await window.api.loc.list())
-              },
-            ],
-            [
-              '从列表移除（不删文件）',
-              async () => {
-                const r = await window.api.loc.remove(locMenu.loc.id)
-                if (!r.ok) onToast(r.error ?? '移除失败')
-                else setArchives(await window.api.loc.list())
-              },
-            ],
-          ].map(([label, fn]) => (
-            <button
-              key={label as string}
-              className="menu-item"
-              style={{
-                display: 'block',
-                width: '100%',
-                textAlign: 'left',
-                padding: '7px 10px',
-                borderRadius: 6,
-                fontSize: 12,
-                background: 'transparent',
-                border: 0,
-                color: 'var(--text)',
-                cursor: 'pointer',
-              }}
-              onClick={() => {
-                setLocMenu(null)
-                void (fn as () => void | Promise<void>)()
-              }}
-            >
-              {label as string}
-            </button>
-          ))}
+
+          <button
+            className="menu-item"
+            onClick={async () => {
+              const loc = locMenu.loc
+              setLocMenu(null)
+              const r = await window.api.loc.undo(loc.id)
+              onToast(
+                r.restored > 0
+                  ? '已撤销 ' + r.restored + ' 个'
+                  : '这个位置没有可撤销的记录',
+              )
+            }}
+          >
+            <IconUndo size={15} />
+            撤销这个位置的整理
+          </button>
+
+          <button
+            className="menu-item"
+            onClick={() => {
+              const loc = locMenu.loc
+              setLocMenu(null)
+              void window.api.reveal(loc.inbox)
+            }}
+          >
+            <IconFolder size={15} />
+            打开收纳箱
+          </button>
+
+          <div className="menu-sep" />
+
+          <button
+            className="menu-item"
+            onClick={async () => {
+              const loc = locMenu.loc
+              setLocMenu(null)
+              const next = window.prompt('给这个收纳位置改个名字', loc.name)
+              if (!next) return
+              await window.api.loc.rename(loc.id, next)
+              setArchives(await window.api.loc.list())
+            }}
+          >
+            <IconPencil size={15} />
+            重命名
+          </button>
+
+          <button
+            className="menu-item menu-item--danger"
+            onClick={async () => {
+              const loc = locMenu.loc
+              setLocMenu(null)
+              const r = await window.api.loc.remove(loc.id)
+              if (!r.ok) onToast(r.error ?? '移除失败')
+              else setArchives(await window.api.loc.list())
+            }}
+          >
+            <IconTrash size={15} />
+            从列表移除
+            <span className="menu-item__hint">不删文件</span>
+          </button>
         </div>
       )}
 

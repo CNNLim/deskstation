@@ -4,6 +4,16 @@ import { DEFAULT_RULES } from '../../shared/types'
 import ExtBadge from '../components/ExtBadge'
 import FileIcon from '../components/FileIcon'
 import { NewLocationDialog } from '../components/NewLocationDialog'
+import {
+  IconCheckAll,
+  IconInbox,
+  IconPlus,
+  IconRefresh,
+  IconSliders,
+  IconSquare,
+  IconSwap,
+  IconUndo,
+} from '../components/icons'
 import type { ArchiveLocation } from '../api'
 import { fmtDate, fmtSize, useFileIcons, seedIcons } from '../hooks'
 import { docCategory } from '../../shared/types'
@@ -188,22 +198,23 @@ export default function Organize({ onToast }: Props): JSX.Element {
             return (
               <button
                 key={l.id}
-                className="btn"
+                className="tab"
+                data-on={active ? '1' : '0'}
                 onClick={() => setActiveLoc(l.id)}
                 title={'来源：' + l.source + '\n收纳箱：' + l.inbox}
-                style={active ? { borderColor: 'var(--accent)', color: 'var(--accent)', fontWeight: 600 } : undefined}
               >
                 {l.name}
               </button>
             )
           })}
-          <button className="btn" onClick={() => setNewOpen(true)}>
-            ＋ 新建收纳位置
+          <button className="btn btn--ghost btn--sm" onClick={() => setNewOpen(true)}>
+            <IconPlus size={14} className="icon icon--sm" />
+            新建收纳位置
           </button>
         </div>
         <div style={{ flex: 1 }} />
         <button
-          className="btn"
+          className="btn btn--sm"
           title="只撤销当前这个位置的整理，别的位置不受影响"
           onClick={async () => {
             const r = await window.api.loc.undo(activeLoc)
@@ -215,9 +226,11 @@ export default function Organize({ onToast }: Props): JSX.Element {
             await load()
           }}
         >
-          ↩ 撤销这个位置
+          <IconUndo size={14} className="icon icon--sm" />
+          撤销这个位置
         </button>
-        <button className="btn" onClick={() => setRulesOpen((v) => !v)} title="哪些整理、哪些不整理">
+        <button className="btn btn--sm" onClick={() => setRulesOpen((v) => !v)} title="哪些整理、哪些不整理">
+          <IconSliders size={14} className="icon icon--sm" />
           {rulesOpen ? '收起规则' : '整理规则'}
         </button>
       </div>
@@ -326,33 +339,31 @@ export default function Organize({ onToast }: Props): JSX.Element {
             borderBottom: '1px solid var(--stroke)',
           }}
         >
-          <strong style={{ fontSize: 13 }}>
-            {(locs.find((l) => l.id === activeLoc)?.name ?? '桌面') + ' 里现在有什么'}
-          </strong>
-          <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>
+          <strong className="panel-title">{(locs.find((l) => l.id === activeLoc)?.name ?? '桌面') + ' 里现在有什么'}</strong>
+          <span className="panel-count">
             共 {cands.length} 项 · 已勾选 {picked.length} 项
           </span>
           <div style={{ flex: 1 }} />
           <button
-            className="btn"
-            onClick={() =>
-              setSelected(new Set(cands.filter((c) => c.decision === 'move').map((c) => c.path)))
-            }
+            className="btn btn--sm"
+            onClick={() => setSelected(new Set(cands.filter((c) => c.decision === 'move').map((c) => c.path)))}
             disabled={busy || loading}
             title="勾选所有可整理的项目"
           >
+            <IconCheckAll size={14} className="icon icon--sm" />
             全选
           </button>
           <button
-            className="btn"
+            className="btn btn--sm"
             onClick={() => setSelected(new Set())}
             disabled={busy || loading || picked.length === 0}
             title="一个都不勾"
           >
+            <IconSquare size={14} className="icon icon--sm" />
             全不选
           </button>
           <button
-            className="btn"
+            className="btn btn--sm"
             onClick={() => {
               const all = cands.map((c) => c.path)
               const cur = new Set(selected)
@@ -361,10 +372,11 @@ export default function Organize({ onToast }: Props): JSX.Element {
             disabled={busy || loading || cands.length === 0}
             title="把勾选状态反过来（保留的也能勾上一起整理）"
           >
+            <IconSwap size={14} className="icon icon--sm" />
             反选
           </button>
-          <button className="btn" onClick={() => void load()} disabled={busy || loading}>
-            重新检查
+          <button className="btn btn--sm btn--icon" onClick={() => void load()} disabled={busy || loading} title="重新检查">
+            <IconRefresh size={14} className="icon icon--sm" />
           </button>
           <button className="btn btn--primary" onClick={() => void doApply()} disabled={busy || picked.length === 0}>
             {busy ? '正在搬…' : `整理勾选的 ${picked.length} 个`}
@@ -384,6 +396,9 @@ export default function Organize({ onToast }: Props): JSX.Element {
               return (
               <div
                 key={c.path}
+                className="org-row"
+                data-on={on ? '1' : '0'}
+                data-off={on ? '0' : '1'}
                 onClick={() =>
                   setSelected((prev) => {
                     const next = new Set(prev)
@@ -392,44 +407,23 @@ export default function Organize({ onToast }: Props): JSX.Element {
                     return next
                   })
                 }
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '18px 1fr auto',
-                  gap: 10,
-                  alignItems: 'center',
-                  padding: '8px 10px',
-                  borderRadius: 8,
-                  cursor: 'pointer',
-                  background: on ? 'var(--bg-sub)' : 'transparent',
-                }}
                 title={c.path}
               >
                 <input
                   type="checkbox"
+                  className="check"
                   checked={on}
                   readOnly
-                  style={{ cursor: 'pointer' }}
                   aria-label={'选择 ' + c.name}
                 />
-                <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <FileIcon url={candIcons[c.path]} ext={c.ext} isDir={false} size={22} />
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 12.5, wordBreak: 'break-all' }}>{c.name}</div>
-                    <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>{c.reason}</div>
+                <FileIcon url={candIcons[c.path]} ext={c.ext} isDir={false} size={22} />
+                <div style={{ minWidth: 0 }}>
+                  <div className="org-name">{c.name}</div>
+                  <div className="org-meta">
+                    {c.reason}
                   </div>
                 </div>
-                <span
-                  style={{
-                    fontSize: 11,
-                    padding: '2px 8px',
-                    borderRadius: 999,
-                    border: '1px solid var(--stroke)',
-                    color: on ? 'var(--success)' : 'var(--text-3)',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {on ? '整理' : '保留'}
-                </span>
+                <span className={'pill' + (on ? ' pill--on' : '')}>{on ? '整理' : '保留'}</span>
               </div>
               )
             })}

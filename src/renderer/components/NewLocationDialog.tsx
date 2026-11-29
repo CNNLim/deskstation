@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { ArchiveLocation } from '../api'
+import { IconFolder } from './icons'
 
 /**
  * 「新建收纳位置」对话框。
@@ -88,7 +89,7 @@ export function NewLocationDialog({
           名称（显示在左栏）
         </label>
         <input
-          className="input"
+          className="field"
           autoFocus
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -100,9 +101,10 @@ export function NewLocationDialog({
           要整理的文件夹
         </label>
         <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-          <input className="input" value={folder} readOnly style={{ flex: 1, minWidth: 0 }} />
-          <button className="btn" onClick={() => void pickSource()}>
-            浏览…
+          <input className="field" value={folder} readOnly style={{ flex: 1, minWidth: 0 }} />
+          <button className="btn btn--sm" onClick={() => void pickSource()}>
+            <IconFolder size={14} className="icon icon--sm" />
+            浏览
           </button>
         </div>
 
@@ -110,9 +112,10 @@ export function NewLocationDialog({
           收纳箱位置
         </label>
         <div style={{ display: 'flex', gap: 8, marginBottom: 6 }}>
-          <input className="input" value={inbox} readOnly style={{ flex: 1, minWidth: 0 }} />
-          <button className="btn" onClick={() => void pickInbox()}>
-            浏览…
+          <input className="field" value={inbox} readOnly style={{ flex: 1, minWidth: 0 }} />
+          <button className="btn btn--sm" onClick={() => void pickInbox()}>
+            <IconFolder size={14} className="icon icon--sm" />
+            浏览
           </button>
         </div>
         <div style={{ fontSize: 11, color: 'var(--text-3)', marginBottom: 16, lineHeight: 1.6 }}>
