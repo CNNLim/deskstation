@@ -28,11 +28,20 @@ export type AppPaths = {
  * 原因：整理「桌面」这个位置会把文件搬走。如果测试仍指向真实桌面，
  * 一次误调用就会动用户的真实文件（踩过一次，已全部还原并加了这道闸）。
  */
-export function appPaths(home: string = os.homedir(), dataRootOverride?: string): AppPaths {
+export function appPaths(
+  home: string = os.homedir(),
+  dataRootOverride?: string,
+  /** 系统解析出的真实桌面目录（app.getPath('desktop')）。不传就退回 <home>\Desktop */
+  desktopOverride?: string,
+): AppPaths {
   const dataRoot = dataRootOverride ?? path.join(home, 'DeskStation')
   const dataDir = path.join(dataRoot, 'data')
   // 隔离运行时，桌面 = 沙盒里的 Desktop，绝不碰真实桌面
-  const desktop = dataRootOverride ? path.join(dataRoot, 'Desktop') : path.join(home, 'Desktop')
+  // 桌面必须用系统给的路径：桌面可能被 OneDrive 重定向到别的盘，
+  // 拼 <home>\Desktop 在那种机器上根本不存在，整个功能会失效。
+  const desktop = dataRootOverride
+    ? path.join(dataRoot, 'Desktop')
+    : (desktopOverride ?? path.join(home, 'Desktop'))
   return {
     home,
     desktop,

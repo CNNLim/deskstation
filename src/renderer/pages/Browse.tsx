@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ArchiveLocation } from '../api'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { PromptDialog } from '../components/PromptDialog'
 import { useDismissMenu } from '../components/useDismissMenu'
 import { NewLocationDialog } from '../components/NewLocationDialog'
 import { IconFolder, IconInbox, IconPencil, IconPlus, IconTrash, IconUndo } from '../components/icons'
@@ -62,6 +63,8 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
   // 删除收纳箱的二次确认（4 秒内再点才算）
   // 待确认删除的收纳位置（弹真正的确认框，不用「点两次」那种坑人交互）
   const [delConfirm, setDelConfirm] = useState<ArchiveLocation | null>(null)
+  // 待重命名的收纳位置（window.prompt 在 Electron 里不支持，必须用应用内对话框）
+  const [renameTarget, setRenameTarget] = useState<ArchiveLocation | null>(null)
   const [newLocOpen, setNewLocOpen] = useState(false)
   const [newLocSource, setNewLocSource] = useState('')
   // 整理当前文件夹：二次确认 + 忙碌态
@@ -476,7 +479,16 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
             }}
           >
             <span style={{ fontSize: 11, color: 'var(--text-3)', letterSpacing: 0.4 }}>位置</span>
-            <span style={{ fontSize: 10, color: 'var(--text-3)' }}>Ctrl+B</span>
+            <button
+              className="btn btn--icon btn--sm"
+              onClick={() => void toggleSidebar()}
+              title="收起位置栏（Ctrl+B）"
+              aria-label="收起位置栏"
+            >
+              <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden>
+                <path d="M10 3.5L5.5 8L10 12.5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
           </div>
 
           {/* 桌面只作为一个位置入口；桌面上的文件在右侧列表看，
@@ -624,37 +636,18 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
             flexShrink: 0,
           }}
         >
-          <button
-            className="btn"
-            onClick={() => void toggleSidebar()}
-            title={collapsed ? '展开位置栏（Ctrl+B）' : '收起位置栏（Ctrl+B）'}
-            aria-label={collapsed ? '展开位置栏' : '收起位置栏'}
-            aria-expanded={!collapsed}
-            style={{ width: 30, padding: 0, justifyContent: 'center', flexShrink: 0 }}
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 16 16"
-              aria-hidden
-              style={{
-                transform: collapsed ? 'rotate(0deg)' : 'rotate(180deg)',
-                transition: 'transform var(--dur-slow) var(--ease)',
-              }}
+          {collapsed && (
+            <button
+              className="btn btn--icon"
+              onClick={() => void toggleSidebar()}
+              title="展开位置栏（Ctrl+B）"
+              aria-label="展开位置栏"
             >
-              <path
-                d="M6 3.5L10.5 8L6 12.5"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.7"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
-
-          {/* 分隔：折叠侧栏 与 返回上级 是两个完全不同的操作，不能挤在一起 */}
-          <div className="toolbar-sep" aria-hidden />
+              <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden>
+                <path d="M6 3.5L10.5 8L6 12.5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          )}
 
           <button
             className="btn btn--icon"
@@ -1123,10 +1116,7 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
             onClick={async () => {
               const loc = locMenu.loc
               setLocMenu(null)
-              const next = window.prompt('给这个收纳位置改个名字', loc.name)
-              if (!next) return
-              await window.api.loc.rename(loc.id, next)
-              setArchives(await window.api.loc.list())
+              setRenameTarget(loc)
             }}
           >
             <IconPencil size={15} />
@@ -1163,18 +1153,48 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
         </div>
       )}
 
+      {/* 重命名收纳位置 */}
+      <PromptDialog
+        open={!!renameTarget}
+        title="重命名收纳位置"
+        desc="只改显示名字，文件夹和文件都不动"
+        defaultValue={renameTarget?.name ?? ''}
+        onCancel={() => setRenameTarget(null)}
+        onConfirm={async (next) => {
+          const loc = renameTarget
+          setRenameTarget(null)
+          if (!loc) return
+          await window.api.loc.rename(loc.id, next)
+          setArchives(await window.api.loc.list())
+          onToast('已改名为「' + next + '」')
+        }}
+      />
+
       {/* 删除收纳箱确认：说清会做什么，再动手 */}
       <ConfirmDialog
         open={!!delConfirm}
-        title={'删除收纳箱「' + (delConfirm?.name ?? '') + '」' }
+        title={
+          delConfirm?.id === 'desktop'
+            ? '清空收纳文件夹？'
+            : '删除收纳箱「' + (delConfirm?.name ?? '') + '」'
+        }
         danger
-        confirmText="还原并删除"
-        lines={[
-          '先把收纳箱里还没还原的文件全部还原回原位置',
-          '再删掉这个收纳箱文件夹（只删空目录，里面有东西就保留）',
-          '最后从侧栏列表移除',
-          '你的文件不会被删除；只要有一个文件还原失败，整个删除会取消',
-        ]}
+        confirmText={delConfirm?.id === 'desktop' ? '全部还原' : '还原并删除'}
+        lines={
+          delConfirm?.id === 'desktop'
+            ? [
+                '把之前收纳走的文件全部还原回桌面原位置',
+                '再清空空的收纳文件夹（只删空目录，里面有东西就保留）',
+                '收纳位置本身保留，之后还能继续用',
+                '你的文件不会被删除；只要有一个文件还原失败，整个操作会取消',
+              ]
+            : [
+                '先把收纳箱里还没还原的文件全部还原回原位置',
+                '再删掉这个收纳箱文件夹（只删空目录，里面有东西就保留）',
+                '最后从侧栏列表移除',
+                '你的文件不会被删除；只要有一个文件还原失败，整个删除会取消',
+              ]
+        }
         onCancel={() => setDelConfirm(null)}
         onConfirm={async () => {
           const loc = delConfirm

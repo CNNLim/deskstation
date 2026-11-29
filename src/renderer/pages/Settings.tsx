@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { OrganizeRules } from '../../shared/types'
 import wechatQr from '../assets/wechat-qr.png'
+import { PromptDialog } from '../components/PromptDialog'
 import { DEFAULT_RULES } from '../../shared/types'
 import type { AppSettings, IndexScope } from '../../shared/types'
 import type { IndexState } from '../../shared/types'
@@ -35,6 +36,8 @@ export default function Settings({ onToast }: Props): JSX.Element {
   const [activeId, setActiveId] = useState('')
   // 版本号从主进程读（app.getVersion），与安装包一致，不在界面里硬编码
   const [appVersion, setAppVersion] = useState('')
+  // 待重命名的收纳箱（Electron 不支持 window.prompt）
+  const [renameBox, setRenameBox] = useState<{ id: string; name: string } | null>(null)
 
   /** 重新读收纳箱列表（新建/切换/改名/移除之后都要刷） */
   const reloadInboxes = async (): Promise<void> => {
@@ -98,6 +101,23 @@ export default function Settings({ onToast }: Props): JSX.Element {
   if (!s) {
     return (
       <div style={{ height: '100%', display: 'flex' }}>
+
+      {/* 重命名收纳箱：Electron 不支持 window.prompt，用应用内对话框 */}
+      <PromptDialog
+        open={!!renameBox}
+        title="重命名收纳箱"
+        desc="只改显示名字，文件夹和文件都不动"
+        defaultValue={renameBox?.name ?? ''}
+        onCancel={() => setRenameBox(null)}
+        onConfirm={async (next) => {
+          const box = renameBox
+          setRenameBox(null)
+          if (!box) return
+          await window.api.inbox.rename(box.id, next)
+          await reloadInboxes()
+          onToast('已改名为「' + next + '」')
+        }}
+      />
         <aside style={{ width: 210, borderRight: '1px solid var(--stroke)' }} />
         <div style={{ padding: 24, color: 'var(--text-2)' }}>读取设置…</div>
       </div>
@@ -403,12 +423,7 @@ export default function Settings({ onToast }: Props): JSX.Element {
                       )}
                       <button
                         className="btn"
-                        onClick={async () => {
-                          const next = window.prompt('重命名收纳箱', box.name)
-                          if (!next) return
-                          await window.api.inbox.rename(box.id, next)
-                          await reloadInboxes()
-                        }}
+                        onClick={() => setRenameBox(box)}
                       >
                         重命名
                       </button>
@@ -417,7 +432,7 @@ export default function Settings({ onToast }: Props): JSX.Element {
                         title="只在列表里移除，磁盘上的文件不会删"
                         onClick={async () => {
                           const r = await window.api.inbox.remove(box.id)
-                          if (!r.ok) window.alert(r.error ?? '删不掉')
+                          if (!r.ok) onToast(r.error ?? '删不掉')
                           else await reloadInboxes()
                         }}
                       >
@@ -432,7 +447,7 @@ export default function Settings({ onToast }: Props): JSX.Element {
                     className="btn"
                     onClick={async () => {
                       const r = await window.api.inbox.backupToDesktop()
-                      window.alert(r.ok ? '已备份到\n' + (r.path ?? '') : (r.error ?? '备份失败'))
+                      onToast(r.ok ? '已备份到 ' + (r.path ?? '桌面') : (r.error ?? '备份失败'))
                     }}
                   >
                     立即备份一份
@@ -776,7 +791,9 @@ function Segmented({
           </button>
         )
       })}
+    
     </div>
+
   )
 }
 

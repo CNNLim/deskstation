@@ -67,7 +67,9 @@ export const DEFAULT_LOCATION_ID = 'desktop'
 
 /** 默认位置：桌面 → 默认收纳箱 */
 export function defaultLocation(defaultInbox: string, desktop: string): ArchiveLocation {
-  return { id: DEFAULT_LOCATION_ID, name: '桌面', source: desktop, inbox: defaultInbox }
+  // 名字取「收纳文件夹」而不是「桌面」：侧栏里已有一个「桌面」入口（桌面本身），
+  // 两个都叫桌面会让人分不清哪个是收纳箱（用户反馈过「左边两个桌面重复」）。
+  return { id: DEFAULT_LOCATION_ID, name: '收纳文件夹', source: desktop, inbox: defaultInbox }
 }
 
 /** 这个收纳箱是不是「我们按 <来源>\收纳箱 建的」 */
@@ -94,6 +96,12 @@ export function parseLocations2(raw: string | null | undefined, fallback: Archiv
         owned: x.owned === true || isDefaultBoxFor(x.source, x.inbox),
       }))
     if (!list.some((x) => x.id === DEFAULT_LOCATION_ID)) list.unshift(fallback)
+    // 迁移：老版本的默认位置叫「桌面」，与侧栏的桌面入口重名，统一改成「收纳文件夹」
+    for (const x of list) {
+      if (x.id === DEFAULT_LOCATION_ID && (x.name === '桌面' || !x.name)) {
+        x.name = fallback.name
+      }
+    }
     return list
   } catch {
     return [fallback]

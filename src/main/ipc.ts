@@ -354,7 +354,7 @@ export function registerIpc(ctx: Ctx): void {
     const extra = parseAreas(getSetting(db, 'organizeAreas'))
     return {
       areas: [
-        { path: paths.desktop, name: '桌面', isDesktop: true },
+        { path: paths.desktop, name: '收纳文件夹', isDesktop: true },
         ...extra.map((x) => ({ path: x, name: basename(x) || x, isDesktop: false })),
       ],
       inbox: paths.inbox,
@@ -402,7 +402,7 @@ export function registerIpc(ctx: Ctx): void {
   // ── 收纳位置（唯一的「位置」概念：名称 + 来源 + 自己的收纳箱）──────
   const locFallback = (): ArchiveLocation => ({
     id: DEFAULT_LOCATION_ID,
-    name: '桌面',
+    name: '收纳文件夹',
     source: paths.desktop,
     inbox: paths.inbox,
   })
@@ -477,7 +477,31 @@ export function registerIpc(ctx: Ctx): void {
 
   ipcMain.handle('loc:delete', async (_e, id: unknown) => {
     if (typeof id !== 'string') return { ok: false, error: '参数不对' }
-    if (id === DEFAULT_LOCATION_ID) return { ok: false, error: '桌面位置不能删除' }
+    // 默认收纳文件夹允许「清空并还原」，但不允许从列表移除（它承载桌面收纳）
+    if (id === DEFAULT_LOCATION_ID) {
+      await reconcileMoves(db)
+      const r = await undoAllMoves(db)
+      let removedFolder = false
+      if (r.failed === 0) {
+        const cleared = await removeEmptyTree(paths.inbox)
+        removedFolder = cleared
+      }
+      writeRestorePlan(db, paths.dataDir, paths.inbox)
+      for (const w of BrowserWindow.getAllWindows()) w.webContents.send('fs:changed', {})
+      return {
+        ok: r.failed === 0,
+        error:
+          r.failed > 0
+            ? `还有 ${r.failed} 个文件没能还原（原位置可能已有同名文件），先处理它们再清空`
+            : undefined,
+        restored: r.restored,
+        failed: r.failed,
+        removedFolder,
+        keptFolder: removedFolder ? null : paths.inbox,
+        owned: true,
+        isDefault: true,
+      }
+    }
     const list = locList()
     const loc = list.find((x) => x.id === id)
     if (!loc) return { ok: false, error: '这个收纳位置已经不存在了' }

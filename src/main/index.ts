@@ -45,7 +45,7 @@ import type { IndexState, IndexScope, ThemeSource } from '../shared/types'
 import { profileForCores, normalizeScope, parseInboxes, DEFAULT_INBOX_ID } from '../shared/types'
 
 let mainWindow: BrowserWindow | null = null
-const paths = appPaths(app.getPath('home'), process.env['DESKSTATION_DATA'] || undefined)
+const paths = appPaths(app.getPath('home'), process.env['DESKSTATION_DATA'] || undefined, app.getPath('desktop'))
 
 /**
  * 隔离运行时（测试）把 Chromium 的 userData 也指到隔离目录。
@@ -593,7 +593,7 @@ const RESTORE_ALL_FLAG = '--restore-all'
 
 async function runRestoreAllAndExit(): Promise<void> {
   // undoAllMoves / openDb 都是静态导入（动态导入同一模块会被打包器判为无效并告警）
-  const p = appPaths(app.getPath('home'), process.env['DESKSTATION_DATA'] || undefined)
+  const p = appPaths(app.getPath('home'), process.env['DESKSTATION_DATA'] || undefined, app.getPath('desktop'))
   const log = (s: string): void => {
     try {
       mkdirSync(p.logsDir, { recursive: true })
