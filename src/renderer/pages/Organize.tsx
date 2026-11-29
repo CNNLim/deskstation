@@ -444,6 +444,7 @@ export default function Organize({ onToast }: Props): JSX.Element {
 
           {!loading &&
             cands.map((c) => {
+              const canMove = c.decision === 'move'
               const on = selected.has(c.path)
               return (
               <div
@@ -451,20 +452,25 @@ export default function Organize({ onToast }: Props): JSX.Element {
                 className="org-row"
                 data-on={on ? '1' : '0'}
                 data-off={on ? '0' : '1'}
-                onClick={() =>
+                data-can={canMove ? '1' : '0'}
+                style={canMove ? undefined : { opacity: 0.55, cursor: 'default' }}
+                onClick={() => {
+                  // 标为「保留」的项（本程序自己的文件等）不允许勾选
+                  if (!canMove) return
                   setSelected((prev) => {
                     const next = new Set(prev)
                     if (next.has(c.path)) next.delete(c.path)
                     else next.add(c.path)
                     return next
                   })
-                }
+                }}
                 title={c.path}
               >
                 <input
                   type="checkbox"
                   className="check"
                   checked={on}
+                  disabled={!canMove}
                   readOnly
                   aria-label={'选择 ' + c.name}
                 />
@@ -475,7 +481,9 @@ export default function Organize({ onToast }: Props): JSX.Element {
                     {c.reason}
                   </div>
                 </div>
-                <span className={'pill' + (on ? ' pill--on' : '')}>{on ? '整理' : '保留'}</span>
+                <span className={'pill' + (on ? ' pill--on' : canMove ? '' : ' pill--muted')}>
+                  {on ? '整理' : canMove ? '可整理' : '保留'}
+                </span>
               </div>
               )
             })}

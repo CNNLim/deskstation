@@ -504,6 +504,13 @@ input {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
+/* 不可整理（保留）项：灰一点，和「可整理」区分开 */
+.pill--muted {
+  color: var(--text-3);
+  border-color: var(--stroke);
+  background: transparent;
+}
+
 /* —— 位置标签页（收纳位置切换） —— */
 .tab {
   height: 28px;
