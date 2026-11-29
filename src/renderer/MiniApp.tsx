@@ -302,7 +302,13 @@ export default function Mini(): JSX.Element {
 
         <button
           className="mini-nodrag mini-iconbtn"
-          onClick={() => void window.api.mini.hide(key)}
+          onClick={async () => {
+            if (isFolderPanel && folder) {
+              // 关掉文件夹小窗 = 取消钉住，下次启动不再自动弹出
+              await window.api.mini.unpin(folder)
+            }
+            await window.api.mini.hide(key)
+          }}
           title={isFolderPanel ? '关闭这个文件夹小窗' : '收起小窗（Ctrl+Shift+D）'}
           aria-label="收起小窗"
         >

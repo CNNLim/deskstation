@@ -1,7 +1,8 @@
 import { ipcMain, shell, nativeTheme, BrowserWindow, dialog, clipboard, app } from 'electron'
+import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { spawn } from 'node:child_process'
-import { join, dirname } from 'node:path'
+import { join, dirname, extname } from 'node:path'
 import os from 'node:os'
 import { basename } from 'node:path'
 import { stat, cp, mkdir, readdir, rmdir } from 'node:fs/promises'
@@ -67,6 +68,32 @@ export type Ctx = {
   restartWatcher?: () => void
   showMainWindow?: () => void
   refreshTray?: () => void
+}
+
+/** 列出注册表某个键下的子键名（用 reg.exe，避免引入原生模块） */
+function listSubKeys(key: string): string[] {
+  try {
+    const r = execFileSync('reg', ['query', key], { encoding: 'utf8', windowsHide: true })
+    const out: string[] = []
+    for (const line of r.split(/\r?\n/)) {
+      const m = line.match(/App Paths\\([^\\]+)$/)
+      if (m && m[1]) out.push(m[1])
+    }
+    return out
+  } catch {
+    return []
+  }
+}
+
+/** 读注册表键的默认值 */
+function readRegDefault(key: string): string {
+  try {
+    const r = execFileSync('reg', ['query', key, '/ve'], { encoding: 'utf8', windowsHide: true })
+    const m = r.match(/REG_SZ\s+(.+)$/m)
+    return m && m[1] ? m[1].trim() : ''
+  } catch {
+    return ''
+  }
 }
 
 /** 给 .lnk 补上它指向的程序路径：分类「软件 / 游戏」和快速启动都要用 */
@@ -699,27 +726,133 @@ export function registerIpc(ctx: Ctx): void {
     return { ok: true }
   })
 
-  // 软件与游戏：桌面 + 收纳箱里的快捷方式，供「快速启动」使用
+  /**
+   * 应用来源。
+   *
+   * 以前只扫「桌面 + 收纳箱里的 .lnk」——那只能看到用户自己放的快捷方式，
+   * 开始菜单里装好的软件（本机有 136 个）一个都识别不到，功能等于废掉。
+   * 现在按 Windows 上「软件实际会在哪」的顺序收集：
+   *   1. 桌面 / 收纳箱里的快捷方式（用户自己摆的，优先）
+   *   2. 用户开始菜单 %APPDATA%\Microsoft\Windows\Start Menu\Programs
+   *   3. 公共开始菜单 %ProgramData%\Microsoft\Windows\Start Menu\Programs
+   *   4. 注册表 App Paths（免安装 / 命令行型程序）
+   * 按「名字 + 目标」去重，避免同一个软件出现三四次。
+   */
   ipcMain.handle('apps:list', async () => {
-    const dirs = [paths.desktop, paths.inbox]
-    const out: FileRow[] = []
-    for (const d of dirs) {
+    const found: FileRow[] = []
+
+    const addShortcutsFrom = async (dir: string, deep: boolean): Promise<void> => {
       try {
-        const rows = await readDirLive(d)
+        if (deep) {
+          // 开始菜单是两级目录（厂商 → 快捷方式），递归收集 .lnk
+          const walk = async (d: string, depth: number): Promise<void> => {
+            if (depth > 3) return
+            let entries
+            try {
+              entries = await readdir(d, { withFileTypes: true })
+            } catch {
+              return
+            }
+            for (const e of entries) {
+              const full = join(d, e.name)
+              if (e.isDirectory()) await walk(full, depth + 1)
+              else if (/\.(lnk|url)$/i.test(e.name)) {
+                try {
+                  const st = await stat(full)
+                  found.push({
+                    path: full,
+                    parent: d,
+                    name: e.name.replace(/\.(lnk|url)$/i, ''),
+                    ext: extname(e.name).toLowerCase(),
+                    size: st.size,
+                    mtime: st.mtimeMs,
+                    isDir: false,
+                    depth: 0,
+                  })
+                } catch {
+                  /* 读不到就跳过 */
+                }
+              }
+            }
+          }
+          await walk(dir, 0)
+          return
+        }
+        const rows = await readDirLive(dir)
         for (const r of rows) {
           if (r.isDir) continue
           if (!['.lnk', '.url'].includes(r.ext)) continue
-          if (isHiddenPath(db, r.path)) continue
-          out.push(r)
+          found.push(r)
         }
       } catch {
         /* 目录不存在就跳过 */
       }
     }
-    const withTarget = withShortcutTargets(out)
+
+    // 1) 桌面 + 收纳箱（用户自己摆的）
+    await addShortcutsFrom(paths.desktop, false)
+    await addShortcutsFrom(paths.inbox, false)
+
+    // 2) 用户开始菜单 + 3) 公共开始菜单
+    const startMenus = [
+      join(process.env['APPDATA'] ?? '', 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+      join(process.env['ProgramData'] ?? '', 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+    ]
+    for (const sm of startMenus) await addShortcutsFrom(sm, true)
+
+    // 4) 注册表 App Paths（免安装程序）
+    try {
+      const roots = [
+        'HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths',
+        'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths',
+      ]
+      const seenExe = new Set<string>()
+      for (const root of roots) {
+        for (const exe of listSubKeys(root)) {
+          const target = readRegDefault(root + '\\' + exe)
+          if (!target) continue
+          const clean = target.replace(/^"|"$/g, '')
+          if (!/\.exe$/i.test(clean)) continue
+          if (seenExe.has(exe.toLowerCase())) continue
+          seenExe.add(exe.toLowerCase())
+          try {
+            const st = await stat(clean)
+            found.push({
+              path: clean,
+              parent: dirname(clean),
+              name: exe.replace(/\.exe$/i, ''),
+              ext: '.exe',
+              size: st.size,
+              mtime: st.mtimeMs,
+              isDir: false,
+              depth: 0,
+            })
+          } catch {
+            /* 目标不存在就跳过 */
+          }
+        }
+      }
+    } catch {
+      /* 没有注册表权限就算了 */
+    }
+
+    // 去重：同一个软件可能在桌面、开始菜单、App Paths 各出现一次
+    const dedup: FileRow[] = []
+    const seen = new Set<string>()
+    for (const r of found) {
+      if (isHiddenPath(db, r.path)) continue
+      const k = (r.name + '|' + r.path).toLowerCase()
+      const nameOnly = r.name.toLowerCase()
+      if (seen.has(k) || seen.has('n:' + nameOnly)) continue
+      seen.add(k)
+      seen.add('n:' + nameOnly)
+      dedup.push(r)
+    }
+
+    const withTarget = withShortcutTargets(dedup)
     let icons: Record<string, string> = {}
     try {
-      icons = await getIcons(withTarget.slice(0, 60).map((r) => r.path), 'normal')
+      icons = await getIcons(withTarget.slice(0, 80).map((r) => r.path), 'normal')
     } catch {
       icons = {}
     }

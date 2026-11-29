@@ -113,8 +113,11 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
     }
   }, [])
   const currentDesktopRef = useRef<string>('')
+  // 首次加载中：显示骨架而不是「空文件夹」文案，避免看起来像没东西
+  const [loadingFirst, setLoadingFirst] = useState(true)
 
   useEffect(() => {
+    // 并行发起，别串行等：冷启动时索引在扫盘，串行会让首屏空更久
     void window.api.paths().then((p) => {
       setPaths(p)
       setStack([p.desktop])
@@ -122,8 +125,11 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
       void window.api.listDir(p.desktop).then((res) => {
         seedIcons(res.icons)
         setDesktopEntries(res.rows)
+        setLoadingFirst(false)
       })
     })
+    // 先把骨架显示出来，避免「看起来是空的」
+    setLoadingFirst(true)
     // 视图、图标尺寸、侧栏状态已从启动快照取得，这里只补左栏位置列表
     void window.api.settings.get().then((s) => {
       setLocations(parseLocations(s.sidebarLocations))
@@ -647,8 +653,20 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
             </svg>
           </button>
 
-          <button className="btn" onClick={back} disabled={stack.length <= 1} title="返回上级">
-            ←
+          {/* 分隔：折叠侧栏 与 返回上级 是两个完全不同的操作，不能挤在一起 */}
+          <div className="toolbar-sep" aria-hidden />
+
+          <button
+            className="btn btn--icon"
+            onClick={back}
+            disabled={stack.length <= 1}
+            title="返回上级（Backspace）"
+            aria-label="返回上级"
+          >
+            <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden className="icon">
+              <path d="M6.6 3.6L2.4 8l4.2 4.4" />
+              <path d="M2.6 8h11" />
+            </svg>
           </button>
           <div
             className="mono"

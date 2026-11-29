@@ -62,14 +62,24 @@ console.log('[sidebar] 初始宽度:', w0, '| transition:', t0)
 const toggle = page.getByRole('button', { name: /位置栏/ })
 console.log('[sidebar] 找到切换按钮:', (await toggle.count()) > 0)
 
-// 点一下收起，动画途中采样
+// 点一下收起，动画途中连续采样。
+// 不能固定等 70ms 再采一次：机器忙时那次采样可能刚好落在动画开始前（拿到满宽）
+// 或结束后（拿到 0），于是误判「没有动画」。这里顺着动画连续采样，抓任意中间值。
 await toggle.click()
-await page.waitForTimeout(70)
-const mid = await asideWidth(page)
-await page.waitForTimeout(400)
+let mid = 0
+const samples = []
+for (let k = 0; k < 60; k++) {
+  const w = await asideWidth(page)
+  samples.push(w)
+  if (w > 0 && w < w0 - 2 && !mid) mid = w
+  if (w === 0 && k > 6) break
+  await page.waitForTimeout(12)
+}
+console.log('[sidebar] 采样序列:', JSON.stringify(samples.slice(0, 24)))
+await page.waitForTimeout(300)
 const w1 = await asideWidth(page)
-console.log('[sidebar] 收起中(70ms):', mid, '| 收好后:', w1)
-console.log('[sidebar] 是过渡动画吗（中途应 0<宽度<210）:', mid > 0 && mid < w0)
+console.log('[sidebar] 中间态:', mid, '| 收好后:', w1)
+console.log('[sidebar] 是过渡动画吗（中途应 0<宽度<满宽）:', mid > 0 && mid < w0)
 
 await page.screenshot({ path: 'test-results/sidebar-collapsed.png' })
 

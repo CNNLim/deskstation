@@ -113,6 +113,7 @@ const SUITES = [
   'e2e-organize-rules.mjs',
   'e2e-organize-areas.mjs',
   'e2e-locations.mjs',
+  'e2e-interaction-fixes.mjs',
   'e2e-ledger-reconcile.mjs',
   'e2e-location-delete.mjs',
   'e2e-mini.mjs',
@@ -230,7 +231,14 @@ for (const suite of suites) {
       await waitGone(8000)
       console.log('  [warn] 仍有残留进程，已再次强制结束')
     }
-    await sleep(500)
+    // 上一个 Electron 彻底退出后再起下一套：连续启停时 GPU 子进程回收有延迟，
+    // 不等的话新实例可能抢不到缓存目录 → 偶发「窗口起不来」
+    await sleep(1200)
+    if (aliveCount() > 0) {
+      killApp()
+      await waitGone(6000)
+      await sleep(800)
+    }
     // 每套用独立数据目录：复制一份索引种子，测试结束整目录删掉。
     // 这样套件之间零污染，也绝不写用户的真实索引库。
     const dataDir = join(tmpdir(), `deskstation-test-${suite.replace('.mjs', '')}-${i}`)
@@ -288,13 +296,18 @@ for (const suite of suites) {
     mkdirSync(join('test-results', 'suite-logs'), { recursive: true })
   console.log(`\n━━━ ${suite}（第 ${i}/${ATTEMPTS} 次${dataDir ? "，独立数据目录" : "，共用索引库"}）━━━`)
     const r = spawnSync(process.execPath, [join('scripts', suite)], {
-      stdio: 'inherit',
+      // pipe 而不是 inherit：失败时要能拿到输出落盘（inherit 时 r.stdout 是 null）
+      stdio: 'pipe',
+      encoding: 'utf8',
       env: {
         ...process.env,
         ELECTRON_RUN_AS_NODE: undefined,
         DESKSTATION_DATA: dataDir ?? undefined,
       },
     })
+    // 把子进程输出转发到控制台，保留实时可读性
+    if (r.stdout) process.stdout.write(r.stdout)
+    if (r.stderr) process.stderr.write(r.stderr)
     ok = r.status === 0
     if (dataDir) {
       // 应用可能还握着文件句柄，删除失败不能影响跑批结果
@@ -304,34 +317,38 @@ for (const suite of suites) {
           break
         } catch {
           killApp()
-  await waitGone(10000)
+          await waitGone(10000)
           await sleep(800)
         }
       }
     }
     if (!ok) {
-      writeFileSync(join('test-results', 'suite-logs', suite + '.log'), (r.stdout ?? '') + '\n---STDERR---\n' + (r.stderr ?? ''))
-    console.log(`  ↳ 退出码 ${r.status}，${i < ATTEMPTS ? '将重跑' : '已达重试上限'}`)
+      // 失败时把完整输出落盘，方便定位（之前 stdio:inherit 抓不到，日志永远是空的）
+      writeFileSync(
+        join('test-results', 'suite-logs', suite + '.log'),
+        'suite: ' + suite + '\nexit: ' + r.status + '\n' + (r.stdout ?? '') + '\n---STDERR---\n' + (r.stderr ?? '') + '\n',
+      )
     }
+    console.log(`  ↳ 退出码 ${r.status}，${i < ATTEMPTS ? '将重跑' : '已达重试上限'}`)
   }
   results.push({ suite, status: ok ? 'PASS' : 'FAIL', attempts })
+  }
+
+    killApp()
+
+  console.log('\n════════════════ 总表 ════════════════')
+  for (const r of results) {
+    const mark = r.status === 'PASS' ? '通过' : r.status === 'FAIL' ? '失败' : '无判定'
+    console.log(`  ${mark.padEnd(4)}  ${r.suite.padEnd(26)} 尝试 ${r.attempts} 次`)
+  }
+  const bad = results.filter((r) => r.status !== 'PASS')
+  console.log(`\n共 ${results.length} 套：通过 ${results.length - bad.length}，未通过 ${bad.length}`)
+  if (bad.length > 0) {
+    console.log('未通过清单：')
+    for (const b of bad) console.log(`  - ${b.suite} (${b.status})`)
+    process.exit(1)
+  }
+  console.log('全部通过')
+  process.exit(0)
 }
 
-killApp()
-
-console.log('\n════════════════ 总表 ════════════════')
-for (const r of results) {
-  const mark = r.status === 'PASS' ? '通过' : r.status === 'FAIL' ? '失败' : '无判定'
-  console.log(`  ${mark.padEnd(4)}  ${r.suite.padEnd(26)} 尝试 ${r.attempts} 次`)
-}
-const bad = results.filter((r) => r.status !== 'PASS')
-console.log(`\n共 ${results.length} 套：通过 ${results.length - bad.length}，未通过 ${bad.length}`)
-if (bad.length > 0) {
-  console.log('未通过清单：')
-  for (const b of bad) console.log(`  - ${b.suite} (${b.status})`)
-  process.exit(1)
-}
-console.log('全部通过')
-process.exit(0)
-
-}

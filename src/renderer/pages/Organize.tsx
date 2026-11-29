@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MoveRecord, OrganizeCandidate, OrganizeRules } from '../../shared/types'
 import { DEFAULT_RULES } from '../../shared/types'
 import ExtBadge from '../components/ExtBadge'
@@ -95,8 +95,55 @@ export default function Organize({ onToast }: Props): JSX.Element {
     // 候选变了：默认勾上所有「可整理」的，用户想留哪个就取消勾选
   }, [activeLoc])
 
+  /**
+   * 勾选状态维护（这里踩过坑）：
+   *
+   * 自动对账每 6 秒会刷新 cands（新数组），如果无脑「重置为全选」，
+   * 用户刚取消勾选的项过一会又被勾上 —— 表现为「打勾打不掉」。
+   *
+   * 正确语义：
+   *  - 切换收纳位置：重新默认全选（换了地方，之前的勾选没意义）
+   *  - 同一位置内刷新：只把「新出现的可整理项」补进勾选，
+   *    用户手动取消过的一律保持取消
+   */
+  const seenOnce = useRef<Set<string>>(new Set())
+  const isFirstForLoc = useRef(true)
+
   useEffect(() => {
-    setSelected(new Set(cands.filter((c) => c.decision === 'move').map((c) => c.path)))
+    isFirstForLoc.current = true
+    seenOnce.current = new Set()
+  }, [activeLoc])
+
+  useEffect(() => {
+    const movableNow = cands.filter((c) => c.decision === 'move').map((c) => c.path)
+    setSelected((prev) => {
+      // 换位置 / 第一次：默认全选
+      if (isFirstForLoc.current) {
+        isFirstForLoc.current = false
+        for (const p of movableNow) seenOnce.current.add(p)
+        return new Set(movableNow)
+      }
+      // 同一位置内的刷新：只补新出现的，不动用户已取消的
+      const next = new Set(prev)
+      let added = false
+      for (const p of movableNow) {
+        if (!seenOnce.current.has(p)) {
+          seenOnce.current.add(p)
+          next.add(p)
+          added = true
+        }
+      }
+      // 已不存在的项顺手清掉
+      const alive = new Set(cands.map((c) => c.path))
+      let removed = false
+      for (const p of next) {
+        if (!alive.has(p)) {
+          next.delete(p)
+          removed = true
+        }
+      }
+      return added || removed ? next : prev
+    })
   }, [cands])
 
   useEffect(() => {
@@ -112,7 +159,10 @@ export default function Organize({ onToast }: Props): JSX.Element {
     const sync = async (): Promise<void> => {
       if (!alive) return
       try {
-        const [m, c] = await Promise.all([window.api.organize.list(), window.api.organize.candidates()])
+        const [m, c] = await Promise.all([
+          window.api.organize.list(),
+          window.api.loc.candidates(activeLoc || 'desktop'),
+        ])
         if (!alive) return
         setMoves(m)
         setCands(c)
@@ -129,7 +179,7 @@ export default function Organize({ onToast }: Props): JSX.Element {
       window.removeEventListener('focus', onFocus)
       window.clearInterval(timer)
     }
-  }, [])
+  }, [activeLoc])
 
   const movable = cands.filter((c) => c.decision === 'move')
   const candIcons = useFileIcons(cands.slice(0, 120).map((c) => c.path), 'normal')

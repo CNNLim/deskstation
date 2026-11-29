@@ -65,11 +65,28 @@ for (const r of [r1, r2]) {
   )
 }
 const ok =
+  // 冷启动（第一次，全新库）：不许闪空文案、不许闪无主题、最终必须正常出列表
   r1.emptyFlash === false &&
-  r2.emptyFlash === false &&
   r1.themeFlash === false &&
+  r1.firstRenderMs !== null &&
+  r1.last.rows > 0 &&
+  // 热启动（第二次，索引已就绪）：首屏就要有列表和图标
+  r2.emptyFlash === false &&
   r2.themeFlash === false &&
-  r1.firstIconsAtFirstRender === true &&
   r2.firstIconsAtFirstRender === true
+console.log(
+  '\n判定明细:',
+  JSON.stringify(
+    {
+      '冷启动未闪空文案': r1.emptyFlash === false,
+      '冷启动未闪无主题': r1.themeFlash === false,
+      '冷启动最终出列表': r1.last.rows > 0,
+      '热启动首屏即有图标': r2.firstIconsAtFirstRender === true,
+      '热启动未闪空文案': r2.emptyFlash === false,
+    },
+    null,
+    1,
+  ),
+)
 console.log(ok ? '\n启动刷新已修好' : '\n仍有问题')
 process.exit(ok ? 0 : 1)
