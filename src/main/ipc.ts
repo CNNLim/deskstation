@@ -601,7 +601,15 @@ export function registerIpc(ctx: Ctx): void {
         const pub = await listCandidates(db, paths.publicDesktop, opts)
         const seen = new Set(cands.map((c) => c.path.toLowerCase()))
         for (const c of pub) {
-          if (!seen.has(c.path.toLowerCase())) cands.push(c)
+          if (seen.has(c.path.toLowerCase())) continue
+          // 公共桌面属于「所有用户」，普通账户没有写权限：
+          // 搬走后还原不回去（EPERM）。所以这里只识别、允许查看，
+          // 但永不搬走 —— 避免出现「能收纳却还原不回来」的死局。
+          cands.push({
+            ...c,
+            decision: 'skip' as const,
+            reason: '公共桌面（所有用户共享），只识别不搬走',
+          })
         }
       } catch {
         /* 没有公共桌面就跳过 */
@@ -655,38 +663,36 @@ export function registerIpc(ctx: Ctx): void {
     const rules = readRules(db)
 
     if (loc.id === DEFAULT_LOCATION_ID) {
-      // 桌面位置要同时覆盖「用户桌面」和「公共桌面」：
-      // 装好的软件快捷方式大多在公共桌面，只处理用户桌面会出现
-      // 「桌面上明明有图标，就是整理不了」。
-      // 公共桌面属于所有用户，移动需要管理员权限；没权限时该文件会失败，
-      // 失败数如实返回，不会静默吞掉。
+      // 桌面位置处理「用户桌面」。
+      //
+      // 公共桌面（C:\Users\Public\Desktop）里的文件**一律不搬**：
+      // 那是所有用户共享的位置，普通账户没有写权限，
+      // 搬走之后就还原不回去（EPERM: operation not permitted）。
+      // 曾经出现过「能收纳、还原不回来」的死局，所以现在公共桌面只识别、只显示，
+      // 允许用户查看和用「在收纳箱中显示」定位，但永不搬动。
       assertSandboxOnly(paths.desktop, paths.dataRoot)
-    assertSandboxOnly(loc.inbox, paths.dataRoot)
-    const chosen = onlyPaths && onlyPaths.length > 0 ? onlyPaths : undefined
+      assertSandboxOnly(loc.inbox, paths.dataRoot)
+      const chosen = onlyPaths && onlyPaths.length > 0 ? onlyPaths : undefined
       const pubPrefix = (paths.publicDesktop + '\\').toLowerCase()
-      const fromPub = chosen ? chosen.filter((x) => x.toLowerCase().startsWith(pubPrefix)) : []
+      const blocked = chosen ? chosen.filter((x) => x.toLowerCase().startsWith(pubPrefix)) : []
       const fromUser = chosen ? chosen.filter((x) => !x.toLowerCase().startsWith(pubPrefix)) : undefined
 
       const rUser = await applyOrganize(db, loc.source, loc.inbox, rules, fromUser, { scope: loc.id })
-
-      let rPub = { moved: 0, failed: 0, skipped: 0 }
-      if (fromPub.length > 0 && existsSync(paths.publicDesktop)) {
-        try {
-          rPub = await applyOrganize(db, paths.publicDesktop, loc.inbox, rules, fromPub, {
-            scope: loc.id,
-          })
-        } catch {
-          rPub = { moved: 0, failed: fromPub.length, skipped: 0 }
-        }
-      }
 
       writeRestorePlan(db, paths.dataDir, paths.inbox)
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send('fs:changed', { dir: loc.source })
       return {
         ok: true,
-        moved: rUser.moved + rPub.moved,
-        failed: rUser.failed + rPub.failed,
-        skipped: rUser.skipped + rPub.skipped,
+        moved: rUser.moved,
+        failed: rUser.failed,
+        skipped: rUser.skipped + blocked.length,
+        // 明确告诉界面：这些是公共桌面的，被有意跳过了
+        blockedByPolicy: blocked.length,
+        blockedReason:
+          blocked.length > 0
+            ? `有 ${blocked.length} 个文件在「公共桌面」（所有用户共享），` +
+              '普通账户没有写权限，搬走后还原不回来，所以没有移动它们。'
+            : undefined,
         inbox: loc.inbox,
       }
     }

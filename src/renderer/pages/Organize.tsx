@@ -52,7 +52,11 @@ export default function Organize({ onToast }: Props): JSX.Element {
       }
       if (r.failed > 0) {
         const first = r.skipped[0]
-        onToast(`${r.restored} 个已还原，${r.failed} 个跳过：${first?.name ?? ''} ${first?.reason ?? ''}`)
+        // 说明是「为什么跳过」，不要只丢一句英文错误码
+        const why = (first?.reason ?? '').includes('EPERM')
+          ? '原位置（公共桌面）没有写权限'
+          : (first?.reason ?? '')
+        onToast(`${r.restored} 个已还原，${r.failed} 个没还原：${first?.name ?? ''}　${why}`)
       }
       if (r.restored === 0 && r.failed === 0) {
         onToast('没有需要还原的记录')
@@ -330,10 +334,13 @@ export default function Organize({ onToast }: Props): JSX.Element {
     setBusy(true)
     try {
       const r = await window.api.loc.organize(activeLoc, picked.map((c) => c.path))
+      const blocked = (r as { blockedReason?: string }).blockedReason
       onToast(
-        r.moved > 0
-          ? `收纳了 ${r.moved} 个${r.failed ? `，${r.failed} 个失败` : ''}`
-          : `一个都没搬动${r.failed ? `（${r.failed} 个失败）` : ''}`,
+        blocked
+          ? blocked
+          : r.moved > 0
+            ? `收纳了 ${r.moved} 个${r.failed ? `，${r.failed} 个失败` : ''}`
+            : `一个都没搬动${r.failed ? `（${r.failed} 个失败）` : ''}`,
       )
       await load()
     } finally {
@@ -343,7 +350,9 @@ export default function Organize({ onToast }: Props): JSX.Element {
 
   const doUndo = async (id: number): Promise<void> => {
     const r = await window.api.organize.undo(id)
-    onToast(r.ok ? '已还原到桌面' : (r.error ?? '还原失败'))
+    const extra = (r as { error?: string }).error
+    // 写回原位置失败时会被兜底放到「你的桌面」，也要如实告诉用户放哪了
+    onToast(r.ok ? (extra ?? '已还原到桌面') : (extra ?? '还原失败'))
     await load()
   }
 

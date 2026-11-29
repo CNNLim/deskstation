@@ -117,6 +117,7 @@ const SUITES = [
   'e2e-locations.mjs',
   'e2e-workspace-isolation.mjs',
   'e2e-public-desktop.mjs',
+  'e2e-public-readonly.mjs',
   'e2e-interaction-fixes.mjs',
   'e2e-customize.mjs',
   'e2e-ledger-reconcile.mjs',

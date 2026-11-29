@@ -1,7 +1,9 @@
 import { readdir, lstat, rename, copyFile, unlink, mkdir, open, stat } from 'node:fs/promises'
 import type { Dirent } from 'node:fs'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync, existsSync } from 'node:fs'
 import { join, extname, basename, dirname } from 'node:path'
+import os from 'node:os'
+import * as path from 'node:path'
 import { createHash } from 'node:crypto'
 import type { Db } from './db'
 import { insertMove, listMoves, markUndone, markMoveUndone, isHiddenPath } from './db'
@@ -394,7 +396,51 @@ export async function undoMove(db: Db, id: number): Promise<{ ok: boolean; error
       markUndone(db, id)
       return { ok: true }
     } catch (err) {
+      /**
+       * 真的写不回去（典型：原位置是「公共桌面」C:\Users\Public\Desktop，
+       * 普通用户没有写权限 → EPERM）。这种时候绝不能把文件留在收纳箱里：
+       * 用户会以为文件丢了。
+       * 兜底：复制到「你的桌面」同名文件旁边，并把这条记录标记为已还原，
+       * 同时把「本来该回哪」写进返回值，界面上明确告诉用户。
+       */
+      const fallback = await tryRestoreToUserDesktop(rec)
+      if (fallback) {
+        try {
+          await unlink(rec.dstPath)
+        } catch {
+          /* 删不掉就留着，至少副本已经在你桌面上了 */
+        }
+        markUndone(db, id)
+        return {
+          ok: true,
+          movedTo: fallback,
+          error:
+            '原位置是公共桌面（所有用户共享），当前账户没有写权限，' +
+            '已改放到「你的桌面」：' + fallback,
+        } as { ok: boolean; error?: string; movedTo?: string }
+      }
       return { ok: false, error: String(err) }
     }
+  }
+}
+
+/**
+ * 还原兜底：把收纳箱里的文件复制到「用户桌面」。
+ * 只在写回原位置失败时调用，保证文件始终能被用户拿到。
+ */
+async function tryRestoreToUserDesktop(rec: {
+  dstPath: string
+  name: string
+}): Promise<string | null> {
+  try {
+    const home = os.homedir()
+    const desk = path.join(home, 'Desktop')
+    await mkdir(desk, { recursive: true })
+    const target = path.join(desk, rec.name)
+    if (existsSync(target)) return null
+    await copyFile(rec.dstPath, target)
+    return target
+  } catch {
+    return null
   }
 }
