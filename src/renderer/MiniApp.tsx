@@ -265,10 +265,31 @@ export default function Mini(): JSX.Element {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={onKeyDown}
+              onBlur={() => {
+                // 不搜的时候自动缩回搜索图标（之前只在按 Esc 时才收，失焦就一直挂着）
+                // 用 setTimeout 让「点结果行」的 click 先执行完再收，否则会点不动
+                window.setTimeout(() => {
+                  if (!query.trim()) setSearchOpen(false)
+                }, 120)
+              }}
               placeholder="搜文件、找软件…"
               spellCheck={false}
               autoComplete="off"
             />
+            {query && (
+              <button
+                className="mini-nodrag mini-iconbtn"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setQuery('')
+                  inputRef.current?.focus()
+                }}
+                title="清空"
+                aria-label="清空搜索"
+              >
+                ✕
+              </button>
+            )}
           </div>
         ) : (
           <div className="mini-title">

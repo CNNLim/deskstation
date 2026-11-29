@@ -108,6 +108,7 @@ const SUITES = [
   'e2e-mini.mjs',
   'e2e-mini-resize.mjs',
   'e2e-mini-realclick.mjs',
+  'e2e-mini-search-collapse.mjs',
   'e2e-panel-menu.mjs',
   'e2e-folder-panel.mjs',
   'e2e-inbox-groups.mjs',
