@@ -21,6 +21,7 @@ await page.waitForTimeout(700)
 
 const text = await page.evaluate(() => document.body.innerText)
 const checks = {
+  hasQr: false, // 下面用真实 DOM 判断二维码图片
   hasEmail: text.includes('feedback@example.com'),
   hasAboutTitle: text.includes('关于与致谢'),
   hasAckTitle: text.includes('致谢'),
@@ -36,19 +37,34 @@ const checks = {
 console.log('[about] 内容检查:', JSON.stringify(checks))
 await page.screenshot({ path: 'test-results/about.png' })
 
-// 复制邮箱 → 应出现提示
-await page.getByRole('button', { name: '复制', exact: true }).click()
-await page.waitForTimeout(600)
+// 需求变更：反馈方式由「邮箱」改为「微信二维码」（正式版讨论群）。
+// 原来这里点「复制」按钮复制邮箱，该按钮已随需求移除。
+const qrInfo = await page.evaluate(() => {
+  const imgs = Array.from(document.querySelectorAll('img'))
+  const qr = imgs.find((i) => (i.getAttribute('alt') ?? '').includes('微信二维码'))
+  let loaded = false
+  try {
+    loaded = !!qr && qr.complete && qr.naturalWidth > 0
+  } catch {
+    loaded = false
+  }
+  return {
+    has: !!qr,
+    src: (qr?.getAttribute('src') ?? '').slice(0, 60),
+    w: qr?.width ?? 0,
+    h: qr?.height ?? 0,
+    loaded,
+    natural: qr ? [qr.naturalWidth, qr.naturalHeight] : [0, 0],
+  }
+})
+console.log('[about] 二维码:', JSON.stringify(qrInfo))
+// 要求：图片真实加载成功（naturalWidth>0），不只是 DOM 里有标签
+checks.hasQr = qrInfo.has && qrInfo.w > 0 && qrInfo.h > 0 && qrInfo.loaded === true
+
 // 真实版本（app.getVersion，等于安装包版本），用于比对界面显示
 const realVer = await page.evaluate(() => window.api.version().then((v) => v.version))
 checks.hasVersion = text.includes(realVer)
 console.log('[about] 应用真实版本:', realVer, '| 界面含该版本:', checks.hasVersion)
-
-const toastText = await page.evaluate(() => {
-  const t = document.body.innerText
-  return t.includes('邮箱已复制')
-})
-console.log('[about] 复制后出现提示:', toastText)
 
 // 先把设置改乱：深色 + 图标视图 + 整盘
 await page.evaluate(async () => {
@@ -81,7 +97,6 @@ console.log(
   JSON.stringify(
     {
       checks,
-      copiedToast: toastText,
       confirmStep: armed === 1,
       before: { theme: before.theme, view: before.viewMode, scope: before.indexScope, size: before.iconSize },
       after: { theme: after.theme, view: after.viewMode, scope: after.indexScope, size: after.iconSize },
@@ -93,13 +108,13 @@ console.log(
 )
 
 console.log('\n=== 判定 ===')
-check('关于页有反馈邮箱', checks.hasEmail === true)
+check('关于页有微信二维码（图片真实加载）', checks.hasQr === true, JSON.stringify(checks.hasQr))
+check('关于页不再显示旧邮箱', checks.hasEmail === false)
 check('关于页有致谢', checks.hasAckTitle === true && checks.hasElectron === true && checks.hasReact === true)
 check('关于页有隐私说明', checks.hasPrivacy === true)
 check('关于页有恢复默认设置', checks.hasReset === true)
 check('关于页显示版本号', checks.hasVersion === true)
 check('左栏 5 个分类', checks.navCount === 5, `${checks.navCount}`)
-check('复制邮箱有提示', toastText === true)
 check('恢复默认需两步确认', armed === 1, `确认态按钮数=${armed}`)
 check('恢复后主题回到 system', after.theme === 'system', after.theme)
 check('恢复后视图回到 list', after.viewMode === 'list', after.viewMode)

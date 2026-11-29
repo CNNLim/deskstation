@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { OrganizeRules } from '../../shared/types'
+import wechatQr from '../assets/wechat-qr.png'
 import { DEFAULT_RULES } from '../../shared/types'
 import type { AppSettings, IndexScope } from '../../shared/types'
 import type { IndexState } from '../../shared/types'
@@ -14,9 +15,6 @@ const THEMES: { id: 'light' | 'dark' | 'system'; label: string }[] = [
   { id: 'dark', label: '深色' },
   { id: 'system', label: '跟随系统' },
 ]
-
-/** 反馈邮箱：所有用户的意见都汇到这里 */
-const FEEDBACK_EMAIL = 'feedback@example.com'
 
 const SECTIONS: { id: SectionId; label: string; desc: string }[] = [
   { id: 'appearance', label: '外观', desc: '主题、动效' },
@@ -608,32 +606,28 @@ export default function Settings({ onToast }: Props): JSX.Element {
                 </Row>
 
                 <Row
-                  label="反馈意见"
-                  desc="遇到问题、想要什么功能、或者哪个地方用着别扭，都欢迎写信。你的反馈会直接决定下一版做什么"
+                  label="微信二维码"
+                  desc="扫码加我微信，备注「桌面工作站」。正式版的讨论群也在这里，新版本会先在群里发"
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                    <span className="mono" style={{ fontSize: 12, color: 'var(--text)' }}>
-                      {FEEDBACK_EMAIL}
-                    </span>
-                    <button
-                      className="btn"
-                      onClick={async () => {
-                        await window.api.copyText(FEEDBACK_EMAIL)
-                        onToast('邮箱已复制')
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <img
+                      src={wechatQr}
+                      alt="微信二维码"
+                      width={132}
+                      height={132}
+                      style={{
+                        borderRadius: 8,
+                        border: '1px solid var(--stroke)',
+                        background: '#fff',
+                        padding: 4,
+                        display: 'block',
                       }}
-                    >
-                      复制
-                    </button>
-                    <button
-                      className="btn"
-                      onClick={async () => {
-                        await window.api.openExternal(
-                          `mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent('桌面管理工作站 反馈')}`,
-                        )
-                      }}
-                    >
-                      写邮件
-                    </button>
+                    />
+                    <div style={{ fontSize: 11, color: 'var(--text-3)', lineHeight: 1.7, textAlign: 'left' }}>
+                      手机扫一扫
+                      <br />
+                      备注：桌面工作站
+                    </div>
                   </div>
                 </Row>
 
