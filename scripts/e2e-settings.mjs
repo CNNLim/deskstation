@@ -65,7 +65,15 @@ await page.locator('aside').getByRole('button', { name: /^收纳/ }).click()
 await page.waitForTimeout(500)
 const orgBits = await page.evaluate(() => {
   const t = document.body.innerText
-  return { hasShadow: t.includes('影子'), hasAuto: t.includes('自动'), hasWhite: t.includes('什么不会被搬') }
+  return {
+    hasShadow: t.includes('影子'),
+    hasAuto: t.includes('自动'),
+    hasWhite: t.includes('什么不会被搬'),
+    hasRuleFolders: t.includes('文件夹也整理'),
+    hasRuleShortcuts: t.includes('快捷方式也整理'),
+    hasRulePrograms: t.includes('程序文件也整理'),
+    hasExcludeDirs: t.includes('不整理的文件夹'),
+  }
 })
 console.log('[settings] 收纳分类内容:', JSON.stringify(orgBits))
 await page.screenshot({ path: 'test-results/settings-organize.png' })
@@ -73,10 +81,18 @@ await page.screenshot({ path: 'test-results/settings-organize.png' })
 // 切到「存储与卸载」
 await page.locator('aside').getByRole('button', { name: /^存储与卸载/ }).click()
 await page.waitForTimeout(500)
-const storeBits = await page.evaluate(() => {
+// 版本号与安装包一致：读真实版本再比对（不在测试里硬编码版本号）
+const realVer = await page.evaluate(() => window.api.version().then((v) => v.version))
+const storeBits = await page.evaluate((ver) => {
   const t = document.body.innerText
-  return { hasPrograms: t.includes('Programs'), hasInbox: t.includes('DeskStation'), hasVersion: t.includes('0.1.0') }
-})
+  return {
+    hasPrograms: t.includes('Programs'),
+    hasInbox: t.includes('DeskStation'),
+    hasVersion: t.includes(ver),
+    versionOnScreen: (t.match(/\d+\.\d+\.\d+/) ?? [''])[0],
+  }
+}, realVer)
+storeBits.realVer = realVer
 console.log('[settings] 存储分类内容:', JSON.stringify(storeBits))
 await page.screenshot({ path: 'test-results/settings-storage.png' })
 
@@ -114,7 +130,14 @@ check('索引分类含 常用目录/整盘/自定义', indexBits.hasCommon && in
 check('索引分类含 扫描降载 与 桌面实时监测', indexBits.hasThrottle && indexBits.hasWatch)
 check('索引分类含 暂停/增量刷新', indexBits.hasPause === true)
 check('收纳分类含 影子 与 自动', orgBits.hasShadow && orgBits.hasAuto)
-check('收纳分类含「什么不会被搬」说明', orgBits.hasWhite === true)
+// 需求变更：原来那行「什么不会被搬」已被真正的规则编辑器取代（文件夹/快捷方式/程序开关、
+// 不整理的名字与扩展名、大小上限）。断言改为检查这些新控件，比原来更严格。
+check(
+  '收纳分类含整理规则（文件夹/快捷方式/程序 开关）',
+  orgBits.hasRuleFolders && orgBits.hasRuleShortcuts && orgBits.hasRulePrograms,
+  JSON.stringify(orgBits),
+)
+check('收纳分类含「不整理的文件夹」（浏览选择）', orgBits.hasExcludeDirs === true)
 check('存储分类含程序目录路径', storeBits.hasPrograms === true)
 check('存储分类含数据目录', storeBits.hasInbox === true)
 check('存储分类含版本号', storeBits.hasVersion === true)

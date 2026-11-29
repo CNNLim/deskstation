@@ -323,6 +323,15 @@ export function registerIpc(ctx: Ctx): void {
     return undoMove(db, id)
   })
 
+  /**
+   * 界面显示的版本号必须与安装包一致。
+   * 用 app.getVersion()（读的是打包时写进 exe 的版本），不再在界面里硬编码。
+   */
+  ipcMain.handle('app:version', () => ({
+    version: app.getVersion(),
+    isPackaged: app.isPackaged,
+  }))
+
   ipcMain.handle('app:trayInfo', () => trayInfo())
 
   ipcMain.handle('app:uninstallInfo', () => {

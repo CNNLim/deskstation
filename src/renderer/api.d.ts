@@ -122,6 +122,7 @@ export type Api = {
     run: () => Promise<{ ok: boolean; error?: string }>
   }
 
+  version: () => Promise<{ version: string; isPackaged: boolean }>
   trayInfo: () => Promise<{
     exists: boolean
     iconEmpty: boolean

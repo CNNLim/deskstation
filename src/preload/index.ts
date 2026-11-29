@@ -89,6 +89,7 @@ const api = {
     run: () => ipcRenderer.invoke('app:runUninstaller'),
   },
 
+  version: () => ipcRenderer.invoke('app:version'),
   trayInfo: () => ipcRenderer.invoke('app:trayInfo'),
 
   mini: {

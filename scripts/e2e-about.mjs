@@ -29,7 +29,8 @@ const checks = {
   hasSqlite: text.includes('node:sqlite'),
   hasPrivacy: text.includes('零联网'),
   hasReset: text.includes('恢复默认设置'),
-  hasVersion: text.includes('0.1.0'),
+  // 版本号必须与安装包一致：从应用读真实版本再比对，不再硬编码
+  hasVersion: false, // 下面用真实版本回填
   navCount: await page.locator('aside').getByRole('button').count(),
 }
 console.log('[about] 内容检查:', JSON.stringify(checks))
@@ -38,6 +39,11 @@ await page.screenshot({ path: 'test-results/about.png' })
 // 复制邮箱 → 应出现提示
 await page.getByRole('button', { name: '复制', exact: true }).click()
 await page.waitForTimeout(600)
+// 真实版本（app.getVersion，等于安装包版本），用于比对界面显示
+const realVer = await page.evaluate(() => window.api.version().then((v) => v.version))
+checks.hasVersion = text.includes(realVer)
+console.log('[about] 应用真实版本:', realVer, '| 界面含该版本:', checks.hasVersion)
+
 const toastText = await page.evaluate(() => {
   const t = document.body.innerText
   return t.includes('邮箱已复制')

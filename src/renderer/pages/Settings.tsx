@@ -35,6 +35,8 @@ export default function Settings({ onToast }: Props): JSX.Element {
   const [rules, setRules] = useState<OrganizeRules>(DEFAULT_RULES)
   const [inboxes, setInboxes] = useState<{ id: string; name: string; path: string }[]>([])
   const [activeId, setActiveId] = useState('')
+  // 版本号从主进程读（app.getVersion），与安装包一致，不在界面里硬编码
+  const [appVersion, setAppVersion] = useState('')
 
   /** 重新读收纳箱列表（新建/切换/改名/移除之后都要刷） */
   const reloadInboxes = async (): Promise<void> => {
@@ -72,6 +74,7 @@ export default function Settings({ onToast }: Props): JSX.Element {
     const r = await window.api.organize.getRules()
     setRules({ ...DEFAULT_RULES, ...r })
     await reloadInboxes()
+    void window.api.version().then((v) => setAppVersion(v.version))
   }
 
   useEffect(() => {
@@ -573,7 +576,9 @@ export default function Settings({ onToast }: Props): JSX.Element {
                 </div>
               </Row>
               <Row label="版本" desc="零联网 · 不收集任何数据 · 元数据全部留在本机">
-                <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-2)' }}>0.1.0</span>
+                <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-2)' }}>
+                  {appVersion || '读取中…'}
+                </span>
               </Row>
               <Row label="索引库体积" desc="路径与元数据，不含文件内容">
                 <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-2)' }}>
@@ -597,7 +602,9 @@ export default function Settings({ onToast }: Props): JSX.Element {
 
               <Group>
                 <Row label="桌面管理工作站" desc="只归置桌面、只读全盘的 Windows 桌面工具">
-                  <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-2)' }}>0.1.0</span>
+                  <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-2)' }}>
+                    {appVersion || '读取中…'}
+                  </span>
                 </Row>
 
                 <Row
