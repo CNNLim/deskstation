@@ -144,6 +144,7 @@ const SUITES = [
   'e2e-reset.mjs',
   'e2e-boot.mjs',
   'e2e-icons-cn.mjs',
+  'e2e-icon-refresh.mjs',
 ]
 
 /** 有判定能力的套件必须包含 process.exit；否则视为「空跑通过」 */

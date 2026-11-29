@@ -91,6 +91,32 @@ function assertSandboxOnly(dir: string, root: string): void {
   }
 }
 
+/**
+ * 还原之后自动重建系统图标缓存（防抖：短时间内多次还原只跑一次）。
+ * 文件被搬走再搬回来时，Windows 的图标缓存会留在「这个路径没有图」的状态，
+ * 桌面就显示成白纸。文件本身是好的，只要让缓存重建即可。
+ */
+let iconRefreshTimer: NodeJS.Timeout | null = null
+function refreshIconCacheSoon(dir: string): void {
+  try {
+    forgetIconsIn(dir)
+  } catch {
+    /* 清自己的缓存失败不影响主流程 */
+  }
+  if (iconRefreshTimer) return
+  iconRefreshTimer = setTimeout(() => {
+    iconRefreshTimer = null
+    try {
+      const exe = join(process.env['WINDIR'] ?? 'C:\\Windows', 'System32', 'ie4uinit.exe')
+      if (existsSync(exe)) {
+        spawn(exe, ['-show'], { detached: true, stdio: 'ignore', windowsHide: true }).unref()
+      }
+    } catch {
+      /* 系统没有这个工具就算了 */
+    }
+  }, 800)
+}
+
 function withShortcutTargets(rows: FileRow[]): FileRow[] {
   return rows.map((r) => {
     if (r.ext !== '.lnk') return r
@@ -121,6 +147,36 @@ export function registerIpc(ctx: Ctx): void {
         const key = ['mtime', 'name', 'size', 'type'].includes(k ?? '') ? k : 'mtime'
         return { fileSort: key, fileSortDesc: dir !== 'asc' }
       })(),
+    }
+  })
+
+  /**
+   * 修复图标显示。
+   *
+   * 背景：文件被搬走再搬回来之后，Windows 的图标/缩略图缓存里还留着
+   * 「那个路径现在没有图」的旧记录，桌面就会显示成白纸图标。
+   * 文件本身是好的（魔数、快捷方式目标都正常），只是缓存没跟上。
+   *
+   * 这里做两件事：
+   *  1) 清掉我们自己的图标缓存（按目录失效）
+   *  2) 调用微软自带的 ie4uinit.exe 重建系统图标缓存（不需要管理员、不删任何文件）
+   * 不用删 IconCache.db，也不用重启资源管理器——那样会让桌面闪一下。
+   */
+  ipcMain.handle('app:refreshIcons', async (_e, dir: unknown) => {
+    try {
+      for (const w of BrowserWindow.getAllWindows()) w.webContents.send('fs:changed', {})
+      forgetIconsIn(typeof dir === 'string' && dir ? dir : paths.desktop)
+      forgetIconsIn(paths.inbox)
+      const exe = join(process.env['WINDIR'] ?? 'C:\\Windows', 'System32', 'ie4uinit.exe')
+      if (existsSync(exe)) {
+        // -show 让系统重新生成图标缓存（官方支持的参数）
+        spawn(exe, ['-show'], { detached: true, stdio: 'ignore', windowsHide: true }).unref()
+        // 再补一个专门清图标缓存的参数（旧系统上是 -ClearIconCache）
+        spawn(exe, ['-ClearIconCache'], { detached: true, stdio: 'ignore', windowsHide: true }).unref()
+      }
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: String(e) }
     }
   })
 
@@ -510,6 +566,7 @@ export function registerIpc(ctx: Ctx): void {
     if (id === DEFAULT_LOCATION_ID) {
       await reconcileMoves(db)
       const r = await undoAllMoves(db, undefined, paths.desktop)
+    if (r.restored > 0) refreshIconCacheSoon(paths.desktop)
       let removedFolder = false
       if (r.failed === 0) {
         const cleared = await removeEmptyTree(paths.inbox)
@@ -724,6 +781,8 @@ export function registerIpc(ctx: Ctx): void {
     if (typeof id !== 'string') return { ok: false }
     const loc = locList().find((x) => x.id === id) ?? locFallback()
     const r = await undoAllMoves(db, loc.id, paths.desktop)
+    // 还原后重建图标缓存：否则桌面会显示成白纸图标（文件本身是好的）
+    if (r.restored > 0) refreshIconCacheSoon(loc.source)
     writeRestorePlan(db, paths.dataDir, paths.inbox)
     for (const w of BrowserWindow.getAllWindows()) w.webContents.send('fs:changed', { dir: loc.source })
     return r
@@ -762,7 +821,9 @@ export function registerIpc(ctx: Ctx): void {
 
   ipcMain.handle('organize:undo', async (_e, id: unknown) => {
     if (typeof id !== 'number') return { ok: false, error: '记录无效' }
-    return undoMove(db, id, paths.desktop)
+    const r = await undoMove(db, id, paths.desktop)
+    if (r.ok) refreshIconCacheSoon(paths.desktop)
+    return r
   })
 
   /**

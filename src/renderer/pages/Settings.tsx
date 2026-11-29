@@ -442,6 +442,21 @@ export default function Settings({ onToast }: Props): JSX.Element {
                   </Row>
                 ))}
 
+                <Row
+                  label="修复桌面图标显示"
+                  desc="整理/还原之后，桌面图标可能变成白纸（系统图标缓存没跟上，文件本身没问题）。点一下重建缓存，不会改动任何文件"
+                >
+                  <button
+                    className="btn"
+                    onClick={async () => {
+                      const r = await window.api.refreshIcons()
+                      onToast(r.ok ? '已重建图标缓存，桌面会刷新一下（文件没有任何改动）' : '重建失败：' + (r.error ?? ''))
+                    }}
+                  >
+                    修复图标显示
+                  </button>
+                </Row>
+
                 <Row label="备份收纳箱到桌面" desc="把当前收纳箱的全部内容复制一份到桌面，卸载前可留底">
                   <button
                     className="btn"

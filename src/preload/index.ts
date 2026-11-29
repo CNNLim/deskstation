@@ -16,6 +16,7 @@ const api = {
   },
 
   paths: () => ipcRenderer.invoke('app:paths'),
+  refreshIcons: (dir?: string) => ipcRenderer.invoke('app:refreshIcons', dir ?? ''),
 
   index: {
     state: () => ipcRenderer.invoke('index:state'),

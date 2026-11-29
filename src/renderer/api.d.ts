@@ -17,6 +17,7 @@ export type Api = {
     reduceMotion: boolean
   }
   paths: () => Promise<{ desktop: string; publicDesktop: string; dataDir: string; inbox: string }>
+  refreshIcons: (dir?: string) => Promise<{ ok: boolean; error?: string }>
   index: {
     state: () => Promise<IndexState>
     start: (mode?: 'auto' | 'incremental' | 'full') => Promise<IndexState>
