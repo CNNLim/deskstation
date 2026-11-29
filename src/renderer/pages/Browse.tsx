@@ -285,7 +285,8 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
   const isInbox = !!paths && parent === paths.inbox
 
   // 收纳箱按文档类型分组：PDF / Word / Excel / PPT / 图片 / 压缩包 / 其他
-  const rawGroups = isInbox && !query.trim() && view !== 'icon' ? groupByCategory(shown) : []
+  // 三种视图都要分类：以前图标视图被排除在外，一换图标分类就没了
+  const rawGroups = isInbox && !query.trim() ? groupByCategory(shown) : []
   // 按用户记住的顺序排列；没记录过的类别排在后面（按默认顺序）
   const groups =
     groupOrder.length === 0
@@ -830,51 +831,45 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                 gap: 6,
               }}
             >
-              {shown.map((it, i) => (
-                <button
-                  key={it.path}
-                  onClick={() => void handleClick(it)}
-                  onContextMenu={(e) => openMenu(e, it)}
-                  onMouseEnter={() => { setSelected(i); setPreviewItem(it) }}
-                  onMouseLeave={() => setSelected(-1)}
-                  title={it.path}
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    gap: 6,
-                    padding: '10px 6px 8px',
-                    borderRadius: 8,
-                    border: '1px solid transparent',
-                    background: selected === i ? 'var(--bg-card-hover)' : 'transparent',
-                    textAlign: 'center',
-                    minWidth: 0,
-                  }}
-                >
-                  {renderIcon(it, g.glyph)}
+              {displayRows.map((d) =>
+                d.kind === 'header' ? (
+                  // 分组标题：占满一整行（grid-column: 1 / -1），下面接着排该类的图标
                   <div
+                    key={d.key}
                     style={{
-                      fontSize: g.font,
-                      lineHeight: 1.35,
-                      width: '100%',
-                      height: Math.round(g.font * 1.35 * g.lines),
-                      overflow: 'hidden',
-                      display: '-webkit-box',
-                      WebkitLineClamp: g.lines,
-                      WebkitBoxOrient: 'vertical',
-                      overflowWrap: 'anywhere',
-                      color: 'var(--text)',
+                      gridColumn: '1 / -1',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      padding: '6px 2px 2px',
+                      fontSize: 11.5,
+                      color: 'var(--text-2)',
+                      fontWeight: 600,
                     }}
                   >
-                    {it.name}
+                    {d.label}
+                    <span style={{ color: 'var(--text-3)', fontWeight: 400 }}>{d.count}</span>
+                    <div style={{ flex: 1, height: 1, background: 'var(--stroke)' }} />
                   </div>
-                  {g.showMeta && (
-                    <div style={{ fontSize: 10, color: 'var(--text-3)' }}>
-                      {it.isDir ? '文件夹' : fmtSize(it.size)}
-                    </div>
-                  )}
-                </button>
-              ))}
+                ) : (
+                  <IconCell
+                    key={d.item.path}
+                    it={d.item}
+                    idx={d.idx}
+                    g={g}
+                    iconUrl={rowIcons[d.item.path]}
+                    selected={selected === d.idx}
+                    onClick={() => void handleClick(d.item)}
+                    onMenu={(e) => openMenu(e, d.item)}
+                    onEnter={() => {
+                      setSelected(d.idx)
+                      setPreviewItem(d.item)
+                    }}
+                    onLeave={() => setSelected(-1)}
+                  />
+                ),
+              )}
+
             </div>
           )}
 
@@ -1471,6 +1466,74 @@ function Skeleton({ grid }: { grid: boolean }): JSX.Element {
         />
       ))}
     </div>
+  )
+}
+
+/**
+ * 图标视图的一个格子。
+ * 抽成小组件是为了让「分组标题 + 图标网格」能在同一个 grid 里自然排列：
+ * 标题用 grid-column: 1 / -1 占满一行，格子各自占一格。
+ */
+function IconCell({
+  it,
+  idx,
+  g,
+  iconUrl,
+  selected,
+  onClick,
+  onMenu,
+  onEnter,
+  onLeave,
+}: {
+  it: FileRow | SearchHit
+  idx: number
+  g: { glyph: number; min: number }
+  iconUrl?: string
+  selected: boolean
+  onClick: () => void
+  onMenu: (e: React.MouseEvent) => void
+  onEnter: () => void
+  onLeave: () => void
+}): JSX.Element {
+  return (
+    <button
+      className="icon-cell"
+      onClick={onClick}
+      onContextMenu={onMenu}
+      onMouseEnter={onEnter}
+      onMouseLeave={onLeave}
+      title={it.path}
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        gap: 6,
+        padding: '10px 6px 8px',
+        borderRadius: 8,
+        border: 0,
+        cursor: 'pointer',
+        background: selected ? 'var(--bg-active)' : 'transparent',
+      }}
+    >
+      <FileIcon url={iconUrl} ext={it.ext} isDir={it.isDir} size={g.glyph} />
+      <span
+        style={{
+          fontSize: 11,
+          lineHeight: 1.4,
+          maxWidth: '100%',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          display: '-webkit-box',
+          WebkitLineClamp: 2,
+          WebkitBoxOrient: 'vertical',
+          wordBreak: 'break-all',
+          textAlign: 'center',
+          color: 'var(--text)',
+        }}
+      >
+        {it.name}
+      </span>
+    </button>
   )
 }
 

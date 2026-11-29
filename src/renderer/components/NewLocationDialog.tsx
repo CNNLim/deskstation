@@ -122,16 +122,29 @@ export function NewLocationDialog({
           默认在来源文件夹里建一个「收纳箱」子文件夹——在资源管理器里也看得见，不会藏起来。
         </div>
 
+        {folder && !name.trim() && (
+          <div style={{ fontSize: 11, color: 'var(--danger)', marginBottom: 10, textAlign: 'right' }}>
+            先给这个收纳位置起个名字
+          </div>
+        )}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <button className="btn" onClick={onCancel}>
             取消
           </button>
           <button
             className="btn btn--primary"
-            disabled={!name.trim() || !folder}
-            onClick={() => onConfirm(name.trim(), inbox || folder + '\\收纳箱', folder)}
+            onClick={async () => {
+              // 还没选文件夹就点了创建：直接把目录选择框弹出来，别让用户先去猜要点「浏览」
+              if (!folder) {
+                await pickSource()
+                return
+              }
+              if (!name.trim()) return
+              onConfirm(name.trim(), inbox || folder + '\\收纳箱', folder)
+            }}
+            disabled={!folder && !name.trim() ? false : false}
           >
-            创建并开始整理
+            {!folder ? '选择文件夹并创建' : '创建并开始整理'}
           </button>
         </div>
       </div>
