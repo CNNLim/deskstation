@@ -289,6 +289,18 @@ export function parseInboxes(raw: string | null | undefined, defaultPath: string
   }
 }
 
+/** 解析「收纳区域」列表：只存用户额外加进来的文件夹（桌面始终存在，不存进来） */
+export function parseAreas(raw: string | null | undefined): string[] {
+  if (!raw) return []
+  try {
+    const arr = JSON.parse(raw)
+    if (!Array.isArray(arr)) return []
+    return arr.filter((x): x is string => typeof x === 'string' && x.length > 0)
+  } catch {
+    return []
+  }
+}
+
 export function serializeInboxes(list: InboxDef[]): string {
   return JSON.stringify(list.map((x) => ({ id: x.id, name: x.name, path: x.path })))
 }

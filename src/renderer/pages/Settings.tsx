@@ -356,77 +356,10 @@ export default function Settings({ onToast }: Props): JSX.Element {
                 />
               </Row>
               <Row
-                label="文件夹也整理"
-                desc="关掉后，桌面上的文件夹会留在原位（默认开着：新电脑上的文件夹也能被分类）"
+                label="整理规则已移到「收纳」页"
+                desc="文件夹/快捷方式/程序是否整理、不整理的文件夹、名字与扩展名规则、大小上限，都在收纳页顶部就近设置"
               >
-                <Toggle
-                  on={rules.organizeFolders}
-                  onChange={(v) => void saveRules({ ...rules, organizeFolders: v })}
-                />
-              </Row>
-              <Row label="快捷方式也整理" desc=".lnk / .url 收进「软件」「游戏」栏；关掉则留在桌面">
-                <Toggle
-                  on={rules.organizeShortcuts}
-                  onChange={(v) => void saveRules({ ...rules, organizeShortcuts: v })}
-                />
-              </Row>
-              <Row label="程序文件也整理" desc=".exe / .msi 等；关掉则留在桌面不搬">
-                <Toggle
-                  on={rules.organizePrograms}
-                  onChange={(v) => void saveRules({ ...rules, organizePrograms: v })}
-                />
-              </Row>
-              <Row
-                label="不整理的名字关键词"
-                desc="名字里包含这些词就留在原处，多个用逗号分隔。例如：项目, 正在用"
-              >
-                <input
-                  className="input"
-                  style={{ width: 260 }}
-                  defaultValue={rules.excludeNames.join(', ')}
-                  placeholder="例如：项目, 正在用"
-                  onBlur={(e) => {
-                    const list = e.target.value
-                      .split(/[,，]/)
-                      .map((x) => x.trim())
-                      .filter(Boolean)
-                    void saveRules({ ...rules, excludeNames: list })
-                  }}
-                />
-              </Row>
-              <Row
-                label="不整理的扩展名"
-                desc="这些类型留在原处，多个用逗号分隔。例如：.tmp, .log"
-              >
-                <input
-                  className="input"
-                  style={{ width: 260 }}
-                  defaultValue={rules.excludeExts.join(', ')}
-                  placeholder="例如：.tmp, .log"
-                  onBlur={(e) => {
-                    const list = e.target.value
-                      .split(/[,，]/)
-                      .map((x) => x.trim())
-                      .filter(Boolean)
-                    void saveRules({ ...rules, excludeExts: list })
-                  }}
-                />
-              </Row>
-              <Row label="单文件大小上限" desc="超过这个大小的文件不整理；0 表示不限（默认不限）">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <input
-                    className="input"
-                    type="number"
-                    min={0}
-                    style={{ width: 90 }}
-                    defaultValue={rules.maxSizeMB}
-                    onBlur={(e) => {
-                      const n = Number(e.target.value)
-                      void saveRules({ ...rules, maxSizeMB: Number.isFinite(n) && n >= 0 ? n : 0 })
-                    }}
-                  />
-                  <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>MB</span>
-                </div>
+                <span style={{ fontSize: 11, color: 'var(--text-3)' }}>收纳页 → 整理规则</span>
               </Row>
               </Group>
 
@@ -507,43 +440,6 @@ export default function Settings({ onToast }: Props): JSX.Element {
                 </Row>
               </Group>
 
-              <Group>
-                <Row
-                  label="不整理的文件夹"
-                  desc="这些文件夹里的东西一律不动；直接浏览选择，不用手打关键词"
-                >
-                  <button
-                    className="btn"
-                    onClick={async () => {
-                      const dir = await window.api.pickFolder()
-                      if (!dir) return
-                      await saveRules({ ...rules, excludeDirs: [...rules.excludeDirs, dir] })
-                    }}
-                  >
-                    ＋ 添加文件夹
-                  </button>
-                </Row>
-                {rules.excludeDirs.length === 0 && (
-                  <Row label="（还没有）" desc="默认不设置，桌面上的东西都会参与整理">
-                    <span style={{ fontSize: 11, color: 'var(--text-3)' }}>—</span>
-                  </Row>
-                )}
-                {rules.excludeDirs.map((dir, i) => (
-                  <Row key={dir} label={dir.split(/[\\/]/).pop() || dir} desc={dir}>
-                    <button
-                      className="btn"
-                      onClick={() =>
-                        void saveRules({
-                          ...rules,
-                          excludeDirs: rules.excludeDirs.filter((_, k) => k !== i),
-                        })
-                      }
-                    >
-                      不再排除
-                    </button>
-                  </Row>
-                ))}
-              </Group>
             </>
           )}
 

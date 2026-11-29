@@ -88,6 +88,9 @@ function seedDir() {
       const { DatabaseSync } = require('node:sqlite');
       const db = new DatabaseSync(${JSON.stringify(join(root, 'data', 'index.db'))});
       const n = db.prepare('DELETE FROM moves').run().changes;
+      // 这些键里存的是真实绝对路径（收纳箱、收纳区域、不整理目录），
+      // 留在种子里会让测试把文件搬进/搬出用户的真实目录。
+      db.prepare("DELETE FROM settings WHERE key IN ('inboxes','activeInbox','organizeAreas','organizeRules')").run();
       db.close();
       console.log(n);
     `
@@ -105,6 +108,7 @@ const SUITES = [
   'e2e-auto.mjs',
   'e2e-undo-all.mjs',
   'e2e-organize-rules.mjs',
+  'e2e-organize-areas.mjs',
   'e2e-mini.mjs',
   'e2e-mini-resize.mjs',
   'e2e-mini-realclick.mjs',

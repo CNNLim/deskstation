@@ -99,6 +99,25 @@ export type Api = {
     }>
     onAuto: (cb: (s: { moved: number }) => void) => () => void
   }
+  areas: {
+    list: () => Promise<{
+      areas: { path: string; name: string; isDesktop: boolean }[]
+      inbox: string
+    }>
+    add: (dir: string) => Promise<{ ok: boolean; error?: string }>
+    remove: (dir: string) => Promise<{ ok: boolean }>
+    candidates: (dir: string) => Promise<
+      { path: string; name: string; ext: string; size: number; mtime: number; decision: 'move' | 'skip'; reason: string }[]
+    >
+    apply: (dir: string, only?: string[]) => Promise<{
+      ok: boolean
+      moved: number
+      failed: number
+      skipped: number
+      details: { path: string; ok: boolean; dst?: string; error?: string }[]
+    }>
+  }
+
   inbox: {
     list: () => Promise<{ list: { id: string; name: string; path: string }[]; activeId: string }>
     add: (name: string, dir: string) => Promise<{ ok: boolean; id?: string; error?: string }>

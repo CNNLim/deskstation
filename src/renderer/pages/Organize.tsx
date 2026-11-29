@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { MoveRecord, OrganizeCandidate } from '../../shared/types'
+import type { MoveRecord, OrganizeCandidate, OrganizeRules } from '../../shared/types'
+import { DEFAULT_RULES } from '../../shared/types'
 import ExtBadge from '../components/ExtBadge'
 import FileIcon from '../components/FileIcon'
 import { fmtDate, fmtSize, useFileIcons, seedIcons } from '../hooks'
@@ -52,22 +53,34 @@ export default function Organize({ onToast }: Props): JSX.Element {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [inbox, setInbox] = useState('')
+  // 收纳区域：桌面 + 用户自己加的文件夹
+  const [areas, setAreas] = useState<{ path: string; name: string; isDesktop: boolean }[]>([])
+  const [activeArea, setActiveArea] = useState('')
+  const [rules, setRules] = useState<OrganizeRules>(DEFAULT_RULES)
+  const [rulesOpen, setRulesOpen] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const [c, m, p] = await Promise.all([
-        window.api.organize.candidates(),
+      const [areaState, m, p, r] = await Promise.all([
+        window.api.areas.list(),
         window.api.organize.list(),
         window.api.paths(),
+        window.api.organize.getRules(),
       ])
-      setCands(c)
-      setMoves(m)
+      setAreas(areaState.areas)
       setInbox(p.inbox)
+      setRules({ ...DEFAULT_RULES, ...r })
+      // 当前区域：没选过就用桌面
+      const cur = activeArea || p.desktop
+      const target = areaState.areas.some((a) => a.path === cur) ? cur : p.desktop
+      setActiveArea(target)
+      setCands(await window.api.areas.candidates(target))
+      setMoves(m)
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [activeArea])
 
   useEffect(() => {
     void load()
@@ -99,7 +112,7 @@ export default function Organize({ onToast }: Props): JSX.Element {
     }
     setBusy(true)
     try {
-      const r = await window.api.organize.apply(movable.map((c) => c.path))
+      const r = await window.api.areas.apply(activeArea, movable.map((c) => c.path))
       onToast(
         r.moved > 0
           ? `收纳了 ${r.moved} 个${r.failed ? `，${r.failed} 个失败` : ''}`
@@ -118,8 +131,162 @@ export default function Organize({ onToast }: Props): JSX.Element {
   }
 
   return (
-    <div style={{ display: 'flex', height: '100%', minHeight: 0 }}>
-      {/* 左：桌面清单 */}
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+      {/* 收纳区域：桌面 + 自己加的文件夹，都在这条上切换 */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          padding: '9px 14px',
+          borderBottom: '1px solid var(--stroke)',
+          flexWrap: 'wrap',
+          flexShrink: 0,
+        }}
+      >
+        <strong style={{ fontSize: 12.5 }}>收纳区域</strong>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          {areas.map((a) => {
+            const active = a.path === activeArea
+            return (
+              <div key={a.path} style={{ display: 'inline-flex', alignItems: 'center' }}>
+                <button
+                  className="btn"
+                  onClick={() => setActiveArea(a.path)}
+                  title={a.path}
+                  style={
+                    active
+                      ? { borderColor: 'var(--accent)', color: 'var(--accent)', fontWeight: 600 }
+                      : undefined
+                  }
+                >
+                  {a.isDesktop ? '桌面' : a.name}
+                </button>
+                {!a.isDesktop && (
+                  <button
+                    className="btn"
+                    title="从这个列表移除（不会删除文件夹，也不会动里面的文件）"
+                    style={{ marginLeft: 2, padding: '0 6px', color: 'var(--text-3)' }}
+                    onClick={async () => {
+                      await window.api.areas.remove(a.path)
+                      if (activeArea === a.path) setActiveArea('')
+                      await load()
+                    }}
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+            )
+          })}
+          <button
+            className="btn"
+            onClick={async () => {
+              const dir = await window.api.pickFolder()
+              if (!dir) return
+              const r = await window.api.areas.add(dir)
+              if (!r.ok) {
+                onToast(r.error ?? '添加失败')
+                return
+              }
+              await load()
+              setActiveArea(dir)
+            }}
+          >
+            ＋ 添加收纳区域
+          </button>
+        </div>
+        <div style={{ flex: 1 }} />
+        <button className="btn" onClick={() => setRulesOpen((v) => !v)} title="整理规则：哪些整理、哪些不整理">
+          {rulesOpen ? '收起规则' : '整理规则'}
+        </button>
+      </div>
+
+      {/* 整理规则面板（从设置搬过来，就近调整，不用来回跑设置页） */}
+      {rulesOpen && (
+        <div
+          style={{
+            padding: '10px 14px',
+            borderBottom: '1px solid var(--stroke)',
+            background: 'var(--bg-sub)',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
+            gap: '10px 18px',
+            flexShrink: 0,
+          }}
+        >
+          {(
+            [
+              ['文件夹也整理', 'organizeFolders', '关掉后文件夹留在原处'],
+              ['快捷方式也整理', 'organizeShortcuts', '.lnk/.url 收进软件/游戏栏'],
+              ['程序文件也整理', 'organizePrograms', '.exe/.msi 等'],
+            ] as [string, 'organizeFolders' | 'organizeShortcuts' | 'organizePrograms', string][]
+          ).map(([label, key, hint]) => (
+            <label
+              key={key}
+              style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, cursor: 'pointer' }}
+              title={hint}
+            >
+              <input
+                type="checkbox"
+                checked={!!rules[key]}
+                onChange={async (e) => {
+                  const next = { ...rules, [key]: e.target.checked } as OrganizeRules
+                  setRules(next)
+                  await window.api.organize.setRules(next)
+                  await load()
+                }}
+              />
+              <span>{label}</span>
+            </label>
+          ))}
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
+            <span style={{ color: 'var(--text-2)', whiteSpace: 'nowrap' }}>不整理的文件夹</span>
+            <button
+              className="btn"
+              onClick={async () => {
+                const dir = await window.api.pickFolder()
+                if (!dir) return
+                const next = { ...rules, excludeDirs: [...rules.excludeDirs, dir] }
+                setRules(next)
+                await window.api.organize.setRules(next)
+                await load()
+              }}
+            >
+              ＋ 浏览添加
+            </button>
+            <span style={{ color: 'var(--text-3)', fontSize: 11 }}>{rules.excludeDirs.length} 个</span>
+          </label>
+
+          {rules.excludeDirs.map((dir, i) => (
+            <div
+              key={dir}
+              style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-2)' }}
+              title={dir}
+            >
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
+                🚫 {dir}
+              </span>
+              <button
+                className="btn"
+                style={{ padding: '0 6px' }}
+                onClick={async () => {
+                  const next = { ...rules, excludeDirs: rules.excludeDirs.filter((_, k) => k !== i) }
+                  setRules(next)
+                  await window.api.organize.setRules(next)
+                  await load()
+                }}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div style={{ display: 'flex', flex: 1, minHeight: 0 }}>
+      {/* 左：当前区域清单 */}
       <section
         style={{
           flex: 1,
@@ -138,7 +305,9 @@ export default function Organize({ onToast }: Props): JSX.Element {
             borderBottom: '1px solid var(--stroke)',
           }}
         >
-          <strong style={{ fontSize: 13 }}>桌面上现在有什么</strong>
+          <strong style={{ fontSize: 13 }}>
+            {(areas.find((a) => a.path === activeArea)?.name ?? '桌面') + ' 里现在有什么'}
+          </strong>
           <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>
             共 {cands.length} 项 · 可收纳 {movable.length} 项
           </span>
@@ -280,6 +449,7 @@ export default function Organize({ onToast }: Props): JSX.Element {
           ))}
         </div>
       </section>
+      </div>
     </div>
   )
 }

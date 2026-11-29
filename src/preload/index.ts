@@ -66,6 +66,14 @@ const api = {
     },
   },
 
+  areas: {
+    list: () => ipcRenderer.invoke('areas:list'),
+    add: (dir: string) => ipcRenderer.invoke('areas:add', dir),
+    remove: (dir: string) => ipcRenderer.invoke('areas:remove', dir),
+    candidates: (dir: string) => ipcRenderer.invoke('organize:areaCandidates', dir),
+    apply: (dir: string, only?: string[]) => ipcRenderer.invoke('organize:applyArea', dir, only),
+  },
+
   inbox: {
     list: () => ipcRenderer.invoke('inbox:list'),
     add: (name: string, dir: string) => ipcRenderer.invoke('inbox:add', name, dir),

@@ -69,9 +69,14 @@ const orgBits = await page.evaluate(() => {
     hasShadow: t.includes('影子'),
     hasAuto: t.includes('自动'),
     hasWhite: t.includes('什么不会被搬'),
+    // 需求变更：这些规则已移到「收纳」页，设置里只留指引
+    hasRulesMovedHint: t.includes('整理规则已移到') && t.includes('收纳页'),
+    // 用「控件是否存在」判断，别用文字（提示语里也含这些词）
+    hasRuleControls: !!Array.from(document.querySelectorAll('input[type=checkbox]')).length,
+    hasAddExcludeBtn: Array.from(document.querySelectorAll('button')).some((b) =>
+      (b.textContent ?? '').includes('添加文件夹'),
+    ),
     hasRuleFolders: t.includes('文件夹也整理'),
-    hasRuleShortcuts: t.includes('快捷方式也整理'),
-    hasRulePrograms: t.includes('程序文件也整理'),
     hasExcludeDirs: t.includes('不整理的文件夹'),
   }
 })
@@ -132,12 +137,9 @@ check('索引分类含 暂停/增量刷新', indexBits.hasPause === true)
 check('收纳分类含 影子 与 自动', orgBits.hasShadow && orgBits.hasAuto)
 // 需求变更：原来那行「什么不会被搬」已被真正的规则编辑器取代（文件夹/快捷方式/程序开关、
 // 不整理的名字与扩展名、大小上限）。断言改为检查这些新控件，比原来更严格。
-check(
-  '收纳分类含整理规则（文件夹/快捷方式/程序 开关）',
-  orgBits.hasRuleFolders && orgBits.hasRuleShortcuts && orgBits.hasRulePrograms,
-  JSON.stringify(orgBits),
-)
-check('收纳分类含「不整理的文件夹」（浏览选择）', orgBits.hasExcludeDirs === true)
+// 需求变更：规则编辑搬到「收纳」页，设置里保留指引，且不再堆规则控件
+check('收纳分类有「规则已移到收纳页」指引', orgBits.hasRulesMovedHint === true, JSON.stringify(orgBits))
+check('设置里不再有整理规则控件（复选框/添加文件夹按钮）', orgBits.hasRuleControls === false && orgBits.hasAddExcludeBtn === false, JSON.stringify({ c: orgBits.hasRuleControls, b: orgBits.hasAddExcludeBtn }))
 check('存储分类含程序目录路径', storeBits.hasPrograms === true)
 check('存储分类含数据目录', storeBits.hasInbox === true)
 check('存储分类含版本号', storeBits.hasVersion === true)

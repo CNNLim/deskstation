@@ -41,7 +41,7 @@ import {
   writeRestorePlan,
 } from './organize'
 import type { AppSettings, IndexState, OrganizeMode, ThemeSource, ViewMode, IconSize, IndexScope, FileRow } from '../shared/types'
-import { DEFAULT_SETTINGS, DEFAULT_INBOX_ID, parseRules, parseInboxes, serializeInboxes } from '../shared/types'
+import { DEFAULT_SETTINGS, DEFAULT_INBOX_ID, parseRules, parseInboxes, serializeInboxes, parseAreas } from '../shared/types'
 import type { InboxDef } from '../shared/types'
 import { appPaths } from './paths'
 
@@ -306,6 +306,57 @@ export function registerIpc(ctx: Ctx): void {
     } catch (e) {
       return { ok: false, error: String(e) }
     }
+  })
+
+  // ── 收纳区域：桌面 + 用户自己加进来的文件夹 ────────────────
+  /** 读区域列表：桌面永远在第一个，且不可删除 */
+  const areaList = (): { areas: { path: string; name: string; isDesktop: boolean }[]; inbox: string } => {
+    const extra = parseAreas(getSetting(db, 'organizeAreas'))
+    return {
+      areas: [
+        { path: paths.desktop, name: '桌面', isDesktop: true },
+        ...extra.map((x) => ({ path: x, name: basename(x) || x, isDesktop: false })),
+      ],
+      inbox: paths.inbox,
+    }
+  }
+
+  ipcMain.handle('areas:list', () => areaList())
+
+  ipcMain.handle('areas:add', (_e, dir: unknown) => {
+    if (typeof dir !== 'string' || !dir) return { ok: false, error: '请先选择文件夹' }
+    const list = parseAreas(getSetting(db, 'organizeAreas'))
+    if (list.some((x) => x.toLowerCase() === dir.toLowerCase())) return { ok: true }
+    if (dir.toLowerCase() === paths.desktop.toLowerCase()) return { ok: true }
+    setSetting(db, 'organizeAreas', JSON.stringify([...list, dir]))
+    return { ok: true }
+  })
+
+  ipcMain.handle('areas:remove', (_e, dir: unknown) => {
+    if (typeof dir !== 'string') return { ok: false }
+    const list = parseAreas(getSetting(db, 'organizeAreas'))
+    setSetting(db, 'organizeAreas', JSON.stringify(list.filter((x) => x.toLowerCase() !== dir.toLowerCase())))
+    return { ok: true }
+  })
+
+  /** 某个区域的候选清单：桌面走「搬进收纳箱」，其它文件夹走「就地按类别归类」 */
+  ipcMain.handle('organize:areaCandidates', async (_e, dir: unknown) => {
+    const d = typeof dir === 'string' && dir ? dir : paths.desktop
+    const isDesktop = d.toLowerCase() === paths.desktop.toLowerCase()
+    return listCandidates(db, d, { inboxDir: isDesktop ? paths.inbox : undefined, rules: readRules(db) })
+  })
+
+  /** 整理某个区域 */
+  ipcMain.handle('organize:applyArea', async (_e, dir: unknown, only: unknown) => {
+    const d = typeof dir === 'string' && dir ? dir : paths.desktop
+    const onlyPaths = Array.isArray(only) ? only.filter((x): x is string => typeof x === 'string') : undefined
+    const isDesktop = d.toLowerCase() === paths.desktop.toLowerCase()
+    const r = isDesktop
+      ? await applyOrganize(db, paths.desktop, paths.inbox, readRules(db), onlyPaths)
+      : await applyOrganizeInPlace(db, d, paths.inbox, readRules(db), onlyPaths)
+    writeRestorePlan(db, paths.dataDir, paths.inbox)
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.send('fs:changed', { dir: d })
+    return { ok: true, ...r }
   })
 
   ipcMain.handle('organize:undoAll', async () => {
