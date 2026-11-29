@@ -28,6 +28,8 @@ export type OrganizeCandidate = {
   ext: string
   size: number
   mtime: number
+  /** 是否是文件夹（分组/排序要用） */
+  isDir: boolean
   decision: 'move' | 'skip'
   reason: string
 }
@@ -172,6 +174,8 @@ export type AppSettings = {
   previewEnabled: boolean
   /** 收纳箱分栏的显示顺序（类别 key 数组，用户可长按拖动调整） */
   inboxGroupOrder: string
+  /** 收纳页排序方式：name|mtime|size|type 加 :asc/:desc */
+  organizeSort?: string
   /** 所有收纳箱定义，JSON：[{ id, name, path }] */
   inboxes: string
   /** 当前正在使用的收纳箱 id */

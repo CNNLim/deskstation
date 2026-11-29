@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MoveRecord, OrganizeCandidate, OrganizeRules } from '../../shared/types'
 import { DEFAULT_RULES } from '../../shared/types'
 import ExtBadge from '../components/ExtBadge'
@@ -17,7 +17,7 @@ import {
 } from '../components/icons'
 import type { ArchiveLocation } from '../api'
 import { fmtDate, fmtSize, useFileIcons, seedIcons } from '../hooks'
-import { docCategory } from '../../shared/types'
+import { docCategory, groupByCategory, CATEGORY_LABEL } from '../../shared/types'
 import type { FileRow } from '../../shared/types'
 import { Empty } from './Browse'
 
@@ -73,6 +73,43 @@ export default function Organize({ onToast }: Props): JSX.Element {
   const [activeLoc, setActiveLoc] = useState('')
   const [rules, setRules] = useState<OrganizeRules>(DEFAULT_RULES)
   const [rulesOpen, setRulesOpen] = useState(false)
+  /**
+   * 排序方式。
+   * 注意：排序只在「同一类别内部」发生 —— 类别分组是前提，
+   * 不能为了排序把文档和图片混在一起（用户明确要求先分类再排序）。
+   */
+  const [sortKey, setSortKey] = useState<'name' | 'mtime' | 'size' | 'type'>('name')
+  const [sortDesc, setSortDesc] = useState(false)
+  const sortLoaded = useRef(false)
+
+  // 读上次的排序方式
+  useEffect(() => {
+    void window.api.settings.get().then((s) => {
+      const raw = (s as { organizeSort?: string }).organizeSort
+      if (!raw) {
+        sortLoaded.current = true
+        return
+      }
+      const [k, dir] = raw.split(':')
+      if (k && ['name', 'mtime', 'size', 'type'].includes(k)) {
+        setSortKey(k as 'name' | 'mtime' | 'size' | 'type')
+      }
+      setSortDesc(dir === 'desc')
+      sortLoaded.current = true
+    })
+  }, [])
+
+  /**
+   * 记住排序方式。
+   * 必须等「读完」再允许写，而且只在用户主动改过之后写：
+   * 否则读取还没回来时，这个 effect 会先用默认值写一次，
+   * 把上次的选择覆盖掉（表现就是「重启后排序没记住」）。
+   */
+  const sortTouched = useRef(false)
+  useEffect(() => {
+    if (!sortTouched.current) return
+    void window.api.settings.set('organizeSort', sortKey + (sortDesc ? ':desc' : ':asc'))
+  }, [sortKey, sortDesc])
   // 自定义整理范围（二级界面）：整类排除 + 逐项「永不整理」
   const [customOpen, setCustomOpen] = useState(false)
   const [prefDisabled, setPrefDisabled] = useState<string[]>([])
@@ -209,6 +246,30 @@ export default function Organize({ onToast }: Props): JSX.Element {
       alive = false
     }
   }, [])
+
+  /**
+   * 类别分组 + 组内排序。
+   * 分组是前提（文档/图片/视频…各自成组），排序只在每组内部生效：
+   * 这样「按修改时间排」不会把文档和图片混在一起。
+   */
+  const groups = useMemo(() => {
+    const gs = groupByCategory(cands)
+    const cmp = (a: OrganizeCandidate, b: OrganizeCandidate): number => {
+      let r = 0
+      if (sortKey === 'name') {
+        r = a.name.localeCompare(b.name, 'zh-Hans-CN', { numeric: true })
+      } else if (sortKey === 'mtime') {
+        r = (a.mtime ?? 0) - (b.mtime ?? 0)
+      } else if (sortKey === 'size') {
+        r = (a.size ?? 0) - (b.size ?? 0)
+      } else {
+        // 按类型：先比扩展名，同扩展名再比名字
+        r = a.ext.localeCompare(b.ext) || a.name.localeCompare(b.name, 'zh-Hans-CN', { numeric: true })
+      }
+      return sortDesc ? -r : r
+    }
+    return gs.map((g) => ({ ...g, items: [...g.items].sort(cmp) }))
+  }, [cands, sortKey, sortDesc])
 
   const picked = cands.filter((c) => selected.has(c.path))
 
@@ -412,6 +473,30 @@ export default function Organize({ onToast }: Props): JSX.Element {
             共 {cands.length} 项 · 已勾选 {picked.length} 项
           </span>
           <div style={{ flex: 1 }} />
+          {/* 排序：只在每个类别内部生效，类别分组不会被拆开 */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <span style={{ fontSize: 11, color: 'var(--text-3)' }}>排序</span>
+            <select
+              className="field"
+              value={sortKey + (sortDesc ? ':desc' : ':asc')}
+              onChange={(e) => {
+                const [k, dir] = e.target.value.split(':')
+                sortTouched.current = true
+                setSortKey(k as 'name' | 'mtime' | 'size' | 'type')
+                setSortDesc(dir === 'desc')
+              }}
+              aria-label="排序方式"
+              style={{ fontSize: 11.5, padding: '3px 6px', width: 132 }}
+            >
+              <option value="name:asc">名称 A → Z</option>
+              <option value="name:desc">名称 Z → A</option>
+              <option value="mtime:desc">修改时间 新 → 旧</option>
+              <option value="mtime:asc">修改时间 旧 → 新</option>
+              <option value="size:desc">大小 大 → 小</option>
+              <option value="size:asc">大小 小 → 大</option>
+              <option value="type:asc">类型</option>
+            </select>
+          </div>
           <button
             className="btn btn--sm"
             onClick={() => setSelected(new Set(cands.filter((c) => c.decision === 'move').map((c) => c.path)))}
@@ -459,50 +544,114 @@ export default function Organize({ onToast }: Props): JSX.Element {
           )}
 
           {!loading &&
-            cands.map((c) => {
-              const canMove = c.decision === 'move'
-              const on = selected.has(c.path)
-              return (
-              <div
-                key={c.path}
-                className="org-row"
-                data-on={on ? '1' : '0'}
-                data-off={on ? '0' : '1'}
-                data-can={canMove ? '1' : '0'}
-                style={canMove ? undefined : { opacity: 0.55, cursor: 'default' }}
-                onClick={() => {
-                  // 标为「保留」的项（本程序自己的文件等）不允许勾选
-                  if (!canMove) return
-                  setSelected((prev) => {
-                    const next = new Set(prev)
-                    if (next.has(c.path)) next.delete(c.path)
-                    else next.add(c.path)
-                    return next
-                  })
-                }}
-                title={c.path}
-              >
-                <input
-                  type="checkbox"
-                  className="check"
-                  checked={on}
-                  disabled={!canMove}
-                  readOnly
-                  aria-label={'选择 ' + c.name}
-                />
-                <FileIcon url={candIcons[c.path]} ext={c.ext} isDir={false} size={22} />
-                <div style={{ minWidth: 0 }}>
-                  <div className="org-name">{c.name}</div>
-                  <div className="org-meta">
-                    {c.reason}
-                  </div>
+            groups.map((grp) => (
+              <div key={grp.category} data-group={grp.category}>
+                {/* 分组标题：类别是前提，排序只在组内生效 */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '8px 8px 4px',
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    color: 'var(--text-2)',
+                  }}
+                >
+                  <span>{grp.label}</span>
+                  <span style={{ color: 'var(--text-3)', fontWeight: 400 }}>
+                    {grp.items.length}
+                  </span>
+                  <div style={{ flex: 1, height: 1, background: 'var(--stroke)' }} />
+                  <button
+                    className="btn btn--sm btn--ghost"
+                    onClick={() => {
+                      const movable = grp.items.filter((c) => c.decision === 'move').map((c) => c.path)
+                      const allOn = movable.length > 0 && movable.every((p) => selected.has(p))
+                      setSelected((prev) => {
+                        const next = new Set(prev)
+                        for (const p of movable) {
+                          if (allOn) next.delete(p)
+                          else next.add(p)
+                        }
+                        return next
+                      })
+                    }}
+                    title={grp.label + ' 整组勾选/取消'}
+                    style={{ fontSize: 10.5 }}
+                  >
+                    {grp.items.filter((c) => c.decision === 'move').every((c) => selected.has(c.path)) &&
+                    grp.items.some((c) => c.decision === 'move')
+                      ? '整组取消'
+                      : '整组勾选'}
+                  </button>
                 </div>
-                <span className={'pill' + (on ? ' pill--on' : canMove ? '' : ' pill--muted')}>
-                  {on ? '整理' : canMove ? '可整理' : '保留'}
-                </span>
+
+                {grp.items.map((c) => {
+                  const canMove = c.decision === 'move'
+                  const on = selected.has(c.path)
+                  return (
+                    <div
+                      key={c.path}
+                      className="org-row"
+                      data-on={on ? '1' : '0'}
+                      data-off={on ? '0' : '1'}
+                      data-can={canMove ? '1' : '0'}
+                      data-group={grp.category}
+                      style={canMove ? undefined : { opacity: 0.55, cursor: 'default' }}
+                      onClick={() => {
+                        // 标为「保留」的项（本程序自己的文件等）不允许勾选
+                        if (!canMove) return
+                        setSelected((prev) => {
+                          const next = new Set(prev)
+                          if (next.has(c.path)) next.delete(c.path)
+                          else next.add(c.path)
+                          return next
+                        })
+                      }}
+                      title={c.path}
+                    >
+                      <input
+                        type="checkbox"
+                        className="check"
+                        checked={on}
+                        disabled={!canMove}
+                        readOnly
+                        aria-label={'选择 ' + c.name}
+                      />
+                      <FileIcon
+                        url={candIcons[c.path]}
+                        ext={c.ext}
+                        isDir={c.isDir}
+                        size={22}
+                      />
+                      <div style={{ minWidth: 0 }}>
+                        <div className="org-name">{c.name}</div>
+                        <div className="org-meta">
+                          {c.reason}
+                          {(sortKey === 'mtime' || sortKey === 'size') && (
+                            <span style={{ color: 'var(--text-3)' }}>
+                              {' · '}
+                              {sortKey === 'mtime'
+                                ? new Date(c.mtime).toLocaleString('zh-CN', {
+                                    month: 'numeric',
+                                    day: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })
+                                : fmtSize(c.size)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <span className={'pill' + (on ? ' pill--on' : canMove ? '' : ' pill--muted')}>
+                        {on ? '整理' : canMove ? '可整理' : '保留'}
+                      </span>
+                    </div>
+                  )
+                })}
               </div>
-              )
-            })}
+            ))}
         </div>
 
         <footer

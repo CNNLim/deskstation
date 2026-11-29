@@ -1050,6 +1050,7 @@ export function registerIpc(ctx: Ctx): void {
     sidebarLocations: getSetting(db, 'sidebarLocations') ?? DEFAULT_SETTINGS.sidebarLocations,
     previewEnabled: getSetting(db, 'previewEnabled') === '1',
     inboxGroupOrder: getSetting(db, 'inboxGroupOrder') ?? '',
+    organizeSort: getSetting(db, 'organizeSort') ?? '',
     inboxes: getSetting(db, 'inboxes') ?? '',
     activeInbox: getSetting(db, 'activeInbox') ?? DEFAULT_INBOX_ID,
     miniEnabled: getSetting(db, 'miniEnabled') !== '0',
@@ -1061,6 +1062,13 @@ export function registerIpc(ctx: Ctx): void {
       const v = value as ThemeSource
       applyThemeSource(v)
       setSetting(db, 'theme', v)
+      return { ok: true }
+    }
+    if (key === 'organizeSort') {
+      // 收纳页排序方式：name|mtime|size|type 加 :asc/:desc
+      const v = String(value)
+      if (!/^(name|mtime|size|type):(asc|desc)$/.test(v)) return { ok: false }
+      setSetting(db, 'organizeSort', v)
       return { ok: true }
     }
     if (key === 'organizeMode') {

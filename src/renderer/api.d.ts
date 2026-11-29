@@ -115,7 +115,7 @@ export type Api = {
     }>
     onChanged: (cb: () => void) => () => void
     candidates: (id: string) => Promise<
-      { path: string; name: string; ext: string; size: number; mtime: number; decision: 'move' | 'skip'; reason: string }[]
+      { path: string; name: string; ext: string; size: number; mtime: number; isDir: boolean; decision: 'move' | 'skip'; reason: string }[]
     >
     organize: (id: string, only?: string[]) => Promise<{
       ok: boolean

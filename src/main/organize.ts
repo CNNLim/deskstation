@@ -79,7 +79,16 @@ export async function listCandidates(
       { path: full, name: e.name, ext, size, isDir },
       { inboxDir: opts.inboxDir, rules: opts.rules, selfNames: SELF_HINTS, mode: opts.mode },
     )
-    out.push({ path: full, name: e.name, ext, size, mtime, decision: d.decision, reason: d.reason })
+    out.push({
+      path: full,
+      name: e.name,
+      ext,
+      size,
+      mtime,
+      isDir,
+      decision: d.decision,
+      reason: d.reason,
+    })
   }
   return out.sort((a, b) => Number(b.decision === 'move') - Number(a.decision === 'move'))
 }
