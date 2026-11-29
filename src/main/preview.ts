@@ -1,4 +1,5 @@
 import { protocol, net, app } from 'electron'
+import { officeToPdf, officeKind } from './office-preview'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, isAbsolute } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -75,6 +76,8 @@ export type PreviewInfo = {
   mtime: number
   ext: string
   note?: string
+  /** Office 文档正在转 PDF（前端显示「正在转换…」，转到后会再取一次） */
+  converting?: boolean
 }
 
 const TEXT_EXT = new Set([
@@ -94,6 +97,26 @@ export async function readPreview(p: string): Promise<PreviewInfo> {
   if (ext === '.pdf') return { ...base, kind: 'pdf', url }
   if (MIME[ext]?.startsWith('video/')) return { ...base, kind: 'video', url }
   if (MIME[ext]?.startsWith('audio/')) return { ...base, kind: 'audio', url }
+
+  // Office 文档：转成 PDF 再走 PDF 预览（Word/Excel/PowerPoint 都支持）
+  if (officeKind(ext)) {
+    const pdf = await officeToPdf(p, ext)
+    if (pdf) {
+      return {
+        ...base,
+        kind: 'pdf',
+        url: `${PREVIEW_SCHEME}://preview/?p=${encodeURIComponent(pdf)}`,
+        note: 'Office 文档已转换为 PDF 预览（原文件没有任何改动）',
+      }
+    }
+    return {
+      ...base,
+      kind: 'none',
+      note:
+        '这个 Office 文档没能转换预览（可能是没装 Office、文件损坏或格式特殊），' +
+        '可以点「打开」用系统程序查看',
+    }
+  }
 
   if (TEXT_EXT.has(ext)) {
     const buf = await readFile(p)

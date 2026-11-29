@@ -132,6 +132,7 @@ const SUITES = [
   'e2e-inbox-groups.mjs',
   'e2e-inbox-order.mjs',
   'e2e-preview.mjs',
+  'e2e-office-preview.mjs',
   'e2e-views.mjs',
   'e2e-browse-sort.mjs',
   'e2e-sidebar.mjs',

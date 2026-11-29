@@ -17,6 +17,14 @@ files:
 asar: true
 npmRebuild: false
 
+# Office 预览用的 PowerShell 转换脚本必须放在 asar 外面（无法从 asar 里执行），
+# 装到 resources/scripts/ 下，运行时代码按这个相对位置找
+extraResources:
+  - from: scripts
+    to: scripts
+    filter:
+      - office2pdf-*.ps1
+
 win:
   target:
     - target: nsis

@@ -38,9 +38,14 @@ import {
 } from './mini'
 import { createTray, refreshTray, destroyTray, hasTray, type TrayCtx } from './tray'
 import { registerPreviewScheme, handlePreviewProtocol } from './preview'
+import { initOfficeCache, pruneOfficeCache } from './office-preview'
 
 // 预览协议必须在 app ready 之前注册为特权协议
 registerPreviewScheme()
+// 启动后清一下过期的 Office 转换缓存（不阻塞启动）
+setTimeout(() => {
+  void pruneOfficeCache(200)
+}, 8000)
 import { watchMany, type WatchHandle } from './watcher'
 import { getIcons, forgetIconsIn, initIconCache } from './icons'
 import type { IndexState, IndexScope, ThemeSource } from '../shared/types'
@@ -65,6 +70,9 @@ if (process.env['DESKSTATION_DATA']) {
     /* 拿不到就退回默认 */
   }
 }
+
+// Office 转 PDF 的缓存目录（预览 Word/Excel/PPT 用）
+initOfficeCache(join(paths.dataDir, 'office-cache'))
 
 const db = openDb(paths.dbPath)
 
