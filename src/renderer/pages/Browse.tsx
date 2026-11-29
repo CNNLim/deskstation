@@ -537,17 +537,6 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                 <span className="side-item__sub">收纳箱</span>
               </button>
           ))}
-          <button
-            className="side-item"
-            onClick={() => {
-              setNewLocSource('')
-              setNewLocOpen(true)
-            }}
-            style={{ color: 'var(--accent)' }}
-          >
-            <IconPlus size={14} className="icon icon--sm" />
-            <span className="side-item__label">新建收纳位置</span>
-          </button>
 
           <div style={{ height: 1, background: 'var(--stroke)', margin: '6px 8px' }} />
 
