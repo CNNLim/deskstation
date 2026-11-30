@@ -65,6 +65,8 @@ export default function App(): JSX.Element {
           paddingLeft: 16,
           paddingRight: 150,
           borderBottom: '1px solid var(--stroke)',
+          // 搜索框要绝对居中，所以这里当定位参照
+          position: 'relative',
         }}
       >
         <span style={{ fontSize: 12.5, fontWeight: 600, letterSpacing: 0.2, flexShrink: 0 }}>
@@ -94,12 +96,27 @@ export default function App(): JSX.Element {
           })}
         </nav>
 
+        {/*
+          搜索框绝对居中。
+          原来是排在导航后面的一段 flex 流，左边有「桌面工作站 + 三个页签」，
+          于是它整体被推到了偏左的位置（窗口 1280 宽时中心在 433，而窗口中心是 640）。
+          改成相对顶栏做绝对定位、再用 translateX(-50%) 拉回自身一半宽度，
+          这样无论左右两侧内容多宽，它都在窗口正中间。
+        */}
         <input
           className="no-drag field"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="搜文件、找软件…（3 个字以上更准）"
-          style={{ maxWidth: 340, height: 28, fontSize: 12.5 }}
+          style={{
+            position: 'absolute',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            width: 340,
+            maxWidth: 'calc(100% - 480px)',
+            height: 28,
+            fontSize: 12.5,
+          }}
           spellCheck={false}
         />
 

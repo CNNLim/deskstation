@@ -214,6 +214,7 @@ const SUITES = [
   'e2e-office-preview.mjs',
   'e2e-views.mjs',
   'e2e-browse-sort.mjs',
+  'e2e-topbar-center.mjs',
   'e2e-sidebar.mjs',
   'e2e-rightclick-audit.mjs',
   'e2e-settings.mjs',
