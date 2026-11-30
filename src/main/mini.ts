@@ -89,6 +89,23 @@ function ensureOnScreen(
   return inX && inY ? { x, y } : defaultPos(h, offsetIndex, width)
 }
 
+/**
+ * 这个面板是否被「钉住」——钉住 = 不自动收起，一直看得见。
+ *
+ * 必须和「总在最上方」分开：置顶默认是开的（层级），
+ * 如果把「钉住」也绑在置顶上，那自动收起就永远失效了（真踩过这个坑）。
+ * 钉住默认关闭，用户点了才生效。
+ */
+export function isPinOpen(db: Db, key: string): boolean {
+  return getSetting(db, 'miniPinOpen:' + key) === '1'
+}
+
+export function setPinOpen(db: Db, key: string, on: boolean): void {
+  setSetting(db, 'miniPinOpen:' + key, on ? '1' : '0')
+  if (on) expandedState.set(key, true)
+  applyDock(key)
+}
+
 /** 这个面板是否「悬停自动展开 / 离开自动收起」 */
 export function isAutoHide(db: Db, key: string): boolean {
   return getSetting(db, 'miniAutoHide:' + key) === '1'
@@ -98,6 +115,60 @@ export function isAutoHide(db: Db, key: string): boolean {
 const expandedState = new Map<string, boolean>()
 /** 每个面板的悬停监听定时器 */
 const hoverTimers = new Map<string, NodeJS.Timeout>()
+/** 几何过渡的定时器 */
+const animTimers = new Map<string, NodeJS.Timeout>()
+/**
+ * 「这次改几何是我自己做的」标记。
+ * 用来区分「程序摆位置」和「用户拖窗口」——
+ * 用户拖动时必须解除贴靠，程序摆位置时不能误判成拖动。
+ */
+const programmatic = new Set<string>()
+
+/**
+ * 平滑过渡窗口几何。
+ *
+ * 之前展开/收起是瞬间跳变（setBounds 一步到位），观感很硬。
+ * 这里按 16ms 一帧插值，缓动用 easeOutCubic：
+ * 展开是从上往下平滑落下来，收起是往回滑上去，和用户预期一致。
+ */
+function animateBounds(win: BrowserWindow, target: Electron.Rectangle, ms = 170): void {
+  const id = String(win.id)
+  const old = animTimers.get(id)
+  if (old) clearInterval(old)
+  const from = win.getBounds()
+  const same =
+    from.x === target.x && from.y === target.y && from.width === target.width && from.height === target.height
+  if (same) return
+  const t0 = Date.now()
+  programmatic.add(id)
+  const timer = setInterval(() => {
+    if (win.isDestroyed()) {
+      clearInterval(timer)
+      animTimers.delete(id)
+      programmatic.delete(id)
+      return
+    }
+    const p = Math.min(1, (Date.now() - t0) / ms)
+    const e = 1 - Math.pow(1 - p, 3)
+    try {
+      win.setBounds({
+        x: Math.round(from.x + (target.x - from.x) * e),
+        y: Math.round(from.y + (target.y - from.y) * e),
+        width: Math.round(from.width + (target.width - from.width) * e),
+        height: Math.round(from.height + (target.height - from.height) * e),
+      })
+    } catch {
+      /* 窗口没了就算了 */
+    }
+    if (p >= 1) {
+      clearInterval(timer)
+      animTimers.delete(id)
+      // 动画结束后再留一小段保护，避免最后一次 setBounds 触发 moved 被当成拖动
+      setTimeout(() => programmatic.delete(id), 120)
+    }
+  }, 16)
+  animTimers.set(id, timer)
+}
 
 /**
  * 贴靠屏幕的哪一条边。
@@ -162,7 +233,13 @@ export function applyDock(key: string): void {
     return
   }
 
-  const expanded = autoHide ? (expandedState.get(key) ?? false) : true
+  /**
+   * 「钉住」时永不自动收起（用户预期：钉住了就一直看得见）。
+   * 注意这里用的是 miniPinOpen，不是 miniOnTop：
+   * 置顶只影响层级，默认就是开的，不能拿来当「钉住」用。
+   */
+  const pinned = isPinOpen(stateCtx.db, key)
+  const expanded = pinned ? true : autoHide ? (expandedState.get(key) ?? false) : true
   expandedState.set(key, expanded)
 
   // 沿边方向保留用户自己的位置（只是夹回工作区内），不强行居中
@@ -186,11 +263,14 @@ export function applyDock(key: string): void {
   } catch {
     /* 个别平台不支持就算了 */
   }
-  w.setBounds({ x: Math.round(x), y: Math.round(y), width, height: full })
+  animateBounds(w, { x: Math.round(x), y: Math.round(y), width, height: full })
   if (!w.isVisible()) w.showInactive()
+  // 摆放后确认一次置顶状态：实测出现过「设置是置顶、窗口实际没置顶」，会被主界面盖住
+  w.setAlwaysOnTop(isPinnedTop(stateCtx.db, key), 'floating')
 
-  // 自动收起时才需要盯鼠标；不自动收起就停掉监听，避免空转
-  if (autoHide) startHoverWatch(key)
+
+  // 钉住时不盯鼠标（不会收起）；自动收起时才需要
+  if (autoHide && !pinned) startHoverWatch(key)
   else stopHoverWatch(key)
   notifyDockState(key)
 }
@@ -203,7 +283,7 @@ function notifyDockState(key: string): void {
   const autoHide = isAutoHide(stateCtx.db, key)
   const expanded = expandedState.get(key) ?? true
   try {
-    w.webContents.send('mini:dockState', { edge, autoHide, expanded })
+    w.webContents.send('mini:dockState', { edge, autoHide, expanded, pinned: isPinOpen(stateCtx.db, key) })
   } catch {
     /* 页面还没加载好，忽略 */
   }
@@ -227,7 +307,7 @@ function startHoverWatch(key: string): void {
     }
     if (!w.isVisible()) return
     const edge = dockEdge(stateCtx.db, key)
-    if (edge === 'none' || !isAutoHide(stateCtx.db, key)) {
+    if (edge === 'none' || !isAutoHide(stateCtx.db, key) || isPinOpen(stateCtx.db, key)) {
       stopHoverWatch(key)
       return
     }
@@ -392,6 +472,63 @@ function setPinnedFolders(db: Db, list: string[]): void {
 }
 
 /** 建立（或取回）一个面板 */
+/**
+ * 把新窗口挪到一个不与已有小窗重叠的位置。
+ *
+ * 用户反馈「小窗与小窗之间最好不能重叠，重叠内容就看不见看不清了」。
+ * 做法：先看目标位置和谁重叠，重叠就按对角线一格一格挪，挪到不重叠或挪到头为止。
+ */
+function avoidOverlap(
+  pos: { x: number; y: number },
+  w: number,
+  h: number,
+  selfKey: string,
+): { x: number; y: number } {
+  const area = screen.getPrimaryDisplay().workArea
+  const others = [...wins.entries()]
+    .filter(([k, win]) => k !== selfKey && !win.isDestroyed() && win.isVisible())
+    .map(([, win]) => win.getBounds())
+  const overlaps = (a: Electron.Rectangle, b: Electron.Rectangle): boolean =>
+    a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
+  let x = pos.x
+  let y = pos.y
+  for (let i = 0; i < 24; i++) {
+    const rect = { x, y, width: w, height: h }
+    if (!others.some((o) => overlaps(rect, o))) return { x, y }
+    // 往左下挪一格；挪出屏幕就回到右边重新往下排
+    x -= 24
+    y += 24
+    if (x < area.x + 8) {
+      x = area.x + area.width - w - MARGIN
+      y += 24
+    }
+    if (y + h > area.y + area.height - 8) {
+      y = area.y + 8
+      x -= 24
+    }
+  }
+  return { x, y }
+}
+
+/**
+ * 用户拖完窗口之后要做的两件事：记住位置、解除贴靠。
+ *
+ * 为什么单独做一个函数：拖动是渲染进程调 mini:moveTo 驱动的，
+ * 而 Windows 上程序化 setPosition **不会**触发 moved 事件，
+ * 所以写在 moved 里的解除贴靠永远不会执行（实测确认过）。
+ * 这里由拖动通道直接调用，才真的生效。
+ */
+export function userMoved(db: Db, key: string, x: number, y: number): void {
+  setSetting(db, 'miniPos:' + key, JSON.stringify({ x: Math.round(x), y: Math.round(y) }))
+  if (dockEdge(db, key) === 'none') return
+  // 拖走就是浮动：解除贴靠 + 关掉自动收起，别让它在用户挪开后又自己缩回去
+  setSetting(db, 'miniDock:' + key, 'none')
+  setSetting(db, 'miniAutoHide:' + key, '0')
+  expandedState.set(key, true)
+  stopHoverWatch(key)
+  notifyDockState(key)
+}
+
 export function openPanel(ctx: Ctx, folder?: string, file?: string, todo = false): BrowserWindow {
   stateCtx = ctx
   // 文件小窗用 file: 前缀，避免和同名文件夹撞 key；待办面板固定 key = 'todo'
@@ -408,7 +545,9 @@ export function openPanel(ctx: Ctx, folder?: string, file?: string, todo = false
   const w = clampW(Number(getSetting(ctx.db, widthKey) ?? WIDTH))
   const saved = readPos(ctx.db, key)
   const offsetIndex = wins.size
-  const pos = saved ? ensureOnScreen(saved.x, saved.y, h, offsetIndex, w) : defaultPos(h, offsetIndex, w)
+  const basePos = saved ? ensureOnScreen(saved.x, saved.y, h, offsetIndex, w) : defaultPos(h, offsetIndex, w)
+  // 新窗口不能和已有小窗叠在一起：叠了就互相遮挡、看不清内容
+  const pos = avoidOverlap(basePos, w, h, key)
 
   const workArea = screen.getPrimaryDisplay().workArea
 
@@ -488,7 +627,40 @@ export function openPanel(ctx: Ctx, folder?: string, file?: string, todo = false
     setSetting(ctx.db, `miniWidth:${key}`, String(clampW(b.width)))
     setUserSized(ctx.db, key, true)
   })
-  win.on('moved', saveLater)
+  win.on('moved', () => {
+    saveLater()
+    /**
+     * 用户把窗口拖走了 → 自动解除贴靠。
+     *
+     * 判断依据用**实际位置**，不靠「是不是程序改的」这种时序标记：
+     * 贴靠状态下窗口应该紧贴某条边，一旦它离那条边超过 24px，
+     * 就说明是人拖走了 —— 那就转成浮动，不再自动收起。
+     * 用户抱怨的「我移动这么远它怎么还自己收」就是没做这件事。
+     */
+    if (!stateCtx || win.isDestroyed()) return
+    const edge = dockEdge(ctx.db, key)
+    if (edge === 'none') return
+    const b = win.getBounds()
+    const area = screen.getPrimaryDisplay().workArea
+    const full = clampH(Number(getSetting(ctx.db, 'miniHeight:' + key) ?? 320))
+    const strip = DOCK_STRIP
+    const expanded = expandedState.get(key) ?? true
+    const shiftV = expanded ? 0 : Math.max(0, full - strip)
+    const shiftH = expanded ? 0 : Math.max(0, b.width - strip)
+    let expectY = b.y
+    let expectX = b.x
+    if (edge === 'top') expectY = area.y - shiftV
+    else if (edge === 'bottom') expectY = area.y + area.height - full + shiftV
+    else if (edge === 'left') expectX = area.x - shiftH
+    else if (edge === 'right') expectX = area.x + area.width - b.width + shiftH
+    const drifted = Math.abs(b.y - expectY) > 24 || Math.abs(b.x - expectX) > 24
+    if (!drifted) return
+    setSetting(ctx.db, 'miniDock:' + key, 'none')
+    setSetting(ctx.db, 'miniAutoHide:' + key, '0')
+    expandedState.set(key, true)
+    stopHoverWatch(key)
+    notifyDockState(key)
+  })
   win.on('closed', () => {
     wins.delete(key)
   })

@@ -61,6 +61,29 @@ if (!mini) {
 await mini.waitForLoadState('domcontentloaded')
 await mini.waitForTimeout(2500)
 
+/**
+ * 「没有抖动」的正确判定。
+ *
+ * 展开/收起现在是**有意的平滑动画**（170ms 插值），
+ * 过程中位置本来就会变，所以不能再用「只有一个值」来判抖动。
+ * 真正的抖动是**来回反复**：先往上又往下又往上。
+ * 这里判两件事：
+ *   1 方向最多只变一次（单向推进，不来回）
+ *   2 最后 3 个采样完全一致（已经停稳）
+ */
+const settledNoOscillation = (ys) => {
+  const dirs = []
+  for (let i = 1; i < ys.length; i++) {
+    const d = Math.sign(ys[i] - ys[i - 1])
+    if (d !== 0) dirs.push(d)
+  }
+  let flips = 0
+  for (let i = 1; i < dirs.length; i++) if (dirs[i] !== dirs[i - 1]) flips++
+  const tail = ys.slice(-3)
+  const settled = tail.length === 3 && tail.every((v) => v === tail[0])
+  return { ok: flips <= 1 && settled, flips, settled }
+}
+
 const workArea = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
 const bounds = () =>
   app.evaluate(({ BrowserWindow }) => {
@@ -147,7 +170,8 @@ for (let i = 0; i < 10; i++) {
 const hoverDistinct = [...new Set(hoverYs)]
 console.log('[A] 悬停采样:', JSON.stringify(hoverYs))
 check('悬停后展开（y 回到屏幕顶边）', Math.abs(hoverYs[hoverYs.length - 1] - workArea.y) <= 2, String(hoverYs[hoverYs.length - 1]))
-check('悬停期间不抖动（位置只有一个值）', hoverDistinct.length === 1, JSON.stringify(hoverDistinct))
+const hoverJit = settledNoOscillation(hoverYs)
+check('悬停期间不抖动（单向推进 + 已停稳，不来回）', hoverJit.ok, JSON.stringify({ ys: hoverYs, ...hoverJit }))
 
 moveMouse(cx, workArea.y + 600)
 const awayYs = []
@@ -158,7 +182,8 @@ for (let i = 0; i < 10; i++) {
 const awayDistinct = [...new Set(awayYs)]
 console.log('[A] 移开采样:', JSON.stringify(awayYs))
 check('移开后收起来', awayYs[awayYs.length - 1] < workArea.y, String(awayYs[awayYs.length - 1]))
-check('收起期间不抖动（位置只有一个值）', awayDistinct.length === 1, JSON.stringify(awayDistinct))
+const awayJit = settledNoOscillation(awayYs)
+check('收起期间不抖动（单向推进 + 已停稳，不来回）', awayJit.ok, JSON.stringify({ ys: awayYs, ...awayJit }))
 
 await mini.evaluate(() => window.api.mini.setAutoHide('', false))
 await mini.waitForTimeout(600)

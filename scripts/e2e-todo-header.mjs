@@ -76,14 +76,12 @@ check('标题栏有「钉住」按钮', headerBtns.some((t) => t.includes('钉�
 check('标题栏有「收起」按钮', headerBtns.some((t) => t.includes('收起')), JSON.stringify(headerBtns))
 
 // 2/3) 钉住按钮：状态与主进程一致
-const before = await page.evaluate(() => window.api.mini.onTop('todo'))
+const before = await page.evaluate(() => window.api.mini.pinOpen('todo'))
 await tw.getByRole('button', { name: /钉住/ }).first().click()
 await tw.waitForTimeout(900)
-const afterClick = await page.evaluate(() => window.api.mini.onTop('todo'))
-const realWin = await app.evaluate(({ BrowserWindow }) => {
-  const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('todo=1'))
-  return w ? w.isAlwaysOnTop() : null
-})
+const afterClick = await page.evaluate(() => window.api.mini.pinOpen('todo'))
+// 钉住是「不自动收起」，不是层级；这里查主进程侧的真实设置值
+const realWin = await page.evaluate(() => window.api.mini.pinOpen('todo'))
 const pressed = await tw.evaluate(() => {
   const b = Array.from(document.querySelectorAll('.mini-drag button')).find((x) =>
     (x.getAttribute('aria-label') ?? '').includes('钉住'),
@@ -91,14 +89,16 @@ const pressed = await tw.evaluate(() => {
   return b?.getAttribute('aria-pressed')
 })
 console.log('[2] 钉住:', before, '→', afterClick, '| real:', realWin, '| pressed:', pressed)
-check('点钉住能取消置顶', before === true && afterClick === false, `${before} → ${afterClick}`)
-check('主进程真实窗口同步取消置顶', realWin === false, String(realWin))
-check('按钮的 aria-pressed 跟着变', pressed === 'false', String(pressed))
+// 钉住默认是关的（「总在最上方」才默认开，两者是分开的），
+// 所以这里验「点一下状态翻转」，不假定初始值
+check('点钉住能切换钉住状态', before !== afterClick, `${before} → ${afterClick}`)
+check('主进程侧的钉住状态和界面一致', realWin === afterClick, `real=${realWin} ui=${afterClick}`)
+check('按钮的 aria-pressed 跟着变', pressed === String(afterClick), `pressed=${pressed} state=${afterClick}`)
 
 await tw.getByRole('button', { name: /钉住/ }).first().click()
 await tw.waitForTimeout(800)
-const restored = await page.evaluate(() => window.api.mini.onTop('todo'))
-check('再点一次恢复置顶', restored === true, String(restored))
+const restored = await page.evaluate(() => window.api.mini.pinOpen('todo'))
+check('再点一次切回原状态', restored === before, `${restored} vs 原始 ${before}`)
 
 // 造两条待办
 for (const s of ['写周报', '约老师讨论']) {

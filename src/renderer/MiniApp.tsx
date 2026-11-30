@@ -37,6 +37,8 @@ export default function Mini(): JSX.Element {
   const [active, setActive] = useState(0)
   const [ready, setReady] = useState(false)
   const [err, setErr] = useState('')
+  // 自己实现拖动用的状态（按住点相对窗口左上角的偏移）
+  const dragRef = useRef<{ ox: number; oy: number; sx: number; sy: number; moved: boolean } | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   // 右键菜单的二级页：贴靠位置放进去，菜单才不会被小窗截断
   const [menuPage, setMenuPage] = useState<'root' | 'dock'>('root')
@@ -47,6 +49,8 @@ export default function Mini(): JSX.Element {
   const [appMenu, setAppMenu] = useState<{ x: number; y: number; app: FileRow } | null>(null)
   // 「总在最上方」当前状态（右键菜单里切换）
   const [onTop, setOnTop] = useState(true)
+  // 钉住 = 不自动收起（和「总在最上方」分开，默认关）
+  const [pinOpen, setPinOpen] = useState(false)
   // 贴顶停靠 + 悬停自动收起
   const [dock, setDock] = useState(false)
   // 贴靠在哪条边（none/top/bottom/left/right）
@@ -87,6 +91,7 @@ export default function Mini(): JSX.Element {
       setAutoHide(!!d?.autoHide)
       setExpanded(!(e !== 'none' && d?.autoHide))
     })
+    void window.api.mini.pinOpen(key).then((v) => setPinOpen(!!v))
     // 展开/收起由**主进程**按光标位置判定后推过来。
     // 之前是前端 onMouseEnter/onMouseLeave 来回发 IPC，窗口一变高就触发「离开」，
     // 收起后又「进入」，形成死循环，表现为疯狂刷新 —— 现在彻底交给主进程。
@@ -96,6 +101,7 @@ export default function Mini(): JSX.Element {
       setDock(e !== 'none')
       setAutoHide(!!s?.autoHide)
       setExpanded(!!s?.expanded)
+      if (typeof s?.pinned === 'boolean') setPinOpen(s.pinned)
     })
     return off
   }, [key])
@@ -245,6 +251,54 @@ export default function Mini(): JSX.Element {
     setMenuPos({ left, top })
   }, [menu, menuPage, appMenu])
 
+  /**
+   * 按下开始拖动。
+   *
+   * 用指针事件 + setPointerCapture 而不是 mousemove：
+   * 小窗只有 300px 宽，鼠标一拖就出了窗口边界，
+   * 普通 mousemove 只在窗口内触发，拖动会「跟丢」（实测 down 收到、move 一个都没有）。
+   * 指针捕获之后，即使光标在窗口外，移动事件仍然送到这个元素。
+   */
+  const onShellPointerDown = (e: React.PointerEvent): void => {
+    if (e.button !== 0) return
+    const el = e.target as HTMLElement
+    // 只有真正的条目和控件不拖（点选/滚动要用）；
+    // 列表与软件区的**空白处**仍然可以拖，这样「哪个位置都能拖」才成立
+    if (el.closest('button, input, textarea, select, a, [role="menu"], .mini-row, .mini-app, .todo-row, .todo-group, .todo-check, .todo-dot, .todo-del, .todo-iconbtn')) {
+      return
+    }
+    const host = e.currentTarget as HTMLElement
+    try {
+      host.setPointerCapture(e.pointerId)
+    } catch {
+      /* 个别环境不支持就算了 */
+    }
+    dragRef.current = { ox: e.screenX, oy: e.screenY, sx: e.screenX, sy: e.screenY, moved: false }
+    // 记下「光标相对窗口左上角」的偏移，之后按它算新位置
+    void window.api.mini.pos(key).then((p) => {
+      if (!p || !dragRef.current) return
+      dragRef.current.ox = dragRef.current.sx - p.x
+      dragRef.current.oy = dragRef.current.sy - p.y
+    })
+  }
+
+  const onShellPointerMove = (e: React.PointerEvent): void => {
+    const d = dragRef.current
+    if (!d) return
+    if (!d.moved && Math.abs(e.screenX - d.sx) < 3 && Math.abs(e.screenY - d.sy) < 3) return
+    d.moved = true
+    void window.api.mini.moveTo(key, e.screenX - d.ox, e.screenY - d.oy)
+  }
+
+  const onShellPointerUp = (e: React.PointerEvent): void => {
+    dragRef.current = null
+    try {
+      ;(e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId)
+    } catch {
+      /* 没捕获过就算了 */
+    }
+  }
+
   const openItem = async (f: FileRow): Promise<void> => {
     setErr('')
     if (f.isDir) {
@@ -384,6 +438,10 @@ export default function Mini(): JSX.Element {
       <div
         ref={todoShellRef}
         className="mini-shell"
+      onPointerDown={onShellPointerDown}
+      onPointerMove={onShellPointerMove}
+      onPointerUp={onShellPointerUp}
+      onPointerCancel={onShellPointerUp}
         style={{ height: 'auto' }}
       >
         <TodoPanel
@@ -425,6 +483,11 @@ export default function Mini(): JSX.Element {
                         const next = !onTop
                         setOnTop(next)
                         void window.api.mini.setOnTop(key, next)
+                      })}
+                      {menuItem((pinOpen ? '✓ ' : '') + '钉住（不自动收起）', () => {
+                        const next = !pinOpen
+                        setPinOpen(next)
+                        void window.api.mini.setPinOpen(key, next)
                       })}
                       {menuItem('贴靠屏幕边缘 ›', () => setMenuPage('dock'), true)}
                       {edge !== 'none' &&
@@ -479,12 +542,17 @@ export default function Mini(): JSX.Element {
     return (
       <div
         className="mini-shell"
+      onPointerDown={onShellPointerDown}
+      onPointerMove={onShellPointerMove}
+      onPointerUp={onShellPointerUp}
+      onPointerCancel={onShellPointerUp}
       >
         <div
           className="mini-drag"
           ref={headerRef}
           onContextMenu={(e) => {
             e.preventDefault()
+            e.stopPropagation()
             setMenu({ x: Math.min(e.clientX, 120), y: e.clientY })
           }}
         >
@@ -493,6 +561,7 @@ export default function Mini(): JSX.Element {
             title="按住这里可拖动小窗"
             onContextMenu={(e) => {
               e.preventDefault()
+              e.stopPropagation()
               setMenu({ x: Math.min(e.clientX, 120), y: e.clientY })
             }}
           >
@@ -548,12 +617,24 @@ export default function Mini(): JSX.Element {
   return (
     <div
       className="mini-shell"
+      onPointerDown={onShellPointerDown}
+      onPointerMove={onShellPointerMove}
+      onPointerUp={onShellPointerUp}
+      onPointerCancel={onShellPointerUp}
+      // 整个小窗任意位置右键都能出菜单（原来只挂在标题栏上，
+      // 用户在空白处右键没反应 —— 那是明显的交互缺陷）
+      onContextMenu={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        setMenu({ x: Math.min(e.clientX, 120), y: e.clientY })
+      }}
     >
       <div
         className="mini-drag"
         ref={headerRef}
         onContextMenu={(e) => {
           e.preventDefault()
+          e.stopPropagation()
           setMenu({ x: Math.min(e.clientX, 120), y: e.clientY })
         }}
       >
@@ -563,6 +644,7 @@ export default function Mini(): JSX.Element {
           title="按住这里可拖动小窗"
           onContextMenu={(e) => {
             e.preventDefault()
+            e.stopPropagation()
             setMenu({ x: Math.min(e.clientX, 120), y: e.clientY })
           }}
         >
@@ -666,6 +748,7 @@ export default function Mini(): JSX.Element {
         aria-label={isFolderPanel ? folderName : '最近动过'}
         onContextMenu={(e) => {
           e.preventDefault()
+          e.stopPropagation()
           setMenu({ x: Math.min(e.clientX, 120), y: e.clientY })
         }}
       >
@@ -729,6 +812,7 @@ export default function Mini(): JSX.Element {
               onClick={() => void openItem(a)}
               onContextMenu={(e) => {
                 e.preventDefault()
+                e.stopPropagation()
                 setAppMenu({ x: e.clientX, y: e.clientY, app: a })
               }}
               title={`${a.name}\n右键：在浏览里定位 / 挑选要显示的软件`}
@@ -855,6 +939,11 @@ export default function Mini(): JSX.Element {
                   const next = !onTop
                   setOnTop(next)
                   void window.api.mini.setOnTop(key, next)
+                })}
+                {menuItem((pinOpen ? '✓ ' : '') + '钉住（不自动收起）', () => {
+                  const next = !pinOpen
+                  setPinOpen(next)
+                  void window.api.mini.setPinOpen(key, next)
                 })}
                 {menuItem('贴靠屏幕边缘 ›', () => setMenuPage('dock'), true)}
                 {edge !== 'none' &&

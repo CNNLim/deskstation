@@ -49,7 +49,9 @@ body.mini-body {
    鼠标事件（含右键）根本到不了页面 —— 必须把拖拽收窄到专门的把手上，
    否则右键菜单永远打不开（这是真实用户点不动的原因）。 */
 .mini-drag {
+  /* 同上：不交给系统，靠 JS 拖。整条标题栏都能拖，也能右键 */
   -webkit-app-region: no-drag;
+  cursor: grab;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -59,7 +61,7 @@ body.mini-body {
 
 /* 专用拖拽把手：只有这一小块能拖窗口 */
 .mini-grip {
-  -webkit-app-region: drag;
+  -webkit-app-region: no-drag;
   width: 14px;
   align-self: stretch;
   display: flex;
@@ -390,4 +392,36 @@ body.mini-body {
   animation: none !important;
   transition: none !important;
   transform: none !important;
+}
+
+
+/* ── 拖动交互：整个小窗都能拖，而不是只有那个小把手 ─────────────
+   用户明确要求「小窗应当拖动每一个位置都可以移动」。
+   做法：外壳整体可拖，凡是需要点击/输入/滚动的区域显式标 no-drag。 */
+.mini-shell {
+  /* 不用 -webkit-app-region: drag —— 它会让系统接管鼠标事件，
+     右键就到不了渲染进程（用户反馈「右键只有顶部有效」的根因）。
+     拖动改由 JS 处理（见 MiniApp 的 onMouseDown），哪里都能拖、哪里都能右键。 */
+  -webkit-app-region: no-drag;
+  cursor: default;
+}
+.mini-shell button,
+.mini-shell input,
+.mini-shell textarea,
+.mini-shell select,
+.mini-shell a,
+.mini-nodrag,
+.mini-list,
+.mini-apps,
+.mini-foot,
+.mini-search,
+.mini-grip {
+  -webkit-app-region: no-drag;
+}
+/* 把手保留（老用户习惯从这里拖），但不再是唯一入口 */
+.mini-grip {
+  cursor: grab;
+}
+.mini-grip:active {
+  cursor: grabbing;
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useDismissMenu } from './useDismissMenu'
 
 /**
@@ -67,10 +67,13 @@ export default function TodoPanel({
   const [editText, setEditText] = useState('')
   // 折叠状态：默认「已完成」收起，其余展开
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ done: true })
-  // 标题栏快捷状态
-  const [onTop, setOnTop] = useState(true)
+  // 标题栏快捷状态：钉住 = 不自动收起（和「总在最上方」是两件事）
+  const [pinned, setPinned] = useState(false)
   // 优先级右键菜单：给哪一条、弹在哪
   const [colorMenu, setColorMenu] = useState<{ id: number; x: number; y: number } | null>(null)
+  // 颜色菜单的最终位置：先渲染再量高度，放不下就往上翻（之前会被窗口底部截断）
+  const colorMenuRef = useRef<HTMLDivElement>(null)
+  const [colorPos, setColorPos] = useState<{ left: number; top: number } | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   // 刚添加的那条，用来播「出现」动画
@@ -88,9 +91,9 @@ export default function TodoPanel({
     return () => window.clearInterval(t)
   }, [load])
 
-  // 读「总在最上方」的真实状态
+  // 读「钉住」的真实状态
   useEffect(() => {
-    void window.api.mini.onTop(panelKey).then((v) => setOnTop(!!v))
+    void window.api.mini.pinOpen(panelKey).then((v) => setPinned(!!v))
   }, [panelKey])
 
   // 内容一变就报高度：待办面板是常驻小窗，条数会增减，
@@ -102,8 +105,38 @@ export default function TodoPanel({
 
   useDismissMenu(
     colorMenu,
-    useCallback(() => setColorMenu(null), []),
+    useCallback(() => {
+      setColorMenu(null)
+      setColorPos(null)
+    }, []),
   )
+
+  /**
+   * 颜色菜单定位：按**实测高度**夹进窗口。
+   * 之前只做了「top 不超过 innerHeight - 96」这种粗估，
+   * 菜单实际比 96 高，于是最下面「紧急（红）」被窗口底边切掉。
+   * 现在放不下就整体往上翻，保证三项都看得见。
+   */
+  useLayoutEffect(() => {
+    const el = colorMenuRef.current
+    if (!el) {
+      setColorPos(null)
+      return
+    }
+    if (!colorMenu) return
+    const vh = window.innerHeight
+    const vw = window.innerWidth
+    const h = el.offsetHeight
+    const w = el.offsetWidth
+    let left = Math.max(4, Math.min(colorMenu.x, vw - w - 4))
+    let top = colorMenu.y
+    if (top + h > vh - 4) {
+      // 下面放不下 → 翻到锚点上方
+      top = colorMenu.y - h - 4
+    }
+    top = Math.max(4, Math.min(top, Math.max(4, vh - h - 4)))
+    setColorPos({ left, top })
+  }, [colorMenu])
 
   const add = async (): Promise<void> => {
     const v = text.trim()
@@ -160,11 +193,11 @@ export default function TodoPanel({
     await load()
   }
 
-  const toggleOnTop = async (): Promise<void> => {
-    const next = !onTop
-    setOnTop(next)
-    await window.api.mini.setOnTop(panelKey, next)
-    onToast?.(next ? '已钉住：不会被其他窗口盖住' : '已取消钉住：可以被其他窗口盖住')
+  const togglePinned = async (): Promise<void> => {
+    const next = !pinned
+    setPinned(next)
+    await window.api.mini.setPinOpen(panelKey, next)
+    onToast?.(next ? '已钉住：不会再自动收起' : '已取消钉住：鼠标移开会自动收起')
   }
 
   const openCount = todos.filter((t) => !t.doneAt).length
@@ -237,14 +270,14 @@ export default function TodoPanel({
         <span style={{ flex: 1 }} />
         {/* 钉住：用户明确要求的快捷按钮 */}
         {iconBtn(
-          onTop ? '取消钉住' : '钉住（总在最上方）',
-          onTop ? '已钉住：不被其他窗口盖住（点击取消）' : '钉住：让待办一直在最上面',
-          onTop,
-          () => void toggleOnTop(),
+          pinned ? '取消钉住' : '钉住（不自动收起）',
+          pinned ? '已钉住：不会再自动收起（点击取消）' : '钉住：让待办一直留在桌面上',
+          pinned,
+          () => void togglePinned(),
           <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden>
             <path
               d="M6.2 1.8h3.6l-.5 3.4 2 1.9v1.3H4.7V7.1l2-1.9z"
-              fill={onTop ? 'currentColor' : 'none'}
+              fill={pinned ? 'currentColor' : 'none'}
               stroke="currentColor"
               strokeWidth="1.2"
               strokeLinejoin="round"
@@ -495,14 +528,17 @@ export default function TodoPanel({
       {/* 优先级颜色菜单：右键色点弹出 */}
       {colorMenu && (
         <div
+          ref={colorMenuRef}
           role="menu"
           className="todo-colormenu"
           onClick={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
           style={{
             position: 'fixed',
-            left: Math.max(4, Math.min(colorMenu.x, window.innerWidth - 130)),
-            top: Math.max(4, Math.min(colorMenu.y, window.innerHeight - 96)),
+            left: colorPos?.left ?? colorMenu.x,
+            top: colorPos?.top ?? colorMenu.y,
+            maxHeight: 'calc(100vh - 8px)',
+            overflowY: 'auto',
             zIndex: 9999,
             minWidth: 120,
             padding: 4,

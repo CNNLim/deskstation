@@ -12,7 +12,7 @@ import {
 import { detectHidden, forgetHidden } from './hidden'
 import { getIcons, forgetIconsIn } from './icons'
 import { listTodos, addTodo, setTodoDone, setTodoPriority, setTodoText, removeTodo, todoEnabled, setTodoEnabled } from './todo'
-import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop, pinFile, unpinFile, pinnedFiles, isDockTop, isAutoHide, setDockTop, setAutoHide, setExpanded, openTodoPanel, dockEdge, setDockEdge } from './mini'
+import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop, pinFile, unpinFile, pinnedFiles, isDockTop, isAutoHide, setDockTop, setAutoHide, setExpanded, openTodoPanel, dockEdge, setDockEdge, isPinOpen, setPinOpen, userMoved } from './mini'
 import { trayInfo } from './tray'
 import { readPreview } from './preview'
 import { readDirLive } from './scanner'
@@ -1031,6 +1031,41 @@ export function registerIpc(ctx: Ctx): void {
   /** 鼠标进入/离开时展开收起 */
   ipcMain.handle('mini:setExpanded', (_e, key: unknown, expanded: unknown) => {
     setExpanded(typeof key === 'string' ? key : '', expanded === true)
+    return true
+  })
+
+  /** 钉住 = 不自动收起（和「总在最上方」是两件事） */
+  /**
+   * 自己实现拖动：渲染进程算好屏幕坐标，这里只负责挪窗口。
+   *
+   * 为什么不用 -webkit-app-region: drag？
+   * 那个区域在 Windows 上会被系统接管，**鼠标事件不会传给渲染进程**，
+   * 于是「任意位置右键出菜单」就失效了（用户反馈右键只有顶部有效，就是它）。
+   * 自己拖动两边都能满足：哪里都能拖，哪里都能右键。
+   */
+  /** 读窗口当前位置（自己实现拖动时要算偏移） */
+  ipcMain.handle('mini:pos', (_e, key: unknown) => {
+    const k = typeof key === 'string' ? key : ''
+    const w = getMiniWindow(k)
+    if (!w || w.isDestroyed()) return null
+    const b = w.getBounds()
+    return { x: b.x, y: b.y, width: b.width, height: b.height }
+  })
+
+  ipcMain.handle('mini:moveTo', (_e, key: unknown, x: unknown, y: unknown) => {
+    const k = typeof key === 'string' ? key : ''
+    const w = getMiniWindow(k)
+    if (!w || w.isDestroyed()) return false
+    if (typeof x !== 'number' || typeof y !== 'number') return false
+    w.setPosition(Math.round(x), Math.round(y))
+    // 记住位置 + 解除贴靠（程序化 setPosition 不触发 moved，只能在这里做）
+    userMoved(db, k, x, y)
+    return true
+  })
+
+  ipcMain.handle('mini:pinOpen', (_e, key: unknown) => isPinOpen(db, typeof key === 'string' ? key : ''))
+  ipcMain.handle('mini:setPinOpen', (_e, key: unknown, on: unknown) => {
+    setPinOpen(db, typeof key === 'string' ? key : '', on === true)
     return true
   })
 
