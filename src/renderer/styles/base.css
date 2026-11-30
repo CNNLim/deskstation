@@ -283,10 +283,13 @@ input {
   padding: 0;
   justify-content: center;
   color: var(--text-2);
+  /* 纯图标按钮不能被 flex 压扁：没有这条，窄窗口下它会被挤成一条竖线 */
+  flex-shrink: 0;
 }
 .btn--icon.btn--sm {
   width: 26px;
   height: 26px;
+  flex-shrink: 0;
 }
 .btn--icon:hover:not(:disabled) {
   color: var(--text);

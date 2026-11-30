@@ -91,7 +91,11 @@ check('右栏不再叫「搬运账本」', !rightTitle.includes('搬运账本'),
 
 // 3) 两个方向的说明都在
 const hints = await page.evaluate(() => document.body.innerText)
-check('左栏有「勾选 → 整理」的说明', hints.includes('勾选 → 整理'), '')
+check(
+  '左栏用主按钮表达「勾选 → 整理」（原来的小字提示已去掉，避免窄窗口被截断）',
+  /整理勾选的\s*\d+\s*个/.test(hints),
+  hints.match(/整理勾选的\s*\d+\s*个/)?.[0] ?? '',
+)
 check('右栏有「就搬回原位置」的说明', hints.includes('就搬回原位置'), '')
 
 // 4) 整理桌面 → 右栏出现记录

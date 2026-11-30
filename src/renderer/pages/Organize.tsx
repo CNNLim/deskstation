@@ -518,96 +518,129 @@ export default function Organize({ onToast }: Props): JSX.Element {
           borderRight: '1px solid var(--stroke)',
         }}
       >
+        {/*
+          顶栏布局：分两段，窄了就整体换行。
+
+          原来是一条 flex 单行，把所有东西（标题、计数、方向提示、排序、
+          全选/全不选/反选/刷新、整理按钮）都挤在一行。
+          窗口一窄就全糊在一起：标题被拆成两行、计数换行、
+          提示被截成「勾选 → 整…」，非常难看。
+
+          现在：
+            · 左边一组只放「标题 + 计数」，不参与挤压
+            · 右边一组放所有操作，flexWrap 允许整体掉到第二行
+            · 去掉那句「勾选 → 整理」提示 —— 主按钮已经写着「整理勾选的 N 个」，
+              留着只是占地方、还会被截断
+        */}
         <header
           style={{
             display: 'flex',
+            flexWrap: 'wrap',
             alignItems: 'center',
             gap: 8,
+            rowGap: 8,
             padding: '10px 14px',
             borderBottom: '1px solid var(--stroke)',
           }}
         >
-          <strong className="panel-title" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
-            {(locs.find((l) => l.id === activeLoc)?.name ?? '桌面') + ' 里现在有什么'}
-          </strong>
-          <span className="panel-count">
-            共 {cands.length} 项 · 已勾选 {picked.length} 项
-          </span>
-          {/* 一句话说清方向：左边勾选 → 收进收纳箱；右边还原 → 拿回来 */}
-          <span
-            style={{
-              fontSize: 11,
-              color: 'var(--text-3)',
-              marginLeft: 2,
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
-          >
-            勾选 → 整理
-          </span>
-          <div style={{ flex: 1 }} />
-          {/* 排序：只在每个类别内部生效，类别分组不会被拆开 */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <span style={{ fontSize: 11, color: 'var(--text-3)' }}>排序</span>
-            <select
-              className="field"
-              value={sortKey + (sortDesc ? ':desc' : ':asc')}
-              onChange={(e) => {
-                const [k, dir] = e.target.value.split(':')
-                sortTouched.current = true
-                setSortKey(k as 'name' | 'mtime' | 'size' | 'type')
-                setSortDesc(dir === 'desc')
-              }}
-              aria-label="排序方式"
-              style={{ fontSize: 11.5, padding: '3px 6px', width: 132 }}
-            >
-              <option value="name:asc">名称 A → Z</option>
-              <option value="name:desc">名称 Z → A</option>
-              <option value="mtime:desc">修改时间 新 → 旧</option>
-              <option value="mtime:asc">修改时间 旧 → 新</option>
-              <option value="size:desc">大小 大 → 小</option>
-              <option value="size:asc">大小 小 → 大</option>
-              <option value="type:asc">类型</option>
-            </select>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0, flex: '0 1 auto' }}>
+            <strong className="panel-title" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+              {(locs.find((l) => l.id === activeLoc)?.name ?? '桌面') + ' 里现在有什么'}
+            </strong>
+            <span className="panel-count" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+              共 {cands.length} 项 · 已勾选 {picked.length} 项
+            </span>
           </div>
-          <button
-            className="btn btn--sm"
-            onClick={() => setSelected(new Set(cands.filter((c) => c.decision === 'move').map((c) => c.path)))}
-            disabled={busy || loading}
-            title="勾选所有可整理的项目"
-          >
-            <IconCheckAll size={14} className="icon icon--sm" />
-            全选
-          </button>
-          <button
-            className="btn btn--sm"
-            onClick={() => setSelected(new Set())}
-            disabled={busy || loading || picked.length === 0}
-            title="一个都不勾"
-          >
-            <IconSquare size={14} className="icon icon--sm" />
-            全不选
-          </button>
-          <button
-            className="btn btn--sm"
-            onClick={() => {
-              const all = cands.map((c) => c.path)
-              const cur = new Set(selected)
-              setSelected(cur.size === all.length ? new Set() : new Set(all))
+
+          {/* 操作区：窄了整体换到下一行，而不是把每个按钮压扁 */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              flexWrap: 'wrap',
+              rowGap: 6,
+              marginLeft: 'auto',
+              justifyContent: 'flex-end',
             }}
-            disabled={busy || loading || cands.length === 0}
-            title="把勾选状态反过来（保留的也能勾上一起整理）"
           >
-            <IconSwap size={14} className="icon icon--sm" />
-            反选
-          </button>
-          <button className="btn btn--sm btn--icon" onClick={() => void load()} disabled={busy || loading} title="重新检查">
-            <IconRefresh size={14} className="icon icon--sm" />
-          </button>
-          <button className="btn btn--primary" onClick={() => void doApply()} disabled={busy || picked.length === 0}>
-            {busy ? '正在搬…' : `整理勾选的 ${picked.length} 个`}
-          </button>
+            {/* 排序：只在每个类别内部生效，类别分组不会被拆开 */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+              <span style={{ fontSize: 11, color: 'var(--text-3)', whiteSpace: 'nowrap' }}>排序</span>
+              <select
+                className="field"
+                value={sortKey + (sortDesc ? ':desc' : ':asc')}
+                onChange={(e) => {
+                  const [k, dir] = e.target.value.split(':')
+                  sortTouched.current = true
+                  setSortKey(k as 'name' | 'mtime' | 'size' | 'type')
+                  setSortDesc(dir === 'desc')
+                }}
+                aria-label="排序方式"
+                style={{ fontSize: 11.5, padding: '3px 6px', width: 126 }}
+              >
+                <option value="name:asc">名称 A → Z</option>
+                <option value="name:desc">名称 Z → A</option>
+                <option value="mtime:desc">修改时间 新 → 旧</option>
+                <option value="mtime:asc">修改时间 旧 → 新</option>
+                <option value="size:desc">大小 大 → 小</option>
+                <option value="size:asc">大小 小 → 大</option>
+                <option value="type:asc">类型</option>
+              </select>
+            </div>
+
+            {/* 勾选相关：四个按钮绑在一起换行，不会拆散 */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+              <button
+                className="btn btn--sm"
+                onClick={() => setSelected(new Set(cands.filter((c) => c.decision === 'move').map((c) => c.path)))}
+                disabled={busy || loading}
+                title="勾选所有可整理的项目"
+              >
+                <IconCheckAll size={14} className="icon icon--sm" />
+                全选
+              </button>
+              <button
+                className="btn btn--sm"
+                onClick={() => setSelected(new Set())}
+                disabled={busy || loading || picked.length === 0}
+                title="一个都不勾"
+              >
+                <IconSquare size={14} className="icon icon--sm" />
+                全不选
+              </button>
+              <button
+                className="btn btn--sm"
+                onClick={() => {
+                  const all = cands.map((c) => c.path)
+                  const cur = new Set(selected)
+                  setSelected(cur.size === all.length ? new Set() : new Set(all))
+                }}
+                disabled={busy || loading || cands.length === 0}
+                title="把勾选状态反过来（保留的也能勾上一起整理）"
+              >
+                <IconSwap size={14} className="icon icon--sm" />
+                反选
+              </button>
+              <button
+                className="btn btn--sm btn--icon"
+                onClick={() => void load()}
+                disabled={busy || loading}
+                title="重新检查"
+              >
+                <IconRefresh size={14} className="icon icon--sm" />
+              </button>
+            </div>
+
+            <button
+              className="btn btn--primary"
+              onClick={() => void doApply()}
+              disabled={busy || picked.length === 0}
+              style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+            >
+              {busy ? '正在搬…' : `整理勾选的 ${picked.length} 个`}
+            </button>
+          </div>
         </header>
 
         <div style={{ flex: 1, overflowY: 'auto', padding: 8 }}>
