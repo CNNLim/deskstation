@@ -147,6 +147,12 @@ const api = {
     files: () => ipcRenderer.invoke('mini:files'),
     dock: (key?: string) => ipcRenderer.invoke('mini:dock', key ?? ''),
     setDock: (key: string, on: boolean) => ipcRenderer.invoke('mini:setDock', key, on),
+    setDockEdge: (key: string, edge: string) => ipcRenderer.invoke('mini:setDockEdge', key, edge),
+    onDockState: (cb: (s: { edge: string; autoHide: boolean; expanded: boolean }) => void) => {
+      const h = (_e: unknown, s: { edge: string; autoHide: boolean; expanded: boolean }): void => cb(s)
+      ipcRenderer.on('mini:dockState', h)
+      return () => ipcRenderer.removeListener('mini:dockState', h)
+    },
     setAutoHide: (key: string, on: boolean) => ipcRenderer.invoke('mini:setAutoHide', key, on),
     setExpanded: (key: string, expanded: boolean) =>
       ipcRenderer.invoke('mini:setExpanded', key, expanded),

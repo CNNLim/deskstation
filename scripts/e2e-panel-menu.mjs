@@ -107,11 +107,23 @@ const mainVisible = await app.evaluate(({ BrowserWindow }) => {
 check('点菜单能打开主界面', mainVisible !== false, `visible=${mainVisible}`)
 
 // 关闭这个小窗（点完窗口就被销毁，后面不能再操作 panel 页面，改用主窗口等待）
+// 上一步打开了主界面，主窗口会抢到前台；这里先把文件夹小窗重新提到前面，
+// 否则右键事件可能落不到它身上（测试时序问题，不是产品问题）
 await panel.keyboard.press('Escape')
-await panel.waitForTimeout(250)
+await panel.waitForTimeout(300)
+await app.evaluate(({ BrowserWindow }) => {
+  const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('folder='))
+  if (w) {
+    w.showInactive()
+    w.moveTop()
+  }
+})
+await panel.waitForTimeout(500)
 await panel.locator('.mini-list').click({ button: 'right' })
-await panel.waitForTimeout(400)
-await panel.getByRole('menuitem', { name: '关闭这个小窗' }).click()
+// 等菜单真的出来再点，避免菜单还没渲染就找
+await panel.waitForSelector('[role="menu"]', { timeout: 8000 }).catch(() => {})
+await panel.waitForTimeout(300)
+await panel.getByRole('menuitem', { name: '关闭这个小窗' }).click({ timeout: 10000 })
 await main.waitForTimeout(1500)
 const stillOpen = app.windows().filter((w) => w.url().includes('folder=')).length
 check('关闭后窗口消失', stillOpen === 0, `剩余 ${stillOpen}`)

@@ -223,8 +223,10 @@ export type Api = {
     pinFile: (file: string) => Promise<{ ok: boolean; error?: string }>
     unpinFile: (file: string) => Promise<{ ok: boolean }>
     files: () => Promise<string[]>
-    dock: (key?: string) => Promise<{ dock: boolean; autoHide: boolean }>
+    dock: (key?: string) => Promise<{ dock: boolean; edge: string; autoHide: boolean }>
     setDock: (key: string, on: boolean) => Promise<boolean>
+    setDockEdge: (key: string, edge: 'top' | 'bottom' | 'left' | 'right' | 'none') => Promise<boolean>
+    onDockState: (cb: (s: { edge: string; autoHide: boolean; expanded: boolean }) => void) => () => void
     setAutoHide: (key: string, on: boolean) => Promise<boolean>
     setExpanded: (key: string, expanded: boolean) => Promise<boolean>
     show: (key?: string) => Promise<{ ok: boolean }>

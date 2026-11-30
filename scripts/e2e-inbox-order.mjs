@@ -8,11 +8,11 @@
 import { _electron as electron } from 'playwright'
 import { writeFileSync, mkdirSync, rmSync, existsSync, copyFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { check, finish } from './lib/check.mjs'
 import { inboxPath, dbPath } from './lib/paths.mjs'
 import { waitUiReady } from './lib/wait.mjs'
 import { DatabaseSync } from 'node:sqlite'
-import { execFileSync } from 'node:child_process'
 
 // 安全闸门：会往收纳箱写测试文件，必须有隔离目录
 if (!process.env.DESKSTATION_DATA) {
@@ -73,7 +73,28 @@ console.log('[setup] 造文件:', made.length, '| 软件lnk:', okSoft, '| 游戏
 }
 
 const launch = async () => {
-  const app = await electron.launch({
+  /**
+ * 把鼠标挪到桌面中下部。
+ * 这套用例里有拖动操作，如果上一套测试把光标留在了某个小窗上，
+ * 拖动起点会被干扰（串跑时偶发失败，单独跑必过）。
+ */
+const parkMouse = () => {
+  try {
+    const ps = `
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public class Pk { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); }
+"@
+[Pk]::SetCursorPos(960, 800)
+`
+    execFileSync('powershell.exe', ['-NoProfile', '-Command', ps], { stdio: 'ignore' })
+  } catch {
+    /* 挪不动就算了 */
+  }
+}
+parkMouse()
+
+const app = await electron.launch({
     args: ['.'],
     cwd: process.cwd(),
     env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined },

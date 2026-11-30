@@ -89,41 +89,67 @@ function ensureOnScreen(
   return inX && inY ? { x, y } : defaultPos(h, offsetIndex, width)
 }
 
-/** 这个面板是否「贴顶停靠」 */
-export function isDockTop(db: Db, key: string): boolean {
-  return getSetting(db, 'miniDock:' + key) === '1'
-}
-
 /** 这个面板是否「悬停自动展开 / 离开自动收起」 */
 export function isAutoHide(db: Db, key: string): boolean {
   return getSetting(db, 'miniAutoHide:' + key) === '1'
 }
 
-/** 当前是否已展开（贴顶 + 自动收起时才需要区分） */
+/** 当前是否已展开（贴靠 + 自动收起时才需要区分） */
 const expandedState = new Map<string, boolean>()
+/** 每个面板的悬停监听定时器 */
+const hoverTimers = new Map<string, NodeJS.Timeout>()
+
+/**
+ * 贴靠屏幕的哪一条边。
+ *
+ * 之前写死成「屏幕正上方居中」是错的：用户想贴哪儿就该能贴哪儿。
+ * 现在支持四条边，并且**沿边方向的位置保留用户自己拖到的坐标**，
+ * 不再强行居中。
+ */
+export type DockEdge = 'none' | 'top' | 'bottom' | 'left' | 'right'
+
+function normalizeEdge(v: string | null | undefined): DockEdge {
+  return v === 'top' || v === 'bottom' || v === 'left' || v === 'right' ? v : 'none'
+}
+
+/** 这个面板贴在哪条边（兼容旧值 '1' = top） */
+export function dockEdge(db: Db, key: string): DockEdge {
+  const raw = getSetting(db, 'miniDock:' + key)
+  if (raw === '1') return 'top'
+  return normalizeEdge(raw)
+}
+
+/** 旧接口：只判断「有没有贴靠」 */
+export function isDockTop(db: Db, key: string): boolean {
+  return dockEdge(db, key) !== 'none'
+}
+
+function anchorOf(db: Db, key: string, w: number, h: number): { x: number; y: number } {
+  return readPos(db, key) ?? defaultPos(h, 0, w)
+}
 
 /**
  * 按设置把窗口几何摆好。
  *
- * 贴顶模式下窗口吸在屏幕最上沿、水平居中；
- * 开了自动收起就只露出 DOCK_STRIP 那么高的一条，
- * 鼠标移上去再由 setExpanded 展开。
+ * 收起时**不改变窗口尺寸**，而是把它整体往屏幕外挪，只露出靠边那一条。
+ * 为什么不用「把高度设成 10」：Windows 对窗口有最小高度限制
+ * （实测无论怎么设 minimumSize 或关掉 resizable，都会被夹到约 39px），
+ * 那样收起效果会变成一块 39px 的挡板。挪出屏幕是唯一可靠的做法。
  */
 export function applyDock(key: string): void {
   const w = getMiniWindow(key)
   if (!w || w.isDestroyed() || !stateCtx) return
   const area = screen.getPrimaryDisplay().workArea
-  const dock = isDockTop(stateCtx.db, key)
+  const edge = dockEdge(stateCtx.db, key)
   const autoHide = isAutoHide(stateCtx.db, key)
   const full = clampH(
     Number(getSetting(stateCtx.db, 'miniHeight:' + key) ?? getSetting(stateCtx.db, 'miniHeight') ?? 320),
   )
-  if (!dock) {
-    // 回到浮动模式：恢复完整高度，位置用记下的（没有就默认右下）
-    // 浮动模式必须用**用户自己保存的宽度**，不能套贴顶用的 DOCK_W，
-    // 否则用户拖过的宽度会被悄悄改掉（这个 bug 真的发生过）。
-    const savedW = clampW(Number(getSetting(stateCtx.db, 'miniWidth:' + key) ?? WIDTH))
-    const pos = readPos(stateCtx.db, key) ?? defaultPos(full, 0, savedW)
+  const width = clampW(Number(getSetting(stateCtx.db, 'miniWidth:' + key) ?? WIDTH))
+
+  if (edge === 'none') {
+    stopHoverWatch(key)
+    const pos = anchorOf(stateCtx.db, key, width, full)
     expandedState.set(key, true)
     try {
       w.setMinimumSize(MIN_W, MIN_H)
@@ -131,56 +157,157 @@ export function applyDock(key: string): void {
     } catch {
       /* 忽略 */
     }
-    w.setBounds({ x: pos.x, y: pos.y, width: savedW, height: full })
+    w.setBounds({ x: pos.x, y: pos.y, width, height: full })
+    notifyDockState(key)
     return
   }
+
   const expanded = autoHide ? (expandedState.get(key) ?? false) : true
   expandedState.set(key, expanded)
-  /**
-   * 收起时**不改变窗口高度**，而是把窗口整体往上移，只露出底部一条。
-   *
-   * 为什么不用「把高度设成 10」：Windows 对窗口有最小高度限制
-   * （实测无论怎么设 minimumSize / 关掉 resizable，都会被夹到约 39px），
-   * 收起效果就会变成一块 39px 的挡板。移到屏幕外只露一条是可靠做法。
-   */
-  const shift = expanded ? 0 : Math.max(0, full - DOCK_STRIP)
+
+  // 沿边方向保留用户自己的位置（只是夹回工作区内），不强行居中
+  const anchor = anchorOf(stateCtx.db, key, width, full)
+  const clampX = Math.max(area.x, Math.min(anchor.x, area.x + area.width - width))
+  const clampY = Math.max(area.y, Math.min(anchor.y, area.y + area.height - full))
+
+  const shiftV = expanded ? 0 : Math.max(0, full - DOCK_STRIP)
+  const shiftH = expanded ? 0 : Math.max(0, width - DOCK_STRIP)
+
+  let x = clampX
+  let y = clampY
+  if (edge === 'top') y = area.y - shiftV
+  else if (edge === 'bottom') y = area.y + area.height - full + shiftV
+  else if (edge === 'left') x = area.x - shiftH
+  else if (edge === 'right') x = area.x + area.width - width + shiftH
+
   try {
     w.setResizable(true)
     w.setMinimumSize(MIN_W, MIN_H)
   } catch {
     /* 个别平台不支持就算了 */
   }
-  w.setBounds({
-    x: Math.round(area.x + (area.width - DOCK_W) / 2),
-    y: Math.round(area.y) - shift,
-    width: DOCK_W,
-    height: full,
-  })
+  w.setBounds({ x: Math.round(x), y: Math.round(y), width, height: full })
   if (!w.isVisible()) w.showInactive()
+
+  // 自动收起时才需要盯鼠标；不自动收起就停掉监听，避免空转
+  if (autoHide) startHoverWatch(key)
+  else stopHoverWatch(key)
+  notifyDockState(key)
 }
 
-/** 设置/取消贴顶 */
-export function setDockTop(db: Db, key: string, on: boolean): void {
-  setSetting(db, 'miniDock:' + key, on ? '1' : '0')
-  // 取消贴顶时，把自动收起也关掉，避免留在 10px 高的怪状态
-  if (!on) {
+/** 把当前的贴靠状态推给界面（界面据此决定画不画那条细边、画在哪一侧） */
+function notifyDockState(key: string): void {
+  const w = getMiniWindow(key)
+  if (!w || w.isDestroyed() || !stateCtx) return
+  const edge = dockEdge(stateCtx.db, key)
+  const autoHide = isAutoHide(stateCtx.db, key)
+  const expanded = expandedState.get(key) ?? true
+  try {
+    w.webContents.send('mini:dockState', { edge, autoHide, expanded })
+  } catch {
+    /* 页面还没加载好，忽略 */
+  }
+}
+
+/**
+ * 主进程侧盯鼠标：**不再让界面来回发「我进来了/我出去了」**。
+ *
+ * 之前是前端 onMouseEnter 展开、onMouseLeave 收起，窗口一变高，
+ * 鼠标就处在「离开」的判定里 → 收起 → 又「进入」→ 展开，
+ * 于是疯狂来回刷新（用户看到的就是疯狂加载）。
+ * 现在由主进程按固定节拍读光标位置，进/出都有明确的滞回，绝不抖。
+ */
+function startHoverWatch(key: string): void {
+  if (hoverTimers.has(key)) return
+  const timer = setInterval(() => {
+    const w = getMiniWindow(key)
+    if (!w || w.isDestroyed() || !stateCtx) {
+      stopHoverWatch(key)
+      return
+    }
+    if (!w.isVisible()) return
+    const edge = dockEdge(stateCtx.db, key)
+    if (edge === 'none' || !isAutoHide(stateCtx.db, key)) {
+      stopHoverWatch(key)
+      return
+    }
+    let cur: { x: number; y: number }
+    try {
+      cur = screen.getCursorScreenPoint()
+    } catch {
+      return
+    }
+    const b = w.getBounds()
+    const expanded = expandedState.get(key) ?? false
+    // 收起态：只有露在屏幕内的那一条算「碰到」；留 2px 容差防止边缘抖动
+    // 展开态：整个窗口都算「在里面」，另外留一点余量，鼠标滑出边缘才收
+    const pad = 2
+    let inside: boolean
+    if (expanded) {
+      inside =
+        cur.x >= b.x - pad &&
+        cur.x <= b.x + b.width + pad &&
+        cur.y >= b.y - pad &&
+        cur.y <= b.y + b.height + pad
+    } else {
+      // 收起时窗口大部分在屏幕外，只判断可见那条
+      const strip = {
+        x: edge === 'left' ? b.x + b.width - DOCK_STRIP : b.x,
+        y: edge === 'top' ? b.y + b.height - DOCK_STRIP : b.y,
+        w: edge === 'left' || edge === 'right' ? DOCK_STRIP : b.width,
+        h: edge === 'top' || edge === 'bottom' ? DOCK_STRIP : b.height,
+      }
+      inside =
+        cur.x >= strip.x - pad &&
+        cur.x <= strip.x + strip.w + pad &&
+        cur.y >= strip.y - pad &&
+        cur.y <= strip.y + strip.h + pad
+    }
+    if (inside !== expanded) {
+      expandedState.set(key, inside)
+      applyDock(key)
+    }
+  }, 120)
+  hoverTimers.set(key, timer)
+}
+
+function stopHoverWatch(key: string): void {
+  const t = hoverTimers.get(key)
+  if (t) {
+    clearInterval(t)
+    hoverTimers.delete(key)
+  }
+}
+
+/** 设置贴靠边（'none' 取消贴靠） */
+export function setDockEdge(db: Db, key: string, edge: DockEdge): void {
+  const next = normalizeEdge(edge)
+  setSetting(db, 'miniDock:' + key, next)
+  if (next === 'none') {
+    // 取消贴靠时把自动收起也关掉，避免留在只剩一条的怪状态
     setSetting(db, 'miniAutoHide:' + key, '0')
     expandedState.set(key, true)
+    stopHoverWatch(key)
   }
   applyDock(key)
 }
 
-/** 设置/取消自动收起（只有贴顶时有意义） */
+/** 兼容旧接口：true = 贴到顶部，false = 取消 */
+export function setDockTop(db: Db, key: string, on: boolean): void {
+  setDockEdge(db, key, on ? 'top' : 'none')
+}
+
+/** 设置/取消自动收起（只有贴靠时有意义） */
 export function setAutoHide(db: Db, key: string, on: boolean): void {
   setSetting(db, 'miniAutoHide:' + key, on ? '1' : '0')
   expandedState.set(key, !on)
   applyDock(key)
 }
 
-/** 鼠标进入/离开时展开或收起（只在贴顶 + 自动收起时生效） */
+/** 展开/收起（保留给菜单「立刻收起」用；悬停由主进程自己判定） */
 export function setExpanded(key: string, expanded: boolean): void {
   if (!stateCtx) return
-  if (!isDockTop(stateCtx.db, key) || !isAutoHide(stateCtx.db, key)) return
+  if (dockEdge(stateCtx.db, key) === 'none' || !isAutoHide(stateCtx.db, key)) return
   if (expandedState.get(key) === expanded) return
   expandedState.set(key, expanded)
   applyDock(key)

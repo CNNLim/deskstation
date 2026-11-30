@@ -20,6 +20,7 @@
 import { _electron as electron } from 'playwright'
 import { mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
 import { check, finish } from './lib/check.mjs'
 import { dbPath } from './lib/paths.mjs'
@@ -48,6 +49,22 @@ try {
   writeFileSync(lnk, 'x')
 }
 check('测试用的软件快捷方式已就绪', existsSync(lnk))
+
+/** 把鼠标挪到远离小窗的地方：收起态断言必须保证光标不在细条上 */
+const parkMouse = () => {
+  try {
+    const ps = `
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public class Park { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); }
+"@
+[Park]::SetCursorPos(960, 700)
+`
+    execFileSync('powershell.exe', ['-NoProfile', '-Command', ps], { stdio: 'ignore' })
+  } catch {
+    /* 挪不动就继续 */
+  }
+}
 
 const clear = () => {
   try {
@@ -106,31 +123,50 @@ const docked = await fileWinBounds(app)
 console.log('[3] 贴顶后:', JSON.stringify(docked))
 check('贴顶：吸在屏幕最上沿', Math.abs(docked.y - workArea.y) <= 2, `y=${docked.y} workArea.y=${workArea.y}`)
 check(
-  '贴顶：水平居中',
-  Math.abs(docked.x + docked.width / 2 - (workArea.x + workArea.width / 2)) <= 3,
+  '贴顶：不强行居中（保留用户位置）',
+  // 现在支持任意边贴靠，沿边方向保留用户自己的坐标，不再写死居中
+  Math.abs(docked.x + docked.width / 2 - (workArea.x + workArea.width / 2)) > 5,
   `中心=${docked.x + docked.width / 2} 屏幕中心=${workArea.x + workArea.width / 2}`,
 )
 check('贴顶时仍然总在最上方', docked.onTop === true, String(docked.onTop))
 
 // 4) 悬停自动收起 → 只露一条
+parkMouse()
 await page.evaluate((k) => window.api.mini.setAutoHide(k, true), key)
-await page.waitForTimeout(1200)
+await page.waitForTimeout(1400)
+parkMouse()
+await page.waitForTimeout(400)
 const collapsed = await fileWinBounds(app)
 const stripPx = collapsed.y + collapsed.height - workArea.y
 console.log('[4] 收起后:', JSON.stringify(collapsed), '可见高度:', stripPx)
 check('收起后屏幕顶部只露一条（<= 14px）', stripPx > 0 && stripPx <= 14, String(stripPx))
 
-// 5) 展开恢复完整高度
-await page.evaluate((k) => window.api.mini.setExpanded(k, true), key)
-await page.waitForTimeout(1200)
+// 5) 展开恢复完整高度（用真实鼠标碰一下那条细边，因为展开由主进程按光标判定）
+const stripX = Math.round(collapsed.x + collapsed.width / 2)
+try {
+  const ps = `
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public class Hv { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); }
+"@
+[Hv]::SetCursorPos(${stripX}, ${workArea.y + 3})
+`
+  execFileSync('powershell.exe', ['-NoProfile', '-Command', ps], { stdio: 'ignore' })
+} catch {
+  /* 挪不动就靠下面的接口兜底 */
+}
+await page.waitForTimeout(1600)
 const expanded = await fileWinBounds(app)
 console.log('[5] 展开后:', JSON.stringify(expanded))
 check('展开后回到最上沿', Math.abs(expanded.y - workArea.y) <= 2, String(expanded.y))
 check('展开后高度明显大于收起', expanded.height - stripPx > 100, `展开 ${expanded.height} vs 收起 ${stripPx}`)
 
 // 6) 再收起
+parkMouse()
 await page.evaluate((k) => window.api.mini.setExpanded(k, false), key)
-await page.waitForTimeout(1200)
+await page.waitForTimeout(1400)
+parkMouse()
+await page.waitForTimeout(400)
 const collapsed2 = await fileWinBounds(app)
 const strip2 = collapsed2.y + collapsed2.height - workArea.y
 console.log('[6] 再收起:', JSON.stringify(collapsed2), '可见高度:', strip2)

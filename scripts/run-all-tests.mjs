@@ -77,6 +77,29 @@ function normalizeSeedDb(dbFile) {
   }
 }
 
+/**
+ * 把鼠标挪到屏幕中下部。
+ *
+ * 有几套用例用真实鼠标（拖动分栏、点小窗、验证悬停），
+ * 上一套留下的光标位置会影响下一套：比如光标恰好停在小窗的自动收起条上，
+ * 那套测试一开始窗口就是展开的，断言就崩了。
+ * 每套开始前归位一次，能把这类串扰降到最低。
+ */
+function parkCursor() {
+  try {
+    const ps = [
+      'Add-Type @"',
+      'using System; using System.Runtime.InteropServices;',
+      'public class DshPark { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); }',
+      '"@',
+      '[DshPark]::SetCursorPos(960, 800)',
+    ].join('\n')
+    spawnSync('powershell.exe', ['-NoProfile', '-Command', ps], { stdio: 'ignore' })
+  } catch {
+    /* 挪不动就算了 */
+  }
+}
+
 function seedDir() {
   // 复制前先确保没有应用在写这个库，否则可能拷到写了一半的文件
   killApp()
@@ -175,6 +198,7 @@ const SUITES = [
   'e2e-mini.mjs',
   'e2e-mini-ontop.mjs',
   'e2e-mini-dock-file.mjs',
+  'e2e-mini-dock-edge.mjs',
   'e2e-todo.mjs',
   'e2e-mini-appmenu.mjs',
   'e2e-mini-resize.mjs',
@@ -288,6 +312,7 @@ for (const suite of suites) {
   let attempts = 0
   for (let i = 1; i <= ATTEMPTS && !ok; i++) {
     attempts = i
+    parkCursor()
     killApp()
     const gone = await waitGone()
     if (!gone) {

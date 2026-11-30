@@ -12,7 +12,7 @@ import {
 import { detectHidden, forgetHidden } from './hidden'
 import { getIcons, forgetIconsIn } from './icons'
 import { listTodos, addTodo, setTodoDone, setTodoPriority, setTodoText, removeTodo, todoEnabled, setTodoEnabled } from './todo'
-import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop, pinFile, unpinFile, pinnedFiles, isDockTop, isAutoHide, setDockTop, setAutoHide, setExpanded, openTodoPanel } from './mini'
+import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop, pinFile, unpinFile, pinnedFiles, isDockTop, isAutoHide, setDockTop, setAutoHide, setExpanded, openTodoPanel, dockEdge, setDockEdge } from './mini'
 import { trayInfo } from './tray'
 import { readPreview } from './preview'
 import { readDirLive } from './scanner'
@@ -994,7 +994,15 @@ export function registerIpc(ctx: Ctx): void {
   /** 贴顶 / 自动收起 */
   ipcMain.handle('mini:dock', (_e, key: unknown) => {
     const k = typeof key === 'string' ? key : ''
-    return { dock: isDockTop(db, k), autoHide: isAutoHide(db, k) }
+    const edge = dockEdge(db, k)
+    return { dock: edge !== 'none', edge, autoHide: isAutoHide(db, k) }
+  })
+  /** 贴靠到任意一条边（top/bottom/left/right/none） */
+  ipcMain.handle('mini:setDockEdge', (_e, key: unknown, edge: unknown) => {
+    const k = typeof key === 'string' ? key : ''
+    const e = typeof edge === 'string' ? edge : 'none'
+    setDockEdge(db, k, (['top', 'bottom', 'left', 'right'].includes(e) ? e : 'none') as 'top' | 'bottom' | 'left' | 'right' | 'none')
+    return true
   })
   ipcMain.handle('mini:setDock', (_e, key: unknown, on: unknown) => {
     setDockTop(db, typeof key === 'string' ? key : '', on === true)

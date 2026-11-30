@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { FileRow } from '../shared/types'
 import FileIcon from './components/FileIcon'
@@ -38,12 +38,19 @@ export default function Mini(): JSX.Element {
   const [ready, setReady] = useState(false)
   const [err, setErr] = useState('')
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  // 右键菜单的二级页：贴靠位置放进去，菜单才不会被小窗截断
+  const [menuPage, setMenuPage] = useState<'root' | 'dock'>('root')
+  // 菜单实测高度与最终位置：先渲染，再按真实高度把菜单夹进窗口
+  const menuRef = useRef<HTMLDivElement>(null)
+  const [menuPos, setMenuPos] = useState<{ left: number; top: number } | null>(null)
   // 底部软件图标自己的右键菜单
   const [appMenu, setAppMenu] = useState<{ x: number; y: number; app: FileRow } | null>(null)
   // 「总在最上方」当前状态（右键菜单里切换）
   const [onTop, setOnTop] = useState(true)
   // 贴顶停靠 + 悬停自动收起
   const [dock, setDock] = useState(false)
+  // 贴靠在哪条边（none/top/bottom/left/right）
+  const [edge, setEdge] = useState<'none' | 'top' | 'bottom' | 'left' | 'right'>('none')
   const [autoHide, setAutoHide] = useState(false)
   const [expanded, setExpanded] = useState(true)
   // 文件小窗要显示的那个文件
@@ -74,11 +81,23 @@ export default function Mini(): JSX.Element {
   // 读贴顶 / 自动收起设置
   useEffect(() => {
     void window.api.mini.dock(key).then((d) => {
-      setDock(!!d?.dock)
+      const e = (d?.edge ?? 'none') as 'none' | 'top' | 'bottom' | 'left' | 'right'
+      setEdge(e)
+      setDock(e !== 'none')
       setAutoHide(!!d?.autoHide)
-      // 贴顶且自动收起时，初始是收起状态（只露一条）
-      setExpanded(!(d?.dock && d?.autoHide))
+      setExpanded(!(e !== 'none' && d?.autoHide))
     })
+    // 展开/收起由**主进程**按光标位置判定后推过来。
+    // 之前是前端 onMouseEnter/onMouseLeave 来回发 IPC，窗口一变高就触发「离开」，
+    // 收起后又「进入」，形成死循环，表现为疯狂刷新 —— 现在彻底交给主进程。
+    const off = window.api.mini.onDockState((s) => {
+      const e = (s?.edge ?? 'none') as 'none' | 'top' | 'bottom' | 'left' | 'right'
+      setEdge(e)
+      setDock(e !== 'none')
+      setAutoHide(!!s?.autoHide)
+      setExpanded(!!s?.expanded)
+    })
+    return off
   }, [key])
 
   // 文件小窗：读出这个文件的名称/图标
@@ -205,6 +224,27 @@ export default function Mini(): JSX.Element {
     return () => clearTimeout(t)
   }, [ready, userSized, key, fitNonce, todo])
 
+  /**
+   * 按菜单**真实高度**把它夹进窗口。
+   * 只按项数估算会出错（文件夹菜单 9 项、软件菜单 5 项，估少了菜单就溢出，
+   * 最下面那项点不到）。所以先渲染、再量、再挪。
+   */
+  useLayoutEffect(() => {
+    const el = menuRef.current
+    if (!el) {
+      setMenuPos(null)
+      return
+    }
+    const vh = window.innerHeight
+    const vw = window.innerWidth
+    const h = el.offsetHeight
+    const w = el.offsetWidth
+    const anchor = menu ?? { x: 8, y: 8 }
+    const left = Math.max(4, Math.min(anchor.x, vw - w - 4))
+    const top = Math.max(4, Math.min(anchor.y, Math.max(4, vh - h - 4)))
+    setMenuPos({ left, top })
+  }, [menu, menuPage, appMenu])
+
   const openItem = async (f: FileRow): Promise<void> => {
     setErr('')
     if (f.isDir) {
@@ -243,7 +283,13 @@ export default function Mini(): JSX.Element {
   const folderName = folder.split('\\').filter(Boolean).slice(-1)[0] || folder
 
   // 顶部右键菜单：不放底栏，调整项都收在这里（统一走 useDismissMenu）
-  useDismissMenu(menu, useCallback(() => setMenu(null), []))
+  useDismissMenu(
+    menu,
+    useCallback(() => {
+      setMenu(null)
+      setMenuPage('root')
+    }, []),
+  )
   useDismissMenu(appMenu, useCallback(() => setAppMenu(null), []))
 
   // 每次打开菜单都重新读一次，保证显示的是真实状态
@@ -252,13 +298,20 @@ export default function Mini(): JSX.Element {
     void window.api.mini.onTop(key).then((v) => setOnTop(!!v))
   }, [menu, key])
 
-  const menuItem = (label: string, onClick: () => void): JSX.Element => (
+  /**
+   * 菜单项。
+   * keepOpen=true 时点完不关菜单 —— 二级页（贴靠位置）要靠它，
+   * 否则一点就把菜单关掉，根本进不去第二级。
+   */
+  const menuItem = (label: string, onClick: () => void, keepOpen = false): JSX.Element => (
     <button
       role="menuitem"
       onClick={(e) => {
         e.stopPropagation()
-        setMenu(null)
-        setAppMenu(null)
+        if (!keepOpen) {
+          setMenu(null)
+          setAppMenu(null)
+        }
         onClick()
       }}
       style={{
@@ -287,32 +340,37 @@ export default function Mini(): JSX.Element {
    * 用 onMouseEnter 通知主进程把窗口变高（窗口一变高，下面完整界面就出来了）。
    */
   if (dock && autoHide && !expanded) {
+    /**
+     * 收起态：窗口已经被主进程挪到屏幕外，只露出靠边的一条。
+     * 这里只负责把那条画出来（位置跟着 edge 走），**不监听鼠标**——
+     * 展开与否完全由主进程按光标位置判定，避免来回抖动。
+     */
+    const vertical = edge === 'left' || edge === 'right'
     return (
       <div
         className="mini-dock-strip"
-        onMouseEnter={() => {
-          setExpanded(true)
-          void window.api.mini.setExpanded(key, true)
-        }}
-        title="鼠标移上来展开"
+        title="鼠标移到这条上会自动展开"
         style={{
-          // 收起时主进程把窗口往上移，只露「底部」这一条，所以细条画在 bottom
           position: 'fixed',
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: 10,
+          ...(vertical
+            ? { top: 0, bottom: 0, [edge === 'left' ? 'right' : 'left']: 0, width: 10 }
+            : { left: 0, right: 0, [edge === 'top' ? 'bottom' : 'top']: 0, height: 10 }),
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          gap: 6,
           cursor: 'pointer',
           background: 'var(--mini-bg, rgba(28,28,30,0.92))',
-          borderBottom: '1px solid var(--mini-stroke, rgba(255,255,255,0.14))',
-          borderRadius: '0 0 9px 9px',
+          border: '1px solid var(--mini-stroke, rgba(255,255,255,0.14))',
+          borderRadius: 8,
         }}
       >
-        <span style={{ width: 34, height: 3, borderRadius: 2, background: 'var(--text-3, #8e8e93)' }} />
+        <span
+          style={
+            vertical
+              ? { width: 3, height: 34, borderRadius: 2, background: 'var(--text-3, #8e8e93)' }
+              : { width: 34, height: 3, borderRadius: 2, background: 'var(--text-3, #8e8e93)' }
+          }
+        />
       </div>
     )
   }
@@ -327,12 +385,6 @@ export default function Mini(): JSX.Element {
         ref={todoShellRef}
         className="mini-shell"
         style={{ height: 'auto' }}
-        onMouseLeave={() => {
-          if (dock && autoHide && !menu) {
-            setExpanded(false)
-            void window.api.mini.setExpanded(key, false)
-          }
-        }}
       >
         <TodoPanel
           onToast={(m) => setErr(m)}
@@ -341,23 +393,22 @@ export default function Mini(): JSX.Element {
         {menu &&
           createPortal(
             (() => {
-              const itemCount = 5
-              const estH = itemCount * 29 + 8
               const vh = window.innerHeight
               const vw = window.innerWidth
               return (
                 <div
+                  ref={menuRef}
                   role="menu"
                   onClick={(e) => e.stopPropagation()}
                   onMouseDown={(e) => e.stopPropagation()}
                   onContextMenu={(e) => e.preventDefault()}
                   style={{
                     position: 'fixed',
-                    left: Math.max(4, Math.min(menu.x, vw - 176)),
-                    top: Math.max(4, Math.min(menu.y, Math.max(4, vh - estH - 4))),
+                    left: menuPos?.left ?? Math.max(4, Math.min(menu.x, vw - 176)),
+                    top: menuPos?.top ?? Math.max(4, Math.min(menu.y, vh - 60)),
                     zIndex: 9999,
                     minWidth: 168,
-                    maxHeight: vh - 8,
+                    maxHeight: vh - 10,
                     overflowY: 'auto',
                     padding: 4,
                     borderRadius: 8,
@@ -367,33 +418,48 @@ export default function Mini(): JSX.Element {
                     boxShadow: '0 6px 24px rgba(0,0,0,0.35)',
                   }}
                 >
-                  {menuItem(
-                    (onTop ? '✓ ' : '') + '总在最上方（不被其他窗口盖住）',
-                    () => {
-                      const next = !onTop
-                      setOnTop(next)
-                      void window.api.mini.setOnTop(key, next)
-                    },
+                  {menuPage === 'root' ? (
+                    <>
+                      {menuItem((onTop ? '✓ ' : '') + '总在最上方', () => {
+                        const next = !onTop
+                        setOnTop(next)
+                        void window.api.mini.setOnTop(key, next)
+                      })}
+                      {menuItem('贴靠屏幕边缘 ›', () => setMenuPage('dock'), true)}
+                      {edge !== 'none' &&
+                        menuItem((autoHide ? '✓ ' : '') + '悬停自动收起', () => {
+                          const next = !autoHide
+                          setAutoHide(next)
+                          setExpanded(!next)
+                          void window.api.mini.setAutoHide(key, next)
+                        })}
+                      {menuItem('位置复位', () => void window.api.mini.resetPos(key))}
+                      {menuItem('收起待办', () => void window.api.mini.hide(key))}
+                    </>
+                  ) : (
+                    <>
+                      {(['top', 'bottom', 'left', 'right'] as const).map((e) =>
+                        menuItem(
+                          (edge === e ? '✓ ' : '') +
+                            ({ top: '顶部', bottom: '底部', left: '左侧', right: '右侧' } as const)[e],
+                          () => {
+                            setEdge(e)
+                            setDock(true)
+                            setMenuPage('root')
+                            void window.api.mini.setDockEdge(key, e)
+                          },
+                        ),
+                      )}
+                      {menuItem((edge === 'none' ? '✓ ' : '') + '不贴靠', () => {
+                        setEdge('none')
+                        setDock(false)
+                        setAutoHide(false)
+                        setMenuPage('root')
+                        void window.api.mini.setDockEdge(key, 'none')
+                      })}
+                      {menuItem('‹ 返回', () => setMenuPage('root'), true)}
+                    </>
                   )}
-                  {menuItem(
-                    (dock ? '✓ ' : '') + '贴顶停靠（吸在屏幕最上沿）',
-                    () => {
-                      const next = !dock
-                      setDock(next)
-                      if (!next) setAutoHide(false)
-                      setExpanded(!next ? true : !autoHide)
-                      void window.api.mini.setDock(key, next)
-                    },
-                  )}
-                  {dock &&
-                    menuItem((autoHide ? '✓ ' : '') + '悬停自动收起（留一条细边）', () => {
-                      const next = !autoHide
-                      setAutoHide(next)
-                      setExpanded(!next)
-                      void window.api.mini.setAutoHide(key, next)
-                    })}
-                  {menuItem('位置复位', () => void window.api.mini.resetPos(key))}
-                  {menuItem('收起待办', () => void window.api.mini.hide(key))}
                 </div>
               )
             })(),
@@ -412,12 +478,6 @@ export default function Mini(): JSX.Element {
     return (
       <div
         className="mini-shell"
-        onMouseLeave={() => {
-          if (dock && autoHide && !menu) {
-            setExpanded(false)
-            void window.api.mini.setExpanded(key, false)
-          }
-        }}
       >
         <div
           className="mini-drag"
@@ -487,13 +547,6 @@ export default function Mini(): JSX.Element {
   return (
     <div
       className="mini-shell"
-      onMouseLeave={() => {
-        // 贴顶 + 自动收起：鼠标离开就收回细条
-        if (dock && autoHide && !menu) {
-          setExpanded(false)
-          void window.api.mini.setExpanded(key, false)
-        }
-      }}
     >
       <div
         className="mini-drag"
@@ -690,22 +743,22 @@ export default function Mini(): JSX.Element {
       {appMenu &&
         createPortal(
           (() => {
-            const estH = 3 * 29 + 8
             const vh = window.innerHeight
             const vw = window.innerWidth
             return (
               <div
+                ref={menuRef}
                 role="menu"
                 onClick={(e) => e.stopPropagation()}
                 onMouseDown={(e) => e.stopPropagation()}
                 onContextMenu={(e) => e.preventDefault()}
                 style={{
                   position: 'fixed',
-                  left: Math.max(4, Math.min(appMenu.x, vw - 176)),
-                  top: Math.max(4, Math.min(appMenu.y, Math.max(4, vh - estH - 4))),
+                  left: menuPos?.left ?? Math.max(4, Math.min(appMenu.x, vw - 176)),
+                  top: menuPos?.top ?? Math.max(4, Math.min(appMenu.y, vh - 60)),
                   zIndex: 9999,
                   minWidth: 168,
-                  maxHeight: vh - 8,
+                  maxHeight: vh - 10,
                   overflowY: 'auto',
                   padding: 4,
                   borderRadius: 8,
@@ -756,35 +809,24 @@ export default function Mini(): JSX.Element {
              * 最后一项就被挤出视口点不到了（真被这样坑过）。
              * 现在显式列出，加项时一眼能看到要同步改。
              */
-            const itemList = [
-              true, // 打开主界面
-              isFolderPanel, // 在资源管理器中打开
-              isFolderPanel, // 复制文件夹路径
-              isFolderPanel, // 取消钉住
-              true, // 大小适应内容
-              true, // 总在最上方
-              true, // 贴顶停靠
-              dock, // 悬停自动收起（只在贴顶时出现）
-              true, // 位置复位
-              true, // 关闭/收起
-            ]
-            const itemCount = itemList.filter(Boolean).length
-            const estH = itemCount * 29 + 8
+            // 菜单位置按**实测高度**夹进窗口（见 useLayoutEffect），
+            // 不再按项数估算 —— 估算少了菜单会溢出，最下面那项点不到
             const vh = window.innerHeight
             const vw = window.innerWidth
             return (
               <div
+                ref={menuRef}
                 role="menu"
                 onClick={(e) => e.stopPropagation()}
                 onMouseDown={(e) => e.stopPropagation()}
                 onContextMenu={(e) => e.preventDefault()}
                 style={{
                   position: 'fixed',
-                  left: Math.max(4, Math.min(menu.x, vw - 176)),
-                  top: Math.max(4, Math.min(menu.y, Math.max(4, vh - estH - 4))),
+                  left: menuPos?.left ?? Math.max(4, Math.min(menu.x, vw - 176)),
+                  top: menuPos?.top ?? Math.max(4, Math.min(menu.y, vh - 60)),
                   zIndex: 9999,
                   minWidth: 168,
-                  maxHeight: vh - 8,
+                  maxHeight: vh - 10,
                   overflowY: 'auto',
                   padding: 4,
                   borderRadius: 8,
@@ -794,6 +836,8 @@ export default function Mini(): JSX.Element {
                   boxShadow: '0 6px 24px rgba(0,0,0,0.35)',
                 }}
               >
+            {menuPage === 'root' ? (
+              <>
             {menuItem('打开主界面', () => void window.api.mini.openInMain(isFolderPanel ? folder : undefined))}
             {isFolderPanel && menuItem('在资源管理器中打开', () => void window.api.mini.reveal(folder))}
             {isFolderPanel && menuItem('复制文件夹路径', () => void window.api.copyText(folder))}
@@ -806,38 +850,48 @@ export default function Mini(): JSX.Element {
                 setFitNonce((n) => n + 1)
               })
             })}
-            {menuItem(
-              (onTop ? '✓ ' : '') + '总在最上方（不被其他窗口盖住）',
-              () => {
-                const next = !onTop
-                setOnTop(next)
-                void window.api.mini.setOnTop(key, next)
-              },
-            )}
-            {menuItem(
-              (dock ? '✓ ' : '') + '贴顶停靠（吸在屏幕最上沿）',
-              () => {
-                const next = !dock
-                setDock(next)
-                if (!next) setAutoHide(false)
-                setExpanded(!next ? true : !autoHide)
-                void window.api.mini.setDock(key, next)
-              },
-            )}
-            {dock &&
-              menuItem(
-                (autoHide ? '✓ ' : '') + '悬停自动收起（留一条细边）',
-                () => {
-                  const next = !autoHide
-                  setAutoHide(next)
-                  setExpanded(!next)
-                  void window.api.mini.setAutoHide(key, next)
-                },
-              )}
-            {menuItem('位置复位', () => void window.api.mini.resetPos(key))}
+                {menuItem((onTop ? '✓ ' : '') + '总在最上方', () => {
+                  const next = !onTop
+                  setOnTop(next)
+                  void window.api.mini.setOnTop(key, next)
+                })}
+                {menuItem('贴靠屏幕边缘 ›', () => setMenuPage('dock'), true)}
+                {edge !== 'none' &&
+                  menuItem((autoHide ? '✓ ' : '') + '悬停自动收起', () => {
+                    const next = !autoHide
+                    setAutoHide(next)
+                    setExpanded(!next)
+                    void window.api.mini.setAutoHide(key, next)
+                  })}
+                {menuItem('位置复位', () => void window.api.mini.resetPos(key))}
             {isFolderPanel
               ? menuItem('关闭这个小窗', () => void window.api.mini.close(folder))
               : menuItem('收起小窗', () => void window.api.mini.hide(key))}
+              </>
+            ) : (
+              <>
+                {(['top', 'bottom', 'left', 'right'] as const).map((e) =>
+                  menuItem(
+                    (edge === e ? '✓ ' : '') +
+                      ({ top: '顶部', bottom: '底部', left: '左侧', right: '右侧' } as const)[e],
+                    () => {
+                      setEdge(e)
+                      setDock(true)
+                      setMenuPage('root')
+                      void window.api.mini.setDockEdge(key, e)
+                    },
+                  ),
+                )}
+                {menuItem((edge === 'none' ? '✓ ' : '') + '不贴靠', () => {
+                  setEdge('none')
+                  setDock(false)
+                  setAutoHide(false)
+                  setMenuPage('root')
+                  void window.api.mini.setDockEdge(key, 'none')
+                })}
+                {menuItem('‹ 返回', () => setMenuPage('root'), true)}
+              </>
+            )}
               </div>
             )
           })(),
