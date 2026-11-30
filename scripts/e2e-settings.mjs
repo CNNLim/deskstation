@@ -125,7 +125,7 @@ console.log(
 )
 
 console.log('\n=== 判定 ===')
-check('左栏 5 个分类', navCount === 5, `${navCount}`)
+check('左栏 6 个分类（新增「小窗与待办」）', navCount === 6, `${navCount}`)
 check(
   '分类含 外观/索引/收纳/存储与卸载',
   ['外观', '索引', '收纳', '存储与卸载'].every((x) => JSON.stringify(navLabels).includes(x)),

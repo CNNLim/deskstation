@@ -9,7 +9,7 @@ import { fmtSize, useIndexState } from '../hooks'
 
 type Props = { onToast: (m: string) => void }
 
-type SectionId = 'appearance' | 'index' | 'organize' | 'storage' | 'about'
+type SectionId = 'appearance' | 'panels' | 'index' | 'organize' | 'storage' | 'about'
 
 const THEMES: { id: 'light' | 'dark' | 'system'; label: string }[] = [
   { id: 'light', label: '浅色' },
@@ -19,8 +19,9 @@ const THEMES: { id: 'light' | 'dark' | 'system'; label: string }[] = [
 
 const SECTIONS: { id: SectionId; label: string; desc: string }[] = [
   { id: 'appearance', label: '外观', desc: '主题、动效' },
-  { id: 'index', label: '索引', desc: '范围、速度、监测' },
+  { id: 'panels', label: '小窗与待办', desc: '桌面小窗、今日待办' },
   { id: 'organize', label: '收纳', desc: '影子 / 自动' },
+  { id: 'index', label: '索引', desc: '范围、速度、监测' },
   { id: 'storage', label: '存储与卸载', desc: '你的文件在哪' },
   { id: 'about', label: '关于与致谢', desc: '反馈、致谢、恢复默认' },
 ]
@@ -189,30 +190,6 @@ export default function Settings({ onToast }: Props): JSX.Element {
                     }}
                   />
                 </Row>
-                <Row
-                  label="桌面小窗"
-                  desc="常驻在屏幕右侧的小面板：搜文件、看最近动过、打开常用软件。Ctrl+Shift+D 随时显隐"
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <button
-                      className="btn"
-                      onClick={async () => {
-                        await window.api.settings.set('miniResetPos', true)
-                        onToast('小窗位置已复位到右侧中部')
-                      }}
-                      title="把被拖到屏幕外的小窗拉回默认位置"
-                    >
-                      位置复位
-                    </button>
-                    <Toggle
-                      on={s.miniEnabled}
-                      onChange={async (v) => {
-                        await window.api.settings.set('miniEnabled', v)
-                        setS({ ...s, miniEnabled: v })
-                      }}
-                    />
-                  </div>
-                </Row>
               </Group>
             </>
           )}
@@ -351,6 +328,60 @@ export default function Settings({ onToast }: Props): JSX.Element {
             </>
           )}
 
+          {section === 'panels' && (
+            <>
+              <Head
+                title="小窗与待办"
+                desc="常驻桌面的小面板：一个用来随手找文件、开软件，一个用来记今天要做的事"
+              />
+              <Group>
+                <Row
+                  label="桌面小窗"
+                  desc="随手找文件、看最近动过、打开常用软件。可贴靠屏幕任意一边，鼠标移开自动收成一条细边。Ctrl+Shift+D 随时显隐"
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <button
+                      className="btn"
+                      onClick={async () => {
+                        await window.api.settings.set('miniResetPos', true)
+                        onToast('小窗位置已复位到右侧中部')
+                      }}
+                      title="把被拖到屏幕外的小窗拉回默认位置"
+                    >
+                      位置复位
+                    </button>
+                    <Toggle
+                      on={s.miniEnabled}
+                      onChange={async (v) => {
+                        await window.api.settings.set('miniEnabled', v)
+                        setS({ ...s, miniEnabled: v })
+                      }}
+                    />
+                  </div>
+                </Row>
+                <Row
+                  label="今日待办小面板"
+                  desc="浮在桌面的待办清单：输入框回车即添加，左侧色点表示优先级（蓝=普通 / 橙=重要 / 红=紧急），同样可贴靠任意边、悬停自动收起"
+                >
+                  <button
+                    className="btn"
+                    onClick={async () => {
+                      const on = await window.api.todo.enabled()
+                      const next = await window.api.todo.setEnabled(!on)
+                      onToast(next ? '待办面板已开启（可在托盘里显示/隐藏）' : '待办面板已关闭')
+                    }}
+                  >
+                    显示 / 隐藏待办
+                  </button>
+                </Row>
+              </Group>
+              <div style={{ marginTop: 12, fontSize: 11.5, color: 'var(--text-3)', lineHeight: 1.7 }}>
+                两个面板都在右键菜单里调整：贴靠屏幕边缘（上下左右都行）、悬停自动收起（只剩一条细边）、
+                总在最上方。托盘里也能随时显示/隐藏。
+              </div>
+            </>
+          )}
+
           {section === 'organize' && (
             <>
               <Head title="收纳" desc="决定它会不会真的动手搬你的桌面文件" />
@@ -442,21 +473,6 @@ export default function Settings({ onToast }: Props): JSX.Element {
                   </Row>
                 ))}
 
-                <Row
-                  label="今日待办小面板"
-                  desc="一个浮在桌面的待办清单：输入框回车即添加，左侧色点表示优先级（蓝=普通 / 橙=重要 / 红=紧急），可贴顶停靠、悬停自动收起"
-                >
-                  <button
-                    className="btn"
-                    onClick={async () => {
-                      const on = await window.api.todo.enabled()
-                      const next = await window.api.todo.setEnabled(!on)
-                      onToast(next ? '待办面板已开启（可在托盘里显示/隐藏）' : '待办面板已关闭')
-                    }}
-                  >
-                    显示 / 隐藏待办
-                  </button>
-                </Row>
 
                 <Row
                   label="修复桌面图标显示"
@@ -473,17 +489,6 @@ export default function Settings({ onToast }: Props): JSX.Element {
                   </button>
                 </Row>
 
-                <Row label="备份收纳箱到桌面" desc="把当前收纳箱的全部内容复制一份到桌面，卸载前可留底">
-                  <button
-                    className="btn"
-                    onClick={async () => {
-                      const r = await window.api.inbox.backupToDesktop()
-                      onToast(r.ok ? '已备份到 ' + (r.path ?? '桌面') : (r.error ?? '备份失败'))
-                    }}
-                  >
-                    立即备份一份
-                  </button>
-                </Row>
               </Group>
 
             </>
@@ -509,6 +514,17 @@ export default function Settings({ onToast }: Props): JSX.Element {
                       </div>
                     ))}
                   </div>
+                </Row>
+                <Row label="备份收纳箱到桌面" desc="把当前收纳箱的全部内容复制一份到桌面，卸载前可留底">
+                  <button
+                    className="btn"
+                    onClick={async () => {
+                      const r = await window.api.inbox.backupToDesktop()
+                      onToast(r.ok ? '已备份到 ' + (r.path ?? '桌面') : (r.error ?? '备份失败'))
+                    }}
+                  >
+                    立即备份一份
+                  </button>
                 </Row>
               <Row label="卸载后会怎样" desc="删掉程序本体；你的文件、收纳箱、索引库都留在原处">
                 <div style={{ fontSize: 11.5, color: 'var(--text-2)', textAlign: 'right', lineHeight: 1.9 }}>

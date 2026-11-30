@@ -114,7 +114,7 @@ check('关于页有致谢', checks.hasAckTitle === true && checks.hasElectron ==
 check('关于页有隐私说明', checks.hasPrivacy === true)
 check('关于页有恢复默认设置', checks.hasReset === true)
 check('关于页显示版本号', checks.hasVersion === true)
-check('左栏 5 个分类', checks.navCount === 5, `${checks.navCount}`)
+check('左栏 6 个分类（新增「小窗与待办」）', checks.navCount === 6, `${checks.navCount}`)
 check('恢复默认需两步确认', armed === 1, `确认态按钮数=${armed}`)
 check('恢复后主题回到 system', after.theme === 'system', after.theme)
 check('恢复后视图回到 list', after.viewMode === 'list', after.viewMode)

@@ -216,6 +216,7 @@ const SUITES = [
   'e2e-rightclick-audit.mjs',
   'e2e-settings.mjs',
   'e2e-settings-rename.mjs',
+  'e2e-settings-ia.mjs',
   'e2e-settings-sep.mjs',
   'e2e-about.mjs',
   'e2e-user-remove.mjs',
