@@ -1444,12 +1444,12 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
             }}
           />
           <MenuItem label="复制路径" onClick={() => void copyPath(menu.item.path)} />
-          {/* 在收纳箱里看到的文件：可以就地还原回原位置，不用跑去收纳页翻账本 */}
-          {!menu.item.isDir && inInboxPath(menu.item.path) && (
+          {/* 在收纳箱里看到的东西（文件或文件夹）都能就地还原，不用跑去收纳页翻账本 */}
+          {inInboxPath(menu.item.path) && (
             <>
               <div style={{ height: 1, background: 'var(--stroke)', margin: '4px 6px' }} />
               <MenuItem
-                label="还原到原位置"
+                label={menu.item.isDir ? '把这个文件夹还原到原位置' : '还原到原位置'}
                 onClick={() => {
                   const target = menu.item.path
                   const nm = menu.item.name

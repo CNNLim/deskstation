@@ -32,6 +32,10 @@ mkdirSync(desktop, { recursive: true })
 for (const f of ['ZZTEST-甲.pdf', 'ZZTEST-乙.png', 'ZZTEST-丙.txt']) {
   writeFileSync(join(desktop, f), 'x')
 }
+// 再造一个带子目录的文件夹：验证「文件夹也能还原」且深层内容完整
+mkdirSync(join(desktop, 'ZZTEST-丁文件夹', '子目录'), { recursive: true })
+writeFileSync(join(desktop, 'ZZTEST-丁文件夹', 'inner.txt'), 'x')
+writeFileSync(join(desktop, 'ZZTEST-丁文件夹', '子目录', 'deep.txt'), 'x')
 
 const clear = () => {
   try {
@@ -60,20 +64,16 @@ const organized = await page.evaluate(async () => {
   return window.api.loc.organize('desktop', pick)
 })
 console.log('[setup] 收纳:', JSON.stringify(organized))
-check('三个文件已收纳', organized?.moved === 3, JSON.stringify(organized))
+check('三个文件 + 一个文件夹已收纳', organized?.moved === 4, JSON.stringify(organized))
 
 const paths = await page.evaluate(() => window.api.paths())
 const inboxFiles = () => {
   try {
     const out = []
-    const walk = (d) => {
-      for (const e of readdirSync(d, { withFileTypes: true })) {
-        const full = join(d, e.name)
-        if (e.isDirectory()) walk(full)
-        else if (e.name.startsWith('ZZTEST-')) out.push(full)
-      }
+    // 只数收纳箱**顶层**的 ZZTEST 项（文件夹算一个，不进去数里面的文件）
+    for (const e of readdirSync(paths.inbox, { withFileTypes: true })) {
+      if (e.name.startsWith('ZZTEST-')) out.push(join(paths.inbox, e.name))
     }
-    walk(paths.inbox)
     return out
   } catch {
     return []
@@ -81,7 +81,7 @@ const inboxFiles = () => {
 }
 const inInbox = inboxFiles()
 console.log('[setup] 收纳箱里的测试文件:', JSON.stringify(inInbox.map((p) => p.replace(paths.inbox, ''))))
-check('收纳箱里现在有 3 个', inInbox.length === 3, String(inInbox.length))
+check('收纳箱里现在有 4 个', inInbox.length === 4, String(inInbox.length))
 
 // 进浏览页 → 收纳箱
 await page.reload()
@@ -129,7 +129,33 @@ check('账本里这条已标记为已还原', !!rec?.undoneAt, JSON.stringify(re
 
 // 4) 其它两个不受影响
 const remaining = inboxFiles()
-check('其它两个仍在收纳箱里', remaining.length === 2, JSON.stringify(remaining.map((p) => p.replace(paths.inbox, ''))))
+check('其它三个仍在收纳箱里', remaining.length === 3, JSON.stringify(remaining.map((p) => p.replace(paths.inbox, ''))))
+
+// 4b) 文件夹也要能右键还原，且子目录内容完整
+await page.evaluate(() => {
+  const b = Array.from(document.querySelectorAll('aside button')).find((x) => (x.textContent ?? '').includes('收纳箱'))
+  b?.click()
+})
+await page.waitForTimeout(1500)
+await page.locator('.list-row', { hasText: 'ZZTEST-丁文件夹' }).first().click({ button: 'right' })
+await page.waitForTimeout(700)
+const dirMenu = await page.evaluate(() =>
+  Array.from(document.querySelectorAll('[role="menu"] button, [role="menu"] [role="menuitem"]')).map((b) =>
+    (b.textContent ?? '').trim(),
+  ),
+)
+console.log('[4b] 文件夹菜单:', JSON.stringify(dirMenu))
+check(
+  '文件夹右键也有「还原到原位置」',
+  dirMenu.some((t) => t.includes('还原到原位置')),
+  JSON.stringify(dirMenu),
+)
+await page.getByRole('menuitem', { name: /还原到原位置/ }).first().click()
+await page.waitForTimeout(2500)
+check('文件夹回到了桌面', existsSync(join(desktop, 'ZZTEST-丁文件夹')))
+check('文件夹里的文件还在', existsSync(join(desktop, 'ZZTEST-丁文件夹', 'inner.txt')))
+check('文件夹的子目录深层文件也在', existsSync(join(desktop, 'ZZTEST-丁文件夹', '子目录', 'deep.txt')))
+check('收纳箱里不再有这个文件夹', !existsSync(join(paths.inbox, 'ZZTEST-丁文件夹')))
 
 // 5) 普通文件（桌面上的）右键没有这一项
 await page.evaluate(() => {

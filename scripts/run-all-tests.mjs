@@ -64,6 +64,11 @@ function normalizeSeedDb(dbFile) {
     db.prepare("DELETE FROM settings WHERE key LIKE 'miniWidth:%'").run();
     db.prepare("DELETE FROM settings WHERE key LIKE 'miniPos:%'").run();
     db.prepare("DELETE FROM settings WHERE key LIKE 'miniUserSized:%'").run();
+    db.prepare("DELETE FROM settings WHERE key LIKE 'miniDock:%'").run();
+    db.prepare("DELETE FROM settings WHERE key LIKE 'miniAutoHide:%'").run();
+    db.prepare("DELETE FROM settings WHERE key = 'todoEnabled'").run();
+    // 待办数据也不带进种子（否则测试里冒出历史待办）
+    try { db.prepare('DELETE FROM todos').run() } catch { /* 旧库没有这张表 */ }
     db.close();
   `
   const r = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8' })

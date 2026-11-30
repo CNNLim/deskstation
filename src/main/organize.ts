@@ -1,4 +1,4 @@
-import { readdir, lstat, rename, copyFile, unlink, mkdir, open, stat } from 'node:fs/promises'
+import { readdir, lstat, rename, copyFile, unlink, mkdir, open, stat, cp, rm } from 'node:fs/promises'
 import type { Dirent } from 'node:fs'
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs'
 import { join, extname, basename, dirname } from 'node:path'
@@ -396,10 +396,16 @@ export async function undoMove(
     markUndone(db, id)
     return { ok: true }
   } catch {
-    // 退化为复制+删除
+    // 退化为复制+删除。目录不能用 copyFile（会 EISDIR），要用 cp 递归。
     try {
-      await copyFile(rec.dstPath, rec.srcPath)
-      await unlink(rec.dstPath)
+      const isDir = (await lstat(rec.dstPath)).isDirectory()
+      if (isDir) {
+        await cp(rec.dstPath, rec.srcPath, { recursive: true })
+        await rm(rec.dstPath, { recursive: true, force: true })
+      } else {
+        await copyFile(rec.dstPath, rec.srcPath)
+        await unlink(rec.dstPath)
+      }
       markUndone(db, id)
       return { ok: true }
     } catch (err) {
@@ -446,7 +452,9 @@ async function tryRestoreToUserDesktop(
     await mkdir(desk, { recursive: true })
     const target = path.join(desk, rec.name)
     if (existsSync(target)) return null
-    await copyFile(rec.dstPath, target)
+    const isDir = (await lstat(rec.dstPath)).isDirectory()
+    if (isDir) await cp(rec.dstPath, target, { recursive: true })
+    else await copyFile(rec.dstPath, target)
     return target
   } catch {
     return null
