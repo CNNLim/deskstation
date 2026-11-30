@@ -443,6 +443,22 @@ export default function Settings({ onToast }: Props): JSX.Element {
                 ))}
 
                 <Row
+                  label="今日待办小面板"
+                  desc="一个浮在桌面的待办清单：输入框回车即添加，左侧色点表示优先级（蓝=普通 / 橙=重要 / 红=紧急），可贴顶停靠、悬停自动收起"
+                >
+                  <button
+                    className="btn"
+                    onClick={async () => {
+                      const on = await window.api.todo.enabled()
+                      const next = await window.api.todo.setEnabled(!on)
+                      onToast(next ? '待办面板已开启（可在托盘里显示/隐藏）' : '待办面板已关闭')
+                    }}
+                  >
+                    显示 / 隐藏待办
+                  </button>
+                </Row>
+
+                <Row
                   label="修复桌面图标显示"
                   desc="整理/还原之后，桌面图标可能变成白纸（系统图标缓存没跟上，文件本身没问题）。点一下重建缓存，不会改动任何文件"
                 >

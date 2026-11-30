@@ -192,6 +192,20 @@ export type Api = {
     tooltip: string
   }>
 
+  todo: {
+    list: () => Promise<
+      { id: number; text: string; priority: 0 | 1 | 2; due: string; doneAt: number | null; createdAt: number }[]
+    >
+    add: (text: string, priority: number, due: string) => Promise<unknown>
+    done: (id: number, done: boolean) => Promise<boolean>
+    priority: (id: number, p: number) => Promise<boolean>
+    text: (id: number, t: string) => Promise<boolean>
+    remove: (id: number) => Promise<boolean>
+    open: () => Promise<{ ok: boolean; error?: string }>
+    enabled: () => Promise<boolean>
+    setEnabled: (on: boolean) => Promise<boolean>
+  }
+
   mini: {
     data: (key?: string) => Promise<{
       mode: 'default' | 'folder'

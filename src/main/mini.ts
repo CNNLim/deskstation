@@ -186,6 +186,24 @@ export function setExpanded(key: string, expanded: boolean): void {
   applyDock(key)
 }
 
+/** 打开（或取回）待办面板 */
+export function openTodoPanel(ctx: Ctx): BrowserWindow {
+  stateCtx = ctx
+  const win = openPanel(ctx, undefined, undefined, true)
+  if (!win.isVisible()) {
+    const showIt = (): void => {
+      if (!win.isDestroyed() && !win.isVisible()) win.showInactive()
+    }
+    win.webContents.once('did-finish-load', showIt)
+    setTimeout(showIt, 600)
+  }
+  return win
+}
+
+export function isTodoPanelOpen(): boolean {
+  return !!getMiniWindow('todo')
+}
+
 /** 已钉住的文件小窗（文件路径列表） */
 export function pinnedFiles(db: Db): string[] {
   const raw = getSetting(db, 'miniFiles')
@@ -247,10 +265,10 @@ function setPinnedFolders(db: Db, list: string[]): void {
 }
 
 /** 建立（或取回）一个面板 */
-export function openPanel(ctx: Ctx, folder?: string, file?: string): BrowserWindow {
+export function openPanel(ctx: Ctx, folder?: string, file?: string, todo = false): BrowserWindow {
   stateCtx = ctx
-  // 文件小窗用 file: 前缀，避免和同名文件夹撞 key
-  const key = file ? 'file:' + file.toLowerCase() : keyOf(folder)
+  // 文件小窗用 file: 前缀，避免和同名文件夹撞 key；待办面板固定 key = 'todo'
+  const key = todo ? 'todo' : file ? 'file:' + file.toLowerCase() : keyOf(folder)
   const existing = wins.get(key)
   if (existing && !existing.isDestroyed()) {
     if (!existing.isVisible()) existing.showInactive()
@@ -308,7 +326,7 @@ export function openPanel(ctx: Ctx, folder?: string, file?: string): BrowserWind
     return { action: 'deny' }
   })
 
-  const query = { key, ...(folder ? { folder } : {}), ...(file ? { file } : {}) }
+  const query = { key, ...(folder ? { folder } : {}), ...(file ? { file } : {}), ...(todo ? { todo: '1' } : {}) }
   if (ctx.rendererUrl) {
     const qs = new URLSearchParams(query).toString()
     void win.loadURL(`${ctx.rendererUrl}/mini.html?${qs}`)

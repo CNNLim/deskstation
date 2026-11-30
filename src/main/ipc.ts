@@ -11,7 +11,8 @@ import {
   getSetting, setSetting, listMoves, countFiles, countDirs, ftsCount, upsertFiles, removeMissingIn, clearIndex, markHidden, isHiddenPath, recentFiles, listDir, countMovesToday, readRules, writeRules, } from './db'
 import { detectHidden, forgetHidden } from './hidden'
 import { getIcons, forgetIconsIn } from './icons'
-import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop, pinFile, unpinFile, pinnedFiles, isDockTop, isAutoHide, setDockTop, setAutoHide, setExpanded } from './mini'
+import { listTodos, addTodo, setTodoDone, setTodoPriority, setTodoText, removeTodo, todoEnabled, setTodoEnabled } from './todo'
+import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop, pinFile, unpinFile, pinnedFiles, isDockTop, isAutoHide, setDockTop, setAutoHide, setExpanded, openTodoPanel } from './mini'
 import { trayInfo } from './tray'
 import { readPreview } from './preview'
 import { readDirLive } from './scanner'
@@ -926,6 +927,52 @@ export function registerIpc(ctx: Ctx): void {
 
   /** 小窗「总在最上方」：读当前状态 */
   /** 给文件（软件快捷方式 / 文档）建立小窗 */
+  // ── 待办 ─────────────────────────────────────────────
+  ipcMain.handle('todo:list', () => listTodos(db))
+  ipcMain.handle('todo:add', (_e, text: unknown, priority: unknown, due: unknown) =>
+    addTodo(db, String(text ?? ''), priority, String(due ?? '')),
+  )
+  ipcMain.handle('todo:done', (_e, id: unknown, done: unknown) => {
+    setTodoDone(db, Number(id), done === true)
+    return true
+  })
+  ipcMain.handle('todo:priority', (_e, id: unknown, p: unknown) => {
+    setTodoPriority(db, Number(id), p)
+    return true
+  })
+  ipcMain.handle('todo:text', (_e, id: unknown, text: unknown) => {
+    setTodoText(db, Number(id), String(text ?? ''))
+    return true
+  })
+  ipcMain.handle('todo:remove', (_e, id: unknown) => {
+    removeTodo(db, Number(id))
+    return true
+  })
+  /** 打开待办面板（设置页 / 托盘 / 小窗菜单都走这个） */
+  ipcMain.handle('todo:open', () => {
+    try {
+      openTodoPanel({ db, preloadPath: join(__dirname, '../preload/index.js'), rendererUrl: process.env['ELECTRON_RENDERER_URL'] })
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: String(e) }
+    }
+  })
+  ipcMain.handle('todo:enabled', () => todoEnabled(db))
+  ipcMain.handle('todo:setEnabled', (_e, on: unknown) => {
+    const next = on === true
+    setTodoEnabled(db, next)
+    if (next) {
+      try {
+        openTodoPanel({ db, preloadPath: join(__dirname, '../preload/index.js'), rendererUrl: process.env['ELECTRON_RENDERER_URL'] })
+      } catch {
+        /* 打不开就只记设置 */
+      }
+    } else {
+      closePanel('todo')
+    }
+    return next
+  })
+
   ipcMain.handle('mini:pinFile', (_e, file: unknown) => {
     if (typeof file !== 'string' || !file) return { ok: false }
     try {

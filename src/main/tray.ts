@@ -14,6 +14,8 @@ export type TrayCtx = {
   showMain: () => void
   onOrganizeModeChange: () => void
   onQuit: () => void
+  showTodo: () => void
+  hideTodo: () => void
 }
 
 function buildMenu(ctx: TrayCtx): Menu {
@@ -32,6 +34,13 @@ function buildMenu(ctx: TrayCtx): Menu {
 
   return Menu.buildFromTemplate([
     { label: '打开主界面', click: () => ctx.showMain() },
+    {
+      label: isPanelVisible('todo') ? '隐藏待办' : '显示待办',
+      click: () => {
+        if (isPanelVisible('todo')) ctx.hideTodo()
+        else ctx.showTodo()
+      },
+    },
     {
       label: isPanelVisible('') ? '隐藏小窗' : '显示小窗',
       click: () => {

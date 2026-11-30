@@ -4,9 +4,10 @@ import type { FileRow } from '../shared/types'
 import FileIcon from './components/FileIcon'
 import { FolderGlyph } from './components/Glyph'
 import { useDismissMenu } from './components/useDismissMenu'
+import TodoPanel from './components/TodoPanel'
 import { fmtSize, seedIcons } from './hooks'
 
-type Params = { key: string; folder: string; file: string }
+type Params = { key: string; folder: string; file: string; todo: boolean }
 
 function readParams(): Params {
   const q = new URLSearchParams(window.location.search)
@@ -15,11 +16,13 @@ function readParams(): Params {
     folder: q.get('folder') ?? '',
     // 文件小窗：把一个软件/文档单独做成小窗放在桌面
     file: q.get('file') ?? '',
+    // 待办面板：复用同一套小窗机制（贴顶/自动收起/置顶都能用）
+    todo: q.get('todo') === '1',
   }
 }
 
 export default function Mini(): JSX.Element {
-  const { key, folder, file } = useMemo(readParams, [])
+  const { key, folder, file, todo } = useMemo(readParams, [])
   const isFolderPanel = !!folder
   const isFilePanel = !!file
 
@@ -35,6 +38,8 @@ export default function Mini(): JSX.Element {
   const [ready, setReady] = useState(false)
   const [err, setErr] = useState('')
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  // 底部软件图标自己的右键菜单
+  const [appMenu, setAppMenu] = useState<{ x: number; y: number; app: FileRow } | null>(null)
   // 「总在最上方」当前状态（右键菜单里切换）
   const [onTop, setOnTop] = useState(true)
   // 贴顶停靠 + 悬停自动收起
@@ -49,6 +54,8 @@ export default function Mini(): JSX.Element {
   const listRef = useRef<HTMLDivElement>(null)
   const appsRef = useRef<HTMLDivElement>(null)
   const footRef = useRef<HTMLDivElement>(null)
+  // 待办面板的高度参照：它没有文件列表，得量它自己的内容高度
+  const todoShellRef = useRef<HTMLDivElement>(null)
 
   const load = useCallback(async (): Promise<void> => {
     const d = await window.api.mini.data(key)
@@ -91,6 +98,18 @@ export default function Mini(): JSX.Element {
       }
     })
   }, [file, isFilePanel])
+
+  // 常用软件扫描比首屏慢：空了就在稍后补两次（只在空的时候补）
+  useEffect(() => {
+    if (isFolderPanel || isFilePanel || todo) return
+    const timers = [1200, 3500].map((ms) =>
+      window.setTimeout(() => {
+        if (apps.length === 0) void load()
+      }, ms),
+    )
+    return () => timers.forEach((t) => window.clearTimeout(t))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isFolderPanel, isFilePanel, todo, apps.length])
 
   useEffect(() => {
     // 主题用启动快照立即就位，避免首帧浅色再跳深色
@@ -166,8 +185,16 @@ export default function Mini(): JSX.Element {
   const [userSized, setUserSized] = useState(false)
   const [fitNonce, setFitNonce] = useState(0)
   useEffect(() => {
-    if (fittedRef.current || userSized || !ready) return
+    if (fittedRef.current || userSized) return
+    if (!ready && !todo) return
     const t = setTimeout(() => {
+      if (todo) {
+        // 待办面板：量它自己的内容高度（没有文件列表可量）
+        const h = todoShellRef.current?.offsetHeight ?? 0
+        if (h > 0) void window.api.mini.fit(key, h + 2)
+        fittedRef.current = true
+        return
+      }
       const header = headerRef.current?.offsetHeight ?? 0
       const foot = footRef.current?.offsetHeight ?? 0
       const appsH = appsRef.current?.offsetHeight ?? 0
@@ -176,7 +203,7 @@ export default function Mini(): JSX.Element {
       fittedRef.current = true
     }, 60)
     return () => clearTimeout(t)
-  }, [ready, userSized, key, fitNonce])
+  }, [ready, userSized, key, fitNonce, todo])
 
   const openItem = async (f: FileRow): Promise<void> => {
     setErr('')
@@ -217,6 +244,7 @@ export default function Mini(): JSX.Element {
 
   // 顶部右键菜单：不放底栏，调整项都收在这里（统一走 useDismissMenu）
   useDismissMenu(menu, useCallback(() => setMenu(null), []))
+  useDismissMenu(appMenu, useCallback(() => setAppMenu(null), []))
 
   // 每次打开菜单都重新读一次，保证显示的是真实状态
   useEffect(() => {
@@ -230,6 +258,7 @@ export default function Mini(): JSX.Element {
       onClick={(e) => {
         e.stopPropagation()
         setMenu(null)
+        setAppMenu(null)
         onClick()
       }}
       style={{
@@ -284,6 +313,92 @@ export default function Mini(): JSX.Element {
         }}
       >
         <span style={{ width: 34, height: 3, borderRadius: 2, background: 'var(--text-3, #8e8e93)' }} />
+      </div>
+    )
+  }
+
+  /**
+   * 待办面板：内容和样式都走 TodoPanel，外层沿用 mini 的毛玻璃外壳。
+   * 右键菜单复用同一套（贴顶 / 自动收起 / 置顶 / 关闭），保持一致。
+   */
+  if (todo) {
+    return (
+      <div
+        ref={todoShellRef}
+        className="mini-shell"
+        style={{ height: 'auto' }}
+        onMouseLeave={() => {
+          if (dock && autoHide && !menu) {
+            setExpanded(false)
+            void window.api.mini.setExpanded(key, false)
+          }
+        }}
+      >
+        <TodoPanel
+          onToast={(m) => setErr(m)}
+          onMenu={(at) => setMenu(at)}
+        />
+        {menu &&
+          createPortal(
+            (() => {
+              const itemCount = 5
+              const estH = itemCount * 29 + 8
+              const vh = window.innerHeight
+              const vw = window.innerWidth
+              return (
+                <div
+                  role="menu"
+                  onClick={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onContextMenu={(e) => e.preventDefault()}
+                  style={{
+                    position: 'fixed',
+                    left: Math.max(4, Math.min(menu.x, vw - 176)),
+                    top: Math.max(4, Math.min(menu.y, Math.max(4, vh - estH - 4))),
+                    zIndex: 9999,
+                    minWidth: 168,
+                    maxHeight: vh - 8,
+                    overflowY: 'auto',
+                    padding: 4,
+                    borderRadius: 8,
+                    border: '1px solid var(--mini-stroke)',
+                    background: 'var(--mini-bg)',
+                    backdropFilter: 'blur(24px)',
+                    boxShadow: '0 6px 24px rgba(0,0,0,0.35)',
+                  }}
+                >
+                  {menuItem(
+                    (onTop ? '✓ ' : '') + '总在最上方（不被其他窗口盖住）',
+                    () => {
+                      const next = !onTop
+                      setOnTop(next)
+                      void window.api.mini.setOnTop(key, next)
+                    },
+                  )}
+                  {menuItem(
+                    (dock ? '✓ ' : '') + '贴顶停靠（吸在屏幕最上沿）',
+                    () => {
+                      const next = !dock
+                      setDock(next)
+                      if (!next) setAutoHide(false)
+                      setExpanded(!next ? true : !autoHide)
+                      void window.api.mini.setDock(key, next)
+                    },
+                  )}
+                  {dock &&
+                    menuItem((autoHide ? '✓ ' : '') + '悬停自动收起（留一条细边）', () => {
+                      const next = !autoHide
+                      setAutoHide(next)
+                      setExpanded(!next)
+                      void window.api.mini.setAutoHide(key, next)
+                    })}
+                  {menuItem('位置复位', () => void window.api.mini.resetPos(key))}
+                  {menuItem('收起待办', () => void window.api.mini.hide(key))}
+                </div>
+              )
+            })(),
+            document.body,
+          )}
       </div>
     )
   }
@@ -538,16 +653,80 @@ export default function Mini(): JSX.Element {
         ))}
       </div>
 
+      {/* 分界线：上面是文件列表，下面是常用软件。有它才不容易点错区 */}
+      {!isFolderPanel && !query.trim() && apps.length > 0 && (
+        <div
+          aria-hidden
+          style={{
+            height: 1,
+            margin: '2px 10px 0',
+            background: 'var(--mini-stroke)',
+            flexShrink: 0,
+          }}
+        />
+      )}
+
       {!isFolderPanel && !query.trim() && apps.length > 0 && (
         <div className="mini-apps" ref={appsRef}>
           {apps.slice(0, 6).map((a) => (
-            <button key={a.path} className="mini-app" onClick={() => void openItem(a)} title={a.name}>
+            <button
+              key={a.path}
+              className="mini-app"
+              onClick={() => void openItem(a)}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                setAppMenu({ x: e.clientX, y: e.clientY, app: a })
+              }}
+              title={`${a.name}\n右键：在浏览里定位 / 挑选要显示的软件`}
+            >
               <FileIcon url={icons[a.path]} ext={a.ext} isDir={false} size={22} />
               <span>{a.name.replace(/\.lnk$/i, '')}</span>
             </button>
           ))}
         </div>
       )}
+
+      {/* 底部软件图标的右键菜单：跳浏览页挑软件、或定位到它所在位置 */}
+      {appMenu &&
+        createPortal(
+          (() => {
+            const estH = 3 * 29 + 8
+            const vh = window.innerHeight
+            const vw = window.innerWidth
+            return (
+              <div
+                role="menu"
+                onClick={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+                onContextMenu={(e) => e.preventDefault()}
+                style={{
+                  position: 'fixed',
+                  left: Math.max(4, Math.min(appMenu.x, vw - 176)),
+                  top: Math.max(4, Math.min(appMenu.y, Math.max(4, vh - estH - 4))),
+                  zIndex: 9999,
+                  minWidth: 168,
+                  maxHeight: vh - 8,
+                  overflowY: 'auto',
+                  padding: 4,
+                  borderRadius: 8,
+                  border: '1px solid var(--mini-stroke)',
+                  background: 'var(--mini-bg)',
+                  backdropFilter: 'blur(24px)',
+                  boxShadow: '0 6px 24px rgba(0,0,0,0.35)',
+                }}
+              >
+                {menuItem('打开这个软件', () => void openItem(appMenu.app))}
+                {menuItem('在浏览中定位它', () =>
+                  void window.api.mini.openInMain(appMenu.app.parent ?? ''),
+                )}
+                {menuItem('去浏览页挑要显示的软件', () =>
+                  void window.api.mini.openInMain(''),
+                )}
+              </div>
+            )
+          })(),
+          document.body,
+        )}
 
       {/* 底栏只给默认面板：文件夹小窗不需要「打开主界面」，调整项都在顶部右键菜单里 */}
       {!isFolderPanel && (

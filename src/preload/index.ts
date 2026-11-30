@@ -125,6 +125,18 @@ const api = {
   version: () => ipcRenderer.invoke('app:version'),
   trayInfo: () => ipcRenderer.invoke('app:trayInfo'),
 
+  todo: {
+    list: () => ipcRenderer.invoke('todo:list'),
+    add: (text: string, priority: number, due: string) => ipcRenderer.invoke('todo:add', text, priority, due),
+    done: (id: number, done: boolean) => ipcRenderer.invoke('todo:done', id, done),
+    priority: (id: number, p: number) => ipcRenderer.invoke('todo:priority', id, p),
+    text: (id: number, t: string) => ipcRenderer.invoke('todo:text', id, t),
+    remove: (id: number) => ipcRenderer.invoke('todo:remove', id),
+    open: () => ipcRenderer.invoke('todo:open'),
+    enabled: () => ipcRenderer.invoke('todo:enabled'),
+    setEnabled: (on: boolean) => ipcRenderer.invoke('todo:setEnabled', on),
+  },
+
   mini: {
     data: (key?: string) => ipcRenderer.invoke('mini:data', key ?? ''),
     hide: (key?: string) => ipcRenderer.invoke('mini:hide', key ?? ''),

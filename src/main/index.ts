@@ -37,10 +37,13 @@ import {
   listPanels as readPanelsForTop,
   pinnedFiles as readPinnedFiles,
   pinFile,
+  openTodoPanel,
+  hidePanel,
 } from './mini'
 import { createTray, refreshTray, destroyTray, hasTray, type TrayCtx } from './tray'
 import { registerPreviewScheme, handlePreviewProtocol } from './preview'
 import { initOfficeCache, pruneOfficeCache } from './office-preview'
+import { todoEnabled } from './todo'
 
 // 预览协议必须在 app ready 之前注册为特权协议
 registerPreviewScheme()
@@ -572,6 +575,12 @@ function createMini(): void {
       /* 文件夹可能已经不存在，跳过 */
     }
   }
+  // 上次开着待办面板的话，启动后恢复
+  try {
+    if (todoEnabled(db)) openTodoPanel(miniCtx())
+  } catch {
+    /* 打不开就算了，不影响其他功能 */
+  }
   // 上次钉住的**文件**小窗也要还原（软件快捷方式 / 文档）
   for (const file of readPinnedFiles(db)) {
     try {
@@ -587,6 +596,12 @@ function trayCtx(): TrayCtx {
   return {
     db,
     showMain: showMainWindow,
+    showTodo: () => {
+      openTodoPanel(miniCtx())
+    },
+    hideTodo: () => {
+      hidePanel('todo')
+    },
     onOrganizeModeChange: () => {
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send('settings:changed', {})
     },

@@ -170,6 +170,8 @@ const SUITES = [
   'e2e-mini.mjs',
   'e2e-mini-ontop.mjs',
   'e2e-mini-dock-file.mjs',
+  'e2e-todo.mjs',
+  'e2e-mini-appmenu.mjs',
   'e2e-mini-resize.mjs',
   'e2e-mini-realclick.mjs',
   'e2e-mini-search-collapse.mjs',
