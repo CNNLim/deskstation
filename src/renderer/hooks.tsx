@@ -142,14 +142,45 @@ export function useThemeSync(): void {
 }
 
 // ── 系统真实图标 ─────────────────────────────
+/**
+ * 渲染进程的图标缓存，同样必须封顶。
+ *
+ * 每个条目是 base64 data URL（1~20KB），而且 key 带尺寸前缀。
+ * 之前没有上限：用户一个目录一个目录翻下去，内存只涨不降，
+ * 开久了整机都受影响（和主进程那处是同一个问题）。
+ */
+const ICON_CACHE_MAX = 600
 const iconCache = new Map<string, string>()
 const iconTried = new Set<string>()
+const ICON_TRIED_MAX = 4000
+
+function iconSet(k: string, v: string): void {
+  if (iconCache.has(k)) iconCache.delete(k)
+  iconCache.set(k, v)
+  while (iconCache.size > ICON_CACHE_MAX) {
+    const oldest = iconCache.keys().next().value
+    if (oldest === undefined) break
+    iconCache.delete(oldest)
+  }
+}
+
+function triedAdd(k: string): void {
+  iconTried.add(k)
+  if (iconTried.size > ICON_TRIED_MAX) {
+    const drop = iconTried.size - ICON_TRIED_MAX
+    let i = 0
+    for (const k2 of iconTried) {
+      if (i++ >= drop) break
+      iconTried.delete(k2)
+    }
+  }
+}
 
 /** 把「某目录的图标」一次性灌入缓存（列表接口会连图标一起返回） */
 export function seedIcons(map: Record<string, string> | undefined): void {
   if (!map) return
   for (const [p, url] of Object.entries(map)) {
-    if (url) iconCache.set(`normal:${p}`, url)
+    if (url) iconSet(`normal:${p}`, url)
   }
 }
 
@@ -183,10 +214,10 @@ export function useFileIcons(paths: string[], size: 'normal' | 'large'): Record<
     void (async () => {
       for (let i = 0; i < need.length; i += 40) {
         const chunk = need.slice(i, i + 40)
-        for (const p of chunk) iconTried.add(`${size}:${p}`)
+        for (const p of chunk) triedAdd(`${size}:${p}`)
         try {
           const got = await window.api.icons(chunk, size)
-          for (const [p, v] of Object.entries(got)) iconCache.set(`${size}:${p}`, v)
+          for (const [p, v] of Object.entries(got)) iconSet(`${size}:${p}`, v)
           if (!alive) return
           if (Object.keys(got).length > 0) setExtra((m) => ({ ...m, ...got }))
         } catch {

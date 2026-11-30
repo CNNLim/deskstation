@@ -299,18 +299,28 @@ function notifyDockState(key: string): void {
  */
 function startHoverWatch(key: string): void {
   if (hoverTimers.has(key)) return
+  /**
+   * 设置只在启动监听时读一次。
+   *
+   * 原来每个 tick 都要读 3 次（贴靠边 / 是否自动收起 / 是否钉住），
+   * 120ms 一次 = 每秒 24 次 SQLite 查询，而且只要面板贴着边就一直查下去。
+   * 这是白白烧 CPU 的典型写法 —— 设置变化本来就有 setDockEdge / setAutoHide /
+   * setPinOpen 三个入口，在那里重建监听即可。
+   */
+  const db = stateCtx?.db
+  if (!db) return
+  const edge0 = dockEdge(db, key)
+  const autoHide0 = isAutoHide(db, key)
+  const pinned0 = isPinOpen(db, key)
+  if (edge0 === 'none' || !autoHide0 || pinned0) return
   const timer = setInterval(() => {
     const w = getMiniWindow(key)
-    if (!w || w.isDestroyed() || !stateCtx) {
+    if (!w || w.isDestroyed()) {
       stopHoverWatch(key)
       return
     }
     if (!w.isVisible()) return
-    const edge = dockEdge(stateCtx.db, key)
-    if (edge === 'none' || !isAutoHide(stateCtx.db, key) || isPinOpen(stateCtx.db, key)) {
-      stopHoverWatch(key)
-      return
-    }
+    const edge = edge0
     let cur: { x: number; y: number }
     try {
       cur = screen.getCursorScreenPoint()

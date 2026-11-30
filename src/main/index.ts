@@ -52,7 +52,7 @@ setTimeout(() => {
   void pruneOfficeCache(200)
 }, 8000)
 import { watchMany, type WatchHandle } from './watcher'
-import { getIcons, forgetIconsIn, initIconCache } from './icons'
+import { getIcons, forgetIconsIn, initIconCache, clearIconMemoryCache, iconCacheStats } from './icons'
 import type { IndexState, IndexScope, ThemeSource } from '../shared/types'
 import { profileForCores, normalizeScope, parseInboxes, DEFAULT_INBOX_ID } from '../shared/types'
 
@@ -459,6 +459,42 @@ function startWatcher(): void {
   watcher = watchMany(dirs, (dir) => void refreshDir(dir), 1500)
 }
 
+/**
+ * 内存守护。
+ *
+ * 用户反馈「长时间打开会导致电脑重启」。查到的真实原因是图标缓存没有上限
+ * （已改成 LRU）。为了以后不再出现同类问题，这里再加一层兜底：
+ *
+ *  · 每 5 分钟看一次主进程 RSS
+ *  · 超过软阈值（700MB）就主动清图标内存缓存 + 清过期预览缓存
+ *  · 超过硬阈值（1200MB）再记一条告警，方便事后排查
+ *
+ * 只释放缓存，不动任何用户数据：图标清掉会重新生成（磁盘缓存还在），
+ * 预览清掉会重新转一次，文件和索引都不受影响。
+ */
+function startMemoryGuard(): NodeJS.Timeout {
+  const SOFT_MB = 700
+  const HARD_MB = 1200
+  const EVERY = 5 * 60 * 1000
+  return setInterval(() => {
+    try {
+      const rssMb = Math.round(process.memoryUsage().rss / 1024 / 1024)
+      if (rssMb < SOFT_MB) return
+      const stats = iconCacheStats()
+      clearIconMemoryCache()
+      void pruneOfficeCache(200)
+      console.log(
+        `[内存守护] RSS ${rssMb}MB 超过软阈值 ${SOFT_MB}MB，已清图标缓存（原有 ${stats.memory} 条）`,
+      )
+      if (rssMb >= HARD_MB) {
+        console.warn(`[内存守护] RSS ${rssMb}MB 超过硬阈值 ${HARD_MB}MB，建议排查`)
+      }
+    } catch {
+      /* 守护自己绝不能把应用搞崩 */
+    }
+  }, EVERY)
+}
+
 export function createMainWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1280,
@@ -732,6 +768,9 @@ async function startApp(): Promise<void> {
 
     // 图标磁盘缓存：第二次之后启动不用再起 PowerShell，列表能立刻带图标
     initIconCache(paths.dataDir)
+
+    // 长期运行的内存兜底（图标缓存满了会自己回收，不会一直涨）
+    startMemoryGuard()
 
     // 主窗口一建好就预热桌面/收纳箱的图标：
     // 取图标要起一个 PowerShell 进程（约 400ms），预热之后首次列表就能秒回，不会「先空一下」。

@@ -16,8 +16,53 @@ import { tmpdir } from 'node:os'
  *
  * 因此：结果**按输入顺序**回传，不再靠路径字符串匹配，天然免疫编码问题。
  */
+/**
+ * 内存图标缓存。
+ *
+ * ⚠ 这里必须封顶：value 是 base64 的 data URL（单张 1~20KB）。
+ * 之前没有上限，用户长时间浏览不同目录会一直往里塞，
+ * 主进程内存只涨不降 —— 这是「开久了整台机器都卡、最后重启」的主因之一。
+ *
+ * 用「Map 的插入顺序 + 超出就删最旧」实现 LRU 效果：
+ * 命中时先删再塞回，把刚用过的挪到队尾。
+ */
+const ICON_CACHE_MAX = 800
 const cache = new Map<string, string>()
+/** 取失败过的路径：避免反复重试，但同样要封顶（否则也是只涨不降） */
+const FAILED_MAX = 4000
 const failed = new Set<string>()
+
+function cacheGet(k: string): string | undefined {
+  const v = cache.get(k)
+  if (v === undefined) return undefined
+  // 命中即刷新顺序
+  cache.delete(k)
+  cache.set(k, v)
+  return v
+}
+
+function cacheSet(k: string, v: string): void {
+  if (cache.has(k)) cache.delete(k)
+  cache.set(k, v)
+  while (cache.size > ICON_CACHE_MAX) {
+    const oldest = cache.keys().next().value
+    if (oldest === undefined) break
+    cache.delete(oldest)
+  }
+}
+
+function failedAdd(k: string): void {
+  failed.add(k)
+  if (failed.size > FAILED_MAX) {
+    // 超了就丢掉最早的一批，保留最近的
+    const drop = failed.size - FAILED_MAX
+    let i = 0
+    for (const k2 of failed) {
+      if (i++ >= drop) break
+      failed.delete(k2)
+    }
+  }
+}
 
 // ── 磁盘缓存 ──
 // 每次启动都重新起 PowerShell 取图标要 400~500ms，这是「刚打开要刷一下」的主因。
@@ -26,6 +71,26 @@ type DiskEntry = { m: number; s: number; d: string }
 let diskMap: Record<string, DiskEntry> | null = null
 let diskPath: string | null = null
 let saveTimer: NodeJS.Timeout | null = null
+
+/**
+ * 清空内存里的图标缓存。
+ *
+ * 用在哪里：主进程的内存守护发现 RSS 偏高时主动清一次。
+ * 清掉只是下次重新取图标（磁盘缓存还在，不会真的重新跑 PowerShell）。
+ */
+export function clearIconMemoryCache(): void {
+  cache.clear()
+  failed.clear()
+}
+
+/** 当前内存缓存规模（诊断用） */
+export function iconCacheStats(): { memory: number; failed: number; disk: number } {
+  return {
+    memory: cache.size,
+    failed: failed.size,
+    disk: diskMap ? Object.keys(diskMap).length : 0,
+  }
+}
 
 export function initIconCache(dir: string): void {
   diskPath = join(dir, 'icon-cache.json')
@@ -148,7 +213,7 @@ export async function getIcons(
 
   for (const p of paths) {
     const k = keyOf(size, p)
-    const hit = cache.get(k)
+    const hit = cacheGet(k)
     if (hit) out[p] = hit
     else if (!failed.has(k)) unknown.push(p)
   }
@@ -169,7 +234,7 @@ export async function getIcons(
     const e = diskMap?.[diskKey(p, size)]
     if (e && e.m === Math.floor(st.mtimeMs) && e.s === st.size && e.d.length > 32) {
       const url = `data:image/png;base64,${e.d}`
-      cache.set(keyOf(size, p), url)
+      cacheSet(keyOf(size, p), url)
       out[p] = url
     } else {
       stillNeed.push(p)
@@ -186,7 +251,7 @@ export async function getIcons(
     const b64 = batch[i] ?? ''
     if (b64.length > 32) {
       const url = `data:image/png;base64,${b64}`
-      cache.set(keyOf(size, p), url)
+      cacheSet(keyOf(size, p), url)
       out[p] = url
       const st = statOf.get(p)
       if (diskMap && st) {
