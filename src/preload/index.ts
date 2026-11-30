@@ -57,6 +57,7 @@ const api = {
     apply: (only?: string[]) => ipcRenderer.invoke('organize:apply', only),
     list: () => ipcRenderer.invoke('organize:list'),
     undo: (id: number) => ipcRenderer.invoke('organize:undo', id),
+    restoreByPath: (path: string) => ipcRenderer.invoke('organize:restoreByPath', path),
     undoAll: () => ipcRenderer.invoke('organize:undoAll'),
     folderCandidates: (dir: string) => ipcRenderer.invoke('organize:folderCandidates', dir),
     folderApply: (dir: string, only?: string[]) => ipcRenderer.invoke('organize:folderApply', dir, only),

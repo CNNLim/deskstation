@@ -29,6 +29,49 @@ const ISOLATE_DATA = process.env.ISOLATE_DATA !== '0'
  * 如果种子带着真实账本，测试里点「一键全部还原」就会去搬用户的真实文件。
  * 所以复制完立刻清空账本，让隔离库只保留文件索引，不带任何真实搬迁记录。
  */
+/**
+ * 把种子库里的「界面状态」归一化成确定值。
+ *
+ * 种子库是从用户真实库里复制的，会带上用户当下的界面偏好——
+ * 比如用户切到图标视图，viewMode=icon 就被复制进每一套测试，
+ * 于是所有按 .list-row 断言的用例全部读不到行（真被这样坑过：
+ * 一次整批 6 套失败，全部指向同一个原因）。
+ *
+ * 测试不该依赖用户把界面调成什么样，所以这里强制归一化。
+ * 只动「界面偏好」，不动索引数据和账本。
+ */
+function normalizeSeedDb(dbFile) {
+  const script = `
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(${JSON.stringify(dbFile)});
+    const set = (k, v) => {
+      db.prepare('DELETE FROM settings WHERE key = ?').run(k);
+      db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(k, String(v));
+    };
+    set('viewMode', 'list');
+    set('iconSize', 'md');
+    set('sidebarCollapsed', '0');
+    set('sidebarLocations', '[]');
+    set('miniPinned', '[]');
+    set('previewEnabled', '1');
+    set('reduceMotion', '0');
+    set('theme', 'light');
+    // 小窗的位置/尺寸/置顶也是用户偏好，必须清掉：
+    // 用户关掉「总在最上方」之后，种子库带着 miniOnTop:=0，
+    // 会让 mini 用例的置顶断言失败（已发生过）
+    db.prepare("DELETE FROM settings WHERE key LIKE 'miniOnTop:%'").run();
+    db.prepare("DELETE FROM settings WHERE key LIKE 'miniHeight:%'").run();
+    db.prepare("DELETE FROM settings WHERE key LIKE 'miniWidth:%'").run();
+    db.prepare("DELETE FROM settings WHERE key LIKE 'miniPos:%'").run();
+    db.prepare("DELETE FROM settings WHERE key LIKE 'miniUserSized:%'").run();
+    db.close();
+  `
+  const r = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8' })
+  if (r.status !== 0) {
+    console.log('[seed] 归一化界面状态失败:', (r.stderr ?? '').slice(0, 120))
+  }
+}
+
 function seedDir() {
   // 复制前先确保没有应用在写这个库，否则可能拷到写了一半的文件
   killApp()
@@ -101,6 +144,7 @@ function seedDir() {
   } catch (e) {
     console.log('[seed] 清空账本失败:', String(e).slice(0, 60))
   }
+  normalizeSeedDb(join(root, 'data', 'index.db'))
   return root
 }
 
@@ -111,6 +155,7 @@ const SUITES = [
   'e2e-auto.mjs',
   'e2e-undo-all.mjs',
   'e2e-undo-restore.mjs',
+  'e2e-restore-by-rightclick.mjs',
   'e2e-organize-rules.mjs',
   'e2e-organize-sort.mjs',
   'e2e-organize-areas.mjs',

@@ -295,6 +295,13 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
     void window.api.settings.set('browseSort', fileSort + (fileSortDesc ? ':desc' : ':asc'))
   }, [fileSort, fileSortDesc])
 
+  /** 这个路径是不是在收纳箱里（收纳箱里的文件才能「还原到原位置」） */
+  const inInboxPath = (p: string): boolean => {
+    const box = paths?.inbox ?? ''
+    if (!box) return false
+    return p.toLowerCase().startsWith((box + '\\').toLowerCase())
+  }
+
   const back = (): void => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s))
 
   /**
@@ -1437,6 +1444,36 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
             }}
           />
           <MenuItem label="复制路径" onClick={() => void copyPath(menu.item.path)} />
+          {/* 在收纳箱里看到的文件：可以就地还原回原位置，不用跑去收纳页翻账本 */}
+          {!menu.item.isDir && inInboxPath(menu.item.path) && (
+            <>
+              <div style={{ height: 1, background: 'var(--stroke)', margin: '4px 6px' }} />
+              <MenuItem
+                label="还原到原位置"
+                onClick={() => {
+                  const target = menu.item.path
+                  const nm = menu.item.name
+                  setMenu(null)
+                  void (async () => {
+                    const r = await window.api.organize.restoreByPath(target)
+                    if (r.ok) {
+                      onToast(
+                        (r as { error?: string }).error ??
+                          `已把「${nm}」放回原位置`,
+                      )
+                    } else {
+                      onToast(r.error ?? '还原失败')
+                    }
+                    // 刷新当前目录（文件会从收纳箱里消失）
+                    void window.api.listDir(currentDesktopRef.current || parent || '').then((res) => {
+                      seedIcons(res.icons)
+                      setDesktopEntries(res.rows)
+                    })
+                  })()
+                }}
+              />
+            </>
+          )}
           {menu.item.isDir && (
             <>
               <div style={{ height: 1, background: 'var(--stroke)', margin: '4px 6px' }} />

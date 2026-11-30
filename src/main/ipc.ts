@@ -819,6 +819,41 @@ export function registerIpc(ctx: Ctx): void {
     return listMoves(db)
   })
 
+  /**
+   * 按路径精确还原：给浏览页里「右键某个已收纳的文件 → 还原到原位置」用。
+   *
+   * 用户不用去收纳页翻账本，在哪看到它就能在哪把它放回去。
+   * 传入的是文件当前所在路径（收纳箱里的路径），找出它对应的那条搬运记录再还原。
+   */
+  ipcMain.handle('organize:restoreByPath', async (_e, target: unknown) => {
+    if (typeof target !== 'string' || !target) return { ok: false, error: '路径无效' }
+    try {
+      await reconcileMoves(db)
+      // 在所有未还原记录里找 dstPath 等于这个文件的（大小写不敏感，Windows 路径）
+      const all = listMoves(db, 5000)
+      const rec = all.find((m) => !m.undoneAt && m.dstPath.toLowerCase() === target.toLowerCase())
+      if (!rec) {
+        return { ok: false, error: '找不到这个文件的收纳记录（可能不是被本程序收纳的）' }
+      }
+      const r = await undoMove(db, rec.id, paths.desktop)
+      if (r.ok) {
+        refreshIconCacheSoon(dirname(rec.srcPath))
+        for (const w of BrowserWindow.getAllWindows()) {
+          w.webContents.send('fs:changed', { dir: dirname(rec.srcPath) })
+          w.webContents.send('fs:changed', { dir: paths.inbox })
+        }
+      }
+      return {
+        ok: r.ok,
+        error: r.error,
+        name: rec.name,
+        restoredTo: rec.srcPath,
+      }
+    } catch (e) {
+      return { ok: false, error: String(e) }
+    }
+  })
+
   ipcMain.handle('organize:undo', async (_e, id: unknown) => {
     if (typeof id !== 'number') return { ok: false, error: '记录无效' }
     const r = await undoMove(db, id, paths.desktop)

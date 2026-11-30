@@ -72,6 +72,12 @@ export type Api = {
     }>
     list: () => Promise<MoveRecord[]>
     undo: (id: number) => Promise<{ ok: boolean; error?: string }>
+    restoreByPath: (path: string) => Promise<{
+      ok: boolean
+      error?: string
+      name?: string
+      restoredTo?: string
+    }>
     folderCandidates: (dir: string) => Promise<
       { path: string; name: string; ext: string; size: number; mtime: number; decision: 'move' | 'skip'; reason: string }[]
     >

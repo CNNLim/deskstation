@@ -85,6 +85,17 @@ const setSort = async (page, value) => {
   await page.waitForTimeout(700)
 }
 
+/** 确保当前是列表视图：图标视图的文件夹格子显示的是 DIR 徽标，读不到文件名 */
+const ensureListView = async (page) => {
+  const isList = await page.evaluate(() => document.querySelectorAll('.list-row').length > 0)
+  if (isList) return
+  await page.evaluate(() => {
+    const b = Array.from(document.querySelectorAll('button')).find((x) => (x.textContent ?? '').trim() === '列表')
+    b?.click()
+  })
+  await page.waitForTimeout(1200)
+}
+
 const goDesktop = async (page) => {
   await page.evaluate(() => {
     const b = Array.from(document.querySelectorAll('aside button')).find((x) =>
@@ -93,6 +104,7 @@ const goDesktop = async (page) => {
     b?.click()
   })
   await page.waitForTimeout(1500)
+  await ensureListView(page)
 }
 
 let app = await launch()
@@ -113,6 +125,7 @@ for (let i = 0; i < 30; i++) {
 }
 console.log('[1] 默认排序:', sortValue)
 check('默认按修改时间 新 → 旧', sortValue === 'mtime:desc', sortValue)
+await ensureListView(page)
 let order = await readOrder(page)
 console.log('[2] 默认顺序:', JSON.stringify(order))
 
@@ -131,6 +144,7 @@ check('文件夹排在文件前面', dirIdx >= 0 && dirIdx < firstFileIdx, `文�
 
 // 4) 名称升序
 await setSort(page, 'name:asc')
+await ensureListView(page)
 order = await readOrder(page)
 const byName = order.filter((n) => n.includes('最旧') || n.includes('中间') || n.includes('最新'))
 console.log('[4] 名称升序:', JSON.stringify(byName))
@@ -144,6 +158,7 @@ check('名称排序时文件夹仍在前', dirIdx2 === 0, String(dirIdx2))
 
 // 5) 大小降序
 await setSort(page, 'size:desc')
+await ensureListView(page)
 order = await readOrder(page)
 const bySize = order.filter((n) => n.includes('最旧') || n.includes('中间') || n.includes('最新'))
 console.log('[5] 大小降序:', JSON.stringify(bySize))

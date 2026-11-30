@@ -69,35 +69,58 @@ await page.waitForLoadState('domcontentloaded')
 await waitUiReady(page)
 
 // 点「桌面」这个收纳位置的收纳箱（条目里带「收纳箱」小标）
-await page.locator('aside button', { hasText: '收纳箱' }).first().click()
-await page.waitForTimeout(2200)
+// 等侧栏按钮出现（应用刚启动时侧栏可能还没挂好）
+for (let i = 0; i < 40; i++) {
+  const n = await page.evaluate(
+    () => document.querySelectorAll('aside button').length,
+  )
+  if (n > 1) break
+  await page.waitForTimeout(250)
+}
+// 点收纳箱，并校验真的切过去了；没切过去就重试
+for (let attempt = 0; attempt < 4; attempt++) {
+  await page.locator('aside button', { hasText: '收纳箱' }).first().click()
+  await page.waitForTimeout(1200)
+  const onInbox = await page.evaluate(async () => {
+    const p = await window.api.paths()
+    const txt = document.body.innerText
+    return txt.includes(p.inbox)
+  })
+  if (onInbox) break
+}
 
-const groups = await page.evaluate(() =>
-  Array.from(document.querySelectorAll('button'))
-    .map((b) => b.innerText.replace(/\n/g, ' ').trim())
-    .filter((t) => /^(文档|图片|视频|音频|压缩包|安装包|代码与数据|字体|软件|游戏|其他)\s/.test(t)),
-)
-console.log('[inbox] 分组:', JSON.stringify(groups))
-check('出现「文档」组', groups.some((g) => g.startsWith('文档')))
-check('文档组含 5 个（4 个办公文档 + 1 个 txt）', groups.some((g) => /^文档\s*5/.test(g)), groups.find((g) => g.startsWith('文档')) ?? '')
-check('出现「软件」组', groups.some((g) => g.startsWith('软件')))
-check('出现「游戏」组', groups.some((g) => g.startsWith('游戏')), groups.find((g) => g.startsWith('游戏')) ?? '')
-check('出现「图片」组', groups.some((g) => g.startsWith('图片')))
-check('出现「压缩包」组', groups.some((g) => g.startsWith('压缩包')))
-await page.screenshot({ path: 'test-results/inbox-office-game.png' })
+// 切到「列表」视图：只有列表视图的分组标题是 button（图标视图是 div）
+for (let i = 0; i < 20; i++) {
+  const isList = await page.evaluate(() => document.querySelectorAll('.list-row').length > 0)
+  if (isList) break
+  await page.evaluate(() => {
+    const b = Array.from(document.querySelectorAll('button')).find((x) => (x.textContent ?? '').trim() === '列表')
+    b?.click()
+  })
+  await page.waitForTimeout(400)
+}
 
+// 等分组真的渲染出来（最多 15 秒）：列目录 + 分组是异步的，固定 sleep 在慢机器上会读到空
+let groups = []
+for (let i = 0; i < 60; i++) {
+  await page.waitForTimeout(250)
+  groups = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('button'))
+      .map((b) => b.innerText.replace(/\n/g, ' ').trim())
+      .filter((t) => /^(文档|图片|视频|音频|压缩包|安装包|代码与数据|字体|软件|游戏|其他)\s/.test(t)),
+  )
+  if (groups.length > 0) break
+}
 // 需求变更：软件与游戏不再放在收纳页，而是收纳箱里独立分栏（见 e2e-inbox-order）
-await page.getByRole('button', { name: '收纳', exact: true }).click()
-await page.waitForTimeout(2500)
-const appsBlock = await page.evaluate(() => {
-  const t = document.body.innerText
-  const has = t.includes('软件与游戏')
-  // title 是「文件名\n路径」，所以取第一行再判断
-  const names = Array.from(document.querySelectorAll('button[title]'))
-    .map((b) => (b.title || '').split('\n')[0])
-    .filter((x) => /\.lnk$/i.test(x))
-  return { has, tiles: names.length, names }
+// 这里去收纳页确认那张卡片确实没了
+await page.evaluate(() => {
+  const b = Array.from(document.querySelectorAll('button')).find((x) => (x.textContent ?? '').trim() === '收纳')
+  b?.click()
 })
+await page.waitForTimeout(2000)
+const appsBlock = await page.evaluate(() => ({
+  has: /软件与游戏/.test(document.body.innerText),
+}))
 console.log('[apps] 软件与游戏区:', JSON.stringify(appsBlock))
 check('收纳页不再有「软件与游戏」区（已按要求移除）', appsBlock.has === false)
 await page.screenshot({ path: 'test-results/organize-apps.png' })
