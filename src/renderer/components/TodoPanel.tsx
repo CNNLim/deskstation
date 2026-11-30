@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useDismissMenu } from './useDismissMenu'
 
 /**
  * 今日待办面板
@@ -6,12 +7,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
  * 参考用户给的视频：深色半透明卡片、标题栏、一行快速输入、可折叠分组、
  * 每条左侧一个优先级色块、右侧日期。
  *
- * 交互上的几个决定：
+ * 交互决定：
  *  - 输入框回车即创建（默认「今天」），不弹任何对话框：随手记是最高频动作。
- *  - 优先级点一下就循环切换（普通 → 重要 → 紧急 → 普通），比下拉菜单快。
+ *  - 优先级：左键点一下循环切换（快），右键弹出三色菜单直接选（准）。
+ *    两种都留 —— 熟手用左键连点，想精确指定时用右键。
+ *  - 标题栏右上角有快捷按钮：钉住（总在最上方）、贴靠、收起。
+ *    参考视频里就是这排小图标，用户明确要求「有个钉住的快捷键」。
  *  - 勾选完成不删除，移到「已完成」分组，默认折叠，不干扰视线。
  *  - 双击文字可以直接改，回车保存、Esc 取消。
- *  - 分组标题可以折叠，折叠状态记在本地，下次还是这样。
+ *  - 所有动效都走 --dur-* 令牌，并在「减少动效」开启时自动关掉。
  */
 
 type Todo = {
@@ -25,6 +29,7 @@ type Todo = {
 
 const PRIORITY_COLOR = ['#0a84ff', '#f5a623', '#e5484d'] as const
 const PRIORITY_LABEL = ['普通', '重要', '紧急'] as const
+const PRIORITY_HINT = ['普通（蓝）', '重要（橙）', '紧急（红）'] as const
 
 function todayStr(d = new Date()): string {
   const y = d.getFullYear()
@@ -47,9 +52,11 @@ function humanDate(due: string): string {
 }
 
 export default function TodoPanel({
+  panelKey = 'todo',
   onToast,
   onMenu,
 }: {
+  panelKey?: string
   onToast?: (m: string) => void
   onMenu?: (at: { x: number; y: number }) => void
 }): JSX.Element {
@@ -60,8 +67,14 @@ export default function TodoPanel({
   const [editText, setEditText] = useState('')
   // 折叠状态：默认「已完成」收起，其余展开
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ done: true })
+  // 标题栏快捷状态
+  const [onTop, setOnTop] = useState(true)
+  // 优先级右键菜单：给哪一条、弹在哪
+  const [colorMenu, setColorMenu] = useState<{ id: number; x: number; y: number } | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
+  // 刚添加的那条，用来播「出现」动画
+  const [justAdded, setJustAdded] = useState<number | null>(null)
 
   const load = useCallback(async (): Promise<void> => {
     const list = await window.api.todo.list()
@@ -75,18 +88,36 @@ export default function TodoPanel({
     return () => window.clearInterval(t)
   }, [load])
 
+  // 读「总在最上方」的真实状态
+  useEffect(() => {
+    void window.api.mini.onTop(panelKey).then((v) => setOnTop(!!v))
+  }, [panelKey])
+
+  // 内容一变就报高度：待办面板是常驻小窗，条数会增减，
+  // 只在小窗首次渲染时贴合一次会导致后面越加越挤。
   useEffect(() => {
     const h = rootRef.current?.scrollHeight ?? 0
-    if (h > 0) void window.api.mini.fit('todo', h + 6)
-  }, [todos, collapsed])
+    if (h > 0) void window.api.mini.fit(panelKey, h + 6)
+  }, [todos, collapsed, panelKey])
+
+  useDismissMenu(
+    colorMenu,
+    useCallback(() => setColorMenu(null), []),
+  )
 
   const add = async (): Promise<void> => {
     const v = text.trim()
     if (!v) return
     await window.api.todo.add(v, priority, todayStr())
     setText('')
-    // 保持优先级不变：连续记多条同类事项时不用重复点
     await load()
+    // 找到刚加的那条播动画（最新的未完成、文本相同）
+    const after = await window.api.todo.list()
+    const mine = after.find((t) => !t.doneAt && t.text === v)
+    if (mine) {
+      setJustAdded(mine.id)
+      window.setTimeout(() => setJustAdded(null), 400)
+    }
     inputRef.current?.focus()
   }
 
@@ -115,6 +146,12 @@ export default function TodoPanel({
     await load()
   }
 
+  const setPriorityOf = async (id: number, p: 0 | 1 | 2): Promise<void> => {
+    await window.api.todo.priority(id, p)
+    setColorMenu(null)
+    await load()
+  }
+
   const saveEdit = async (): Promise<void> => {
     if (editingId == null) return
     const v = editText.trim()
@@ -123,11 +160,51 @@ export default function TodoPanel({
     await load()
   }
 
+  const toggleOnTop = async (): Promise<void> => {
+    const next = !onTop
+    setOnTop(next)
+    await window.api.mini.setOnTop(panelKey, next)
+    onToast?.(next ? '已钉住：不会被其他窗口盖住' : '已取消钉住：可以被其他窗口盖住')
+  }
+
   const openCount = todos.filter((t) => !t.doneAt).length
+
+  /** 标题栏小圆按钮，参考视频里右上角那排 */
+  const iconBtn = (
+    label: string,
+    title: string,
+    active: boolean,
+    onClick: () => void,
+    glyph: JSX.Element,
+  ): JSX.Element => (
+    <button
+      className="mini-nodrag todo-iconbtn"
+      aria-label={label}
+      aria-pressed={active}
+      title={title}
+      onClick={(e) => {
+        e.stopPropagation()
+        onClick()
+      }}
+      style={{
+        width: 20,
+        height: 20,
+        borderRadius: 5,
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        color: active ? 'var(--accent)' : 'var(--text-3)',
+        background: active ? 'color-mix(in srgb, var(--accent) 16%, transparent)' : 'transparent',
+        flexShrink: 0,
+      }}
+    >
+      {glyph}
+    </button>
+  )
 
   return (
     <div ref={rootRef} style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-      {/* 标题栏：和 mini 一致，右键出菜单 */}
+      {/* 标题栏：左边标题，右边钉住 / 收起；右键出完整菜单 */}
       <div
         className="mini-drag"
         onContextMenu={(e) => {
@@ -157,15 +234,49 @@ export default function TodoPanel({
           <span className="mini-title-text">今日待办</span>
           <span className="mini-title-count">{openCount}</span>
         </div>
+        <span style={{ flex: 1 }} />
+        {/* 钉住：用户明确要求的快捷按钮 */}
+        {iconBtn(
+          onTop ? '取消钉住' : '钉住（总在最上方）',
+          onTop ? '已钉住：不被其他窗口盖住（点击取消）' : '钉住：让待办一直在最上面',
+          onTop,
+          () => void toggleOnTop(),
+          <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden>
+            <path
+              d="M6.2 1.8h3.6l-.5 3.4 2 1.9v1.3H4.7V7.1l2-1.9z"
+              fill={onTop ? 'currentColor' : 'none'}
+              stroke="currentColor"
+              strokeWidth="1.2"
+              strokeLinejoin="round"
+            />
+            <path d="M8 8.6v5.6" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+          </svg>,
+        )}
+        {/* 收起：和参考视频右上角的 × 一致 */}
+        {iconBtn(
+          '收起待办',
+          '收起（托盘或设置里可以再叫回来）',
+          false,
+          () => void window.api.mini.hide(panelKey),
+          <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden>
+            <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+          </svg>,
+        )}
       </div>
 
       {/* 快速输入：回车即建 */}
       <div style={{ padding: '6px 10px 8px', display: 'flex', alignItems: 'center', gap: 6 }}>
         <button
-          className="mini-nodrag"
+          className="mini-nodrag todo-dot"
           onClick={() => setPriority((p) => ((p + 1) % 3) as 0 | 1 | 2)}
-          title={`优先级：${PRIORITY_LABEL[priority]}（点一下切换）`}
-          aria-label={`优先级 ${PRIORITY_LABEL[priority]}`}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            // 新建时的颜色：右键直接选
+            const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+            setColorMenu({ id: -1, x: rect.left, y: rect.bottom + 2 })
+          }}
+          title={`优先级：${PRIORITY_HINT[priority]}（左键循环 / 右键选择）`}
+          aria-label={`新建优先级 ${PRIORITY_LABEL[priority]}`}
           style={{
             width: 14,
             height: 14,
@@ -230,7 +341,7 @@ export default function TodoPanel({
           return (
             <div key={g.key} style={{ marginTop: 6 }}>
               <button
-                className="mini-nodrag"
+                className="mini-nodrag todo-group"
                 onClick={() => toggleGroup(g.key)}
                 aria-expanded={!isCollapsed}
                 style={{
@@ -244,7 +355,16 @@ export default function TodoPanel({
                   textAlign: 'left',
                 }}
               >
-                <span style={{ width: 8, display: 'inline-block' }}>{isCollapsed ? '▸' : '▾'}</span>
+                <span
+                  className="todo-caret"
+                  style={{
+                    width: 8,
+                    display: 'inline-block',
+                    transform: isCollapsed ? 'rotate(0deg)' : 'rotate(90deg)',
+                  }}
+                >
+                  ▸
+                </span>
                 <span>{g.title}</span>
                 <span style={{ marginLeft: 2, opacity: 0.75 }}>{g.items.length}</span>
               </button>
@@ -253,6 +373,7 @@ export default function TodoPanel({
                 g.items.map((t) => (
                   <div
                     key={t.id}
+                    className={'todo-row' + (justAdded === t.id ? ' todo-row--new' : '')}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -263,13 +384,14 @@ export default function TodoPanel({
                   >
                     {/* 勾选 */}
                     <button
-                      className="mini-nodrag"
+                      className="mini-nodrag todo-check"
                       onClick={async () => {
                         await window.api.todo.done(t.id, !t.doneAt)
                         await load()
                       }}
                       title={t.doneAt ? '标记为未完成' : '标记为完成'}
                       aria-label={t.doneAt ? '标记为未完成' : '标记为完成'}
+                      aria-pressed={!!t.doneAt}
                       style={{
                         width: 13,
                         height: 13,
@@ -280,18 +402,22 @@ export default function TodoPanel({
                         cursor: 'pointer',
                       }}
                     />
-                    {/* 优先级色点：点一下循环切换 */}
+                    {/* 优先级色点：左键循环 / 右键选颜色 */}
                     {!isDone && (
                       <button
-                        className="mini-nodrag"
+                        className="mini-nodrag todo-dot"
                         onClick={() => void cyclePriority(t)}
-                        title={`优先级：${PRIORITY_LABEL[t.priority]}（点一下切换）`}
+                        onContextMenu={(e) => {
+                          e.preventDefault()
+                          setColorMenu({ id: t.id, x: e.clientX, y: e.clientY })
+                        }}
+                        title={`优先级：${PRIORITY_HINT[t.priority]}（左键循环 / 右键选择）`}
                         aria-label={`优先级 ${PRIORITY_LABEL[t.priority]}`}
                         style={{
-                          width: 6,
-                          height: 6,
+                          width: 7,
+                          height: 7,
                           flexShrink: 0,
-                          borderRadius: 3,
+                          borderRadius: 4,
                           background: PRIORITY_COLOR[t.priority],
                           cursor: 'pointer',
                         }}
@@ -347,7 +473,7 @@ export default function TodoPanel({
                       {humanDate(t.due)}
                     </span>
                     <button
-                      className="mini-nodrag"
+                      className="mini-nodrag todo-del"
                       onClick={async () => {
                         await window.api.todo.remove(t.id)
                         await load()
@@ -355,12 +481,7 @@ export default function TodoPanel({
                       }}
                       title="删除这条"
                       aria-label="删除这条"
-                      style={{
-                        flexShrink: 0,
-                        fontSize: 11,
-                        color: 'var(--text-3)',
-                        padding: '0 2px',
-                      }}
+                      style={{ flexShrink: 0, fontSize: 11, color: 'var(--text-3)', padding: '0 2px' }}
                     >
                       ✕
                     </button>
@@ -370,6 +491,79 @@ export default function TodoPanel({
           )
         })}
       </div>
+
+      {/* 优先级颜色菜单：右键色点弹出 */}
+      {colorMenu && (
+        <div
+          role="menu"
+          className="todo-colormenu"
+          onClick={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          style={{
+            position: 'fixed',
+            left: Math.max(4, Math.min(colorMenu.x, window.innerWidth - 130)),
+            top: Math.max(4, Math.min(colorMenu.y, window.innerHeight - 96)),
+            zIndex: 9999,
+            minWidth: 120,
+            padding: 4,
+            borderRadius: 8,
+            border: '1px solid var(--mini-stroke)',
+            background: 'var(--mini-bg)',
+            backdropFilter: 'blur(24px)',
+            boxShadow: '0 6px 24px rgba(0,0,0,0.35)',
+          }}
+        >
+          {([0, 1, 2] as const).map((p) =>
+            colorMenu.id === -1 ? (
+              <button
+                key={p}
+                role="menuitem"
+                className="todo-menuitem"
+                onClick={() => {
+                  setPriority(p)
+                  setColorMenu(null)
+                }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  width: '100%',
+                  textAlign: 'left',
+                  padding: '6px 9px',
+                  borderRadius: 6,
+                  fontSize: 12,
+                  color: 'var(--text)',
+                }}
+              >
+                <span style={{ width: 9, height: 9, borderRadius: 3, background: PRIORITY_COLOR[p] }} />
+                <span>{PRIORITY_HINT[p]}</span>
+                {priority === p && <span style={{ marginLeft: 'auto', color: 'var(--accent)' }}>✓</span>}
+              </button>
+            ) : (
+              <button
+                key={p}
+                role="menuitem"
+                className="todo-menuitem"
+                onClick={() => void setPriorityOf(colorMenu.id, p)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  width: '100%',
+                  textAlign: 'left',
+                  padding: '6px 9px',
+                  borderRadius: 6,
+                  fontSize: 12,
+                  color: 'var(--text)',
+                }}
+              >
+                <span style={{ width: 9, height: 9, borderRadius: 3, background: PRIORITY_COLOR[p] }} />
+                <span>{PRIORITY_HINT[p]}</span>
+              </button>
+            ),
+          )}
+        </div>
+      )}
     </div>
   )
 }

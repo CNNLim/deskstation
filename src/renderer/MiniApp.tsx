@@ -387,6 +387,7 @@ export default function Mini(): JSX.Element {
         style={{ height: 'auto' }}
       >
         <TodoPanel
+          panelKey={key}
           onToast={(m) => setErr(m)}
           onMenu={(at) => setMenu(at)}
         />

@@ -250,3 +250,144 @@ body.mini-body {
 .mini-list::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* ── 今日待办：动效与交互反馈 ─────────────────────────────
+   原则：轻、快、可关。所有过渡都吃 --dur-* 令牌，
+   开「减少动效」时全部关掉（[data-reduce='1'] 那段）。 */
+
+.todo-row {
+  transition:
+    background var(--dur-fast) var(--ease),
+    opacity var(--dur-base) var(--ease);
+}
+.todo-row:hover {
+  background: var(--mini-hover);
+}
+/* 刚添加的那条：淡入 + 轻微上移，让用户看清「记上了」 */
+.todo-row--new {
+  animation: todoIn var(--dur-base) var(--ease) both;
+}
+@keyframes todoIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 勾选框：点下去有回弹，明确「这一下生效了」 */
+.todo-check {
+  transition:
+    background var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+.todo-check:active {
+  transform: scale(0.86);
+}
+.todo-check[aria-pressed='true'] {
+  animation: todoPop var(--dur-base) var(--ease);
+}
+@keyframes todoPop {
+  0% {
+    transform: scale(0.8);
+  }
+  60% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* 优先级色点：hover 放大一点，提示「可以点」 */
+.todo-dot {
+  transition:
+    transform var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+.todo-dot:hover {
+  transform: scale(1.25);
+  box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 18%, transparent);
+}
+.todo-dot:active {
+  transform: scale(0.9);
+}
+
+/* 分组折叠箭头：转起来，而不是硬切 */
+.todo-caret {
+  transition: transform var(--dur-base) var(--ease);
+  display: inline-block;
+}
+.todo-group:hover {
+  color: var(--text-2);
+}
+
+/* 标题栏小圆按钮 */
+.todo-iconbtn {
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+.todo-iconbtn:hover {
+  background: var(--mini-hover);
+  color: var(--text);
+}
+.todo-iconbtn:active {
+  transform: scale(0.9);
+}
+
+/* 颜色菜单：淡入 + 从上方落下一点 */
+.todo-colormenu {
+  animation: todoMenuIn var(--dur-fast) var(--ease) both;
+  transform-origin: top center;
+}
+@keyframes todoMenuIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.todo-menuitem {
+  transition: background var(--dur-fast) var(--ease);
+}
+.todo-menuitem:hover {
+  background: var(--mini-hover);
+}
+
+/* 删除按钮：平时很淡，hover 才明显 */
+.todo-del {
+  opacity: 0.35;
+  transition:
+    opacity var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+.todo-row:hover .todo-del {
+  opacity: 1;
+}
+.todo-del:hover {
+  color: var(--danger);
+}
+
+/* 减少动效：一律关掉 */
+[data-reduce='1'] .todo-row,
+[data-reduce='1'] .todo-row--new,
+[data-reduce='1'] .todo-check,
+[data-reduce='1'] .todo-dot,
+[data-reduce='1'] .todo-caret,
+[data-reduce='1'] .todo-iconbtn,
+[data-reduce='1'] .todo-colormenu,
+[data-reduce='1'] .todo-menuitem,
+[data-reduce='1'] .todo-del {
+  animation: none !important;
+  transition: none !important;
+  transform: none !important;
+}

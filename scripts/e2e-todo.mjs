@@ -93,7 +93,7 @@ check('默认归「今天」', list[0]?.due === todayStr, `${list[0]?.due} vs ${
 // 3) 优先级循环切换
 const p0 = list[0].priority
 await todo.evaluate(() => {
-  const b = Array.from(document.querySelectorAll('button')).find((x) => (x.getAttribute('aria-label') ?? '').startsWith('优先级'))
+  const b = document.querySelector('.todo-dot:not(.todo-row .todo-dot)')
   b?.click()
 })
 await input.fill('改优先级测试')
@@ -107,7 +107,7 @@ check('优先级点一下切换（0 → 1）', pItem?.priority === 1, String(pIt
 // 再点两次回到 0
 for (let i = 0; i < 2; i++) {
   await todo.evaluate(() => {
-    const b = Array.from(document.querySelectorAll('button')).find((x) => (x.getAttribute('aria-label') ?? '').startsWith('优先级'))
+    const b = document.querySelector('.todo-dot:not(.todo-row .todo-dot)')
     b?.click()
   })
   await todo.waitForTimeout(200)
