@@ -169,6 +169,7 @@ const SUITES = [
   'e2e-location-delete.mjs',
   'e2e-mini.mjs',
   'e2e-mini-ontop.mjs',
+  'e2e-mini-dock-file.mjs',
   'e2e-mini-resize.mjs',
   'e2e-mini-realclick.mjs',
   'e2e-mini-search-collapse.mjs',

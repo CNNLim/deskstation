@@ -35,6 +35,8 @@ import {
   pinnedFolders as readPinnedFolders,
   reassertOnTop,
   listPanels as readPanelsForTop,
+  pinnedFiles as readPinnedFiles,
+  pinFile,
 } from './mini'
 import { createTray, refreshTray, destroyTray, hasTray, type TrayCtx } from './tray'
 import { registerPreviewScheme, handlePreviewProtocol } from './preview'
@@ -568,6 +570,15 @@ function createMini(): void {
       p.once('ready-to-show', () => showPanel(folder))
     } catch {
       /* 文件夹可能已经不存在，跳过 */
+    }
+  }
+  // 上次钉住的**文件**小窗也要还原（软件快捷方式 / 文档）
+  for (const file of readPinnedFiles(db)) {
+    try {
+      const p = pinFile(miniCtx(), file)
+      p.once('ready-to-show', () => showPanel('file:' + file.toLowerCase()))
+    } catch {
+      /* 文件可能已经不存在，跳过 */
     }
   }
 }

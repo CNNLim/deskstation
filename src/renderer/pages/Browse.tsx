@@ -1484,6 +1484,22 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
               )}
             </>
           )}
+          {/* 文件也能做成小窗：把软件快捷方式 / 文档放到桌面随时点开 */}
+          {!menu.item.isDir && (
+            <>
+              <div style={{ height: 1, background: 'var(--stroke)', margin: '4px 6px' }} />
+              <MenuItem
+                label="为这个文件建立小窗"
+                onClick={() => {
+                  const p = menu.item.path
+                  setMenu(null)
+                  void window.api.mini.pinFile(p).then((r) => {
+                    onToast(r?.ok ? '已建立小窗，可以拖到屏幕顶部收起' : (r?.error ?? '建立小窗失败'))
+                  })
+                }}
+              />
+            </>
+          )}
           {!menu.item.isDir && pinned.length > 0 && (
             <>
               <div style={{ height: 1, background: 'var(--stroke)', margin: '4px 6px' }} />

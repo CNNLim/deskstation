@@ -11,7 +11,7 @@ import {
   getSetting, setSetting, listMoves, countFiles, countDirs, ftsCount, upsertFiles, removeMissingIn, clearIndex, markHidden, isHiddenPath, recentFiles, listDir, countMovesToday, readRules, writeRules, } from './db'
 import { detectHidden, forgetHidden } from './hidden'
 import { getIcons, forgetIconsIn } from './icons'
-import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop } from './mini'
+import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop, pinFile, unpinFile, pinnedFiles, isDockTop, isAutoHide, setDockTop, setAutoHide, setExpanded } from './mini'
 import { trayInfo } from './tray'
 import { readPreview } from './preview'
 import { readDirLive } from './scanner'
@@ -925,6 +925,44 @@ export function registerIpc(ctx: Ctx): void {
   })
 
   /** 小窗「总在最上方」：读当前状态 */
+  /** 给文件（软件快捷方式 / 文档）建立小窗 */
+  ipcMain.handle('mini:pinFile', (_e, file: unknown) => {
+    if (typeof file !== 'string' || !file) return { ok: false }
+    try {
+      pinFile({ db, preloadPath: join(__dirname, '../preload/index.js'), rendererUrl: process.env['ELECTRON_RENDERER_URL'] }, file)
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: String(e) }
+    }
+  })
+
+  ipcMain.handle('mini:unpinFile', (_e, file: unknown) => {
+    if (typeof file !== 'string' || !file) return { ok: false }
+    unpinFile({ db, preloadPath: join(__dirname, '../preload/index.js'), rendererUrl: process.env['ELECTRON_RENDERER_URL'] }, file)
+    return { ok: true }
+  })
+
+  ipcMain.handle('mini:files', () => pinnedFiles(db))
+
+  /** 贴顶 / 自动收起 */
+  ipcMain.handle('mini:dock', (_e, key: unknown) => {
+    const k = typeof key === 'string' ? key : ''
+    return { dock: isDockTop(db, k), autoHide: isAutoHide(db, k) }
+  })
+  ipcMain.handle('mini:setDock', (_e, key: unknown, on: unknown) => {
+    setDockTop(db, typeof key === 'string' ? key : '', on === true)
+    return true
+  })
+  ipcMain.handle('mini:setAutoHide', (_e, key: unknown, on: unknown) => {
+    setAutoHide(db, typeof key === 'string' ? key : '', on === true)
+    return true
+  })
+  /** 鼠标进入/离开时展开收起 */
+  ipcMain.handle('mini:setExpanded', (_e, key: unknown, expanded: unknown) => {
+    setExpanded(typeof key === 'string' ? key : '', expanded === true)
+    return true
+  })
+
   ipcMain.handle('mini:onTop', (_e, key: unknown) => {
     const k = typeof key === 'string' ? key : ''
     return isPinnedTop(db, k)

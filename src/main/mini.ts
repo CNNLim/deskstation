@@ -18,6 +18,10 @@ const MAX_W = 560
 const MIN_H = 120
 const MAX_H = 640
 const MARGIN = 24
+/** 贴顶收起后露出的细长条高度（能悬停、能看见，又不挡视线） */
+const DOCK_STRIP = 10
+/** 贴顶时默认宽度 */
+const DOCK_W = 460
 
 type Ctx = { db: Db; preloadPath: string; rendererUrl?: string }
 
@@ -85,6 +89,148 @@ function ensureOnScreen(
   return inX && inY ? { x, y } : defaultPos(h, offsetIndex, width)
 }
 
+/** 这个面板是否「贴顶停靠」 */
+export function isDockTop(db: Db, key: string): boolean {
+  return getSetting(db, 'miniDock:' + key) === '1'
+}
+
+/** 这个面板是否「悬停自动展开 / 离开自动收起」 */
+export function isAutoHide(db: Db, key: string): boolean {
+  return getSetting(db, 'miniAutoHide:' + key) === '1'
+}
+
+/** 当前是否已展开（贴顶 + 自动收起时才需要区分） */
+const expandedState = new Map<string, boolean>()
+
+/**
+ * 按设置把窗口几何摆好。
+ *
+ * 贴顶模式下窗口吸在屏幕最上沿、水平居中；
+ * 开了自动收起就只露出 DOCK_STRIP 那么高的一条，
+ * 鼠标移上去再由 setExpanded 展开。
+ */
+export function applyDock(key: string): void {
+  const w = getMiniWindow(key)
+  if (!w || w.isDestroyed() || !stateCtx) return
+  const area = screen.getPrimaryDisplay().workArea
+  const dock = isDockTop(stateCtx.db, key)
+  const autoHide = isAutoHide(stateCtx.db, key)
+  const full = clampH(
+    Number(getSetting(stateCtx.db, 'miniHeight:' + key) ?? getSetting(stateCtx.db, 'miniHeight') ?? 320),
+  )
+  if (!dock) {
+    // 回到浮动模式：恢复完整高度，位置用记下的（没有就默认右下）
+    // 浮动模式必须用**用户自己保存的宽度**，不能套贴顶用的 DOCK_W，
+    // 否则用户拖过的宽度会被悄悄改掉（这个 bug 真的发生过）。
+    const savedW = clampW(Number(getSetting(stateCtx.db, 'miniWidth:' + key) ?? WIDTH))
+    const pos = readPos(stateCtx.db, key) ?? defaultPos(full, 0, savedW)
+    expandedState.set(key, true)
+    try {
+      w.setMinimumSize(MIN_W, MIN_H)
+      w.setResizable(true)
+    } catch {
+      /* 忽略 */
+    }
+    w.setBounds({ x: pos.x, y: pos.y, width: savedW, height: full })
+    return
+  }
+  const expanded = autoHide ? (expandedState.get(key) ?? false) : true
+  expandedState.set(key, expanded)
+  /**
+   * 收起时**不改变窗口高度**，而是把窗口整体往上移，只露出底部一条。
+   *
+   * 为什么不用「把高度设成 10」：Windows 对窗口有最小高度限制
+   * （实测无论怎么设 minimumSize / 关掉 resizable，都会被夹到约 39px），
+   * 收起效果就会变成一块 39px 的挡板。移到屏幕外只露一条是可靠做法。
+   */
+  const shift = expanded ? 0 : Math.max(0, full - DOCK_STRIP)
+  try {
+    w.setResizable(true)
+    w.setMinimumSize(MIN_W, MIN_H)
+  } catch {
+    /* 个别平台不支持就算了 */
+  }
+  w.setBounds({
+    x: Math.round(area.x + (area.width - DOCK_W) / 2),
+    y: Math.round(area.y) - shift,
+    width: DOCK_W,
+    height: full,
+  })
+  if (!w.isVisible()) w.showInactive()
+}
+
+/** 设置/取消贴顶 */
+export function setDockTop(db: Db, key: string, on: boolean): void {
+  setSetting(db, 'miniDock:' + key, on ? '1' : '0')
+  // 取消贴顶时，把自动收起也关掉，避免留在 10px 高的怪状态
+  if (!on) {
+    setSetting(db, 'miniAutoHide:' + key, '0')
+    expandedState.set(key, true)
+  }
+  applyDock(key)
+}
+
+/** 设置/取消自动收起（只有贴顶时有意义） */
+export function setAutoHide(db: Db, key: string, on: boolean): void {
+  setSetting(db, 'miniAutoHide:' + key, on ? '1' : '0')
+  expandedState.set(key, !on)
+  applyDock(key)
+}
+
+/** 鼠标进入/离开时展开或收起（只在贴顶 + 自动收起时生效） */
+export function setExpanded(key: string, expanded: boolean): void {
+  if (!stateCtx) return
+  if (!isDockTop(stateCtx.db, key) || !isAutoHide(stateCtx.db, key)) return
+  if (expandedState.get(key) === expanded) return
+  expandedState.set(key, expanded)
+  applyDock(key)
+}
+
+/** 已钉住的文件小窗（文件路径列表） */
+export function pinnedFiles(db: Db): string[] {
+  const raw = getSetting(db, 'miniFiles')
+  if (!raw) return []
+  try {
+    const arr = JSON.parse(raw)
+    return Array.isArray(arr) ? arr.filter((x): x is string => typeof x === 'string' && !!x) : []
+  } catch {
+    return []
+  }
+}
+
+function setPinnedFiles(db: Db, list: string[]): void {
+  setSetting(db, 'miniFiles', JSON.stringify(list))
+}
+
+/** 给某个文件（软件快捷方式、文档等）建立小窗 */
+export function pinFile(ctx: Ctx, file: string): BrowserWindow {
+  stateCtx = ctx
+  const list = pinnedFiles(ctx.db)
+  if (!list.some((x) => x.toLowerCase() === file.toLowerCase())) {
+    setPinnedFiles(ctx.db, [...list, file])
+  }
+  const win = openPanel(ctx, undefined, file)
+  // openPanel 里是 show:false（等页面加载好再显示）。
+  // 用户点「建立小窗」之后必须真的看到窗口，所以这里补一次显示；
+  // 不抢焦点（showInactive），避免把用户正在用的窗口顶掉。
+  if (!win.isVisible()) {
+    const showIt = (): void => {
+      if (!win.isDestroyed() && !win.isVisible()) win.showInactive()
+    }
+    win.webContents.once('did-finish-load', showIt)
+    // 兜底：万一 did-finish-load 已经过了
+    setTimeout(showIt, 600)
+  }
+  return win
+}
+
+/** 关闭某个文件小窗并从列表里移除 */
+export function unpinFile(ctx: Ctx, file: string): void {
+  const list = pinnedFiles(ctx.db).filter((x) => x.toLowerCase() !== file.toLowerCase())
+  setPinnedFiles(ctx.db, list)
+  closePanel('file:' + file.toLowerCase())
+}
+
 export function pinnedFolders(db: Db): string[] {
   const raw = getSetting(db, 'miniPinned')
   if (!raw) return []
@@ -101,9 +247,10 @@ function setPinnedFolders(db: Db, list: string[]): void {
 }
 
 /** 建立（或取回）一个面板 */
-export function openPanel(ctx: Ctx, folder?: string): BrowserWindow {
+export function openPanel(ctx: Ctx, folder?: string, file?: string): BrowserWindow {
   stateCtx = ctx
-  const key = keyOf(folder)
+  // 文件小窗用 file: 前缀，避免和同名文件夹撞 key
+  const key = file ? 'file:' + file.toLowerCase() : keyOf(folder)
   const existing = wins.get(key)
   if (existing && !existing.isDestroyed()) {
     if (!existing.isVisible()) existing.showInactive()
@@ -161,7 +308,7 @@ export function openPanel(ctx: Ctx, folder?: string): BrowserWindow {
     return { action: 'deny' }
   })
 
-  const query = { key, ...(folder ? { folder } : {}) }
+  const query = { key, ...(folder ? { folder } : {}), ...(file ? { file } : {}) }
   if (ctx.rendererUrl) {
     const qs = new URLSearchParams(query).toString()
     void win.loadURL(`${ctx.rendererUrl}/mini.html?${qs}`)
@@ -184,6 +331,13 @@ export function openPanel(ctx: Ctx, folder?: string): BrowserWindow {
   // 用户拖边缘改过大小：记住尺寸，并停止自动贴合内容
   win.on('resized', () => {
     if (win.isDestroyed()) return
+    // 贴顶 + 自动收起时，收起状态的高度只有 10px —— 那不是用户想要的窗口高度，
+    // 存下去会导致下次展开也只有 10px，所以跳过高度记录。
+    if (isDockTop(ctx.db, key)) {
+      const b2 = win.getBounds()
+      setSetting(ctx.db, `miniWidth:${key}`, String(clampW(b2.width)))
+      return
+    }
     const b = win.getBounds()
     setSetting(ctx.db, `miniHeight:${key}`, String(clampH(b.height)))
     setSetting(ctx.db, `miniWidth:${key}`, String(clampW(b.width)))
@@ -195,6 +349,12 @@ export function openPanel(ctx: Ctx, folder?: string): BrowserWindow {
   })
 
   wins.set(key, win)
+  // 按「贴顶 / 自动收起」设置摆好几何；没有这些设置就保持原来的浮动位置
+  try {
+    applyDock(key)
+  } catch {
+    /* 摆不好就按原样显示 */
+  }
   return win
 }
 
@@ -236,6 +396,12 @@ export function showPanel(key = ''): void {
   const w = getMiniWindow(key)
   if (!w) return
   if (w.isMinimized()) w.restore()
+  // 贴顶的小窗恢复显示时重新摆一次：收起状态应该还是收起状态
+  try {
+    if (stateCtx && isDockTop(stateCtx.db, key)) applyDock(key)
+  } catch {
+    /* 忽略 */
+  }
   w.showInactive()
 }
 
@@ -293,6 +459,9 @@ export function closePanel(key: string): void {
 export function fitMiniHeight(key: string, h: number): { ok: boolean; height?: number; skipped?: boolean } {
   const w = getMiniWindow(key)
   if (!w) return { ok: false }
+  // 贴顶模式下窗口几何由 applyDock 统一管（收起 10px / 展开完整高度），
+  // 不能再让「按内容自适应」插手，否则收起态会被内容高度顶回去，根本收不起来。
+  if (stateCtx && isDockTop(stateCtx.db, key)) return { ok: true, skipped: true }
   // 用户手动拖过大小就不自动改，否则每刷新一次内容窗口就被强行改回去
   if (stateCtx && userSized(stateCtx.db, keyOf(key))) return { ok: true, skipped: true }
   const next = clampH(h)

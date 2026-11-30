@@ -6,16 +6,22 @@ import { FolderGlyph } from './components/Glyph'
 import { useDismissMenu } from './components/useDismissMenu'
 import { fmtSize, seedIcons } from './hooks'
 
-type Params = { key: string; folder: string }
+type Params = { key: string; folder: string; file: string }
 
 function readParams(): Params {
   const q = new URLSearchParams(window.location.search)
-  return { key: q.get('key') ?? '', folder: q.get('folder') ?? '' }
+  return {
+    key: q.get('key') ?? '',
+    folder: q.get('folder') ?? '',
+    // 文件小窗：把一个软件/文档单独做成小窗放在桌面
+    file: q.get('file') ?? '',
+  }
 }
 
 export default function Mini(): JSX.Element {
-  const { key, folder } = useMemo(readParams, [])
+  const { key, folder, file } = useMemo(readParams, [])
   const isFolderPanel = !!folder
+  const isFilePanel = !!file
 
   const [recent, setRecent] = useState<FileRow[]>([])
   const [apps, setApps] = useState<FileRow[]>([])
@@ -31,6 +37,12 @@ export default function Mini(): JSX.Element {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   // 「总在最上方」当前状态（右键菜单里切换）
   const [onTop, setOnTop] = useState(true)
+  // 贴顶停靠 + 悬停自动收起
+  const [dock, setDock] = useState(false)
+  const [autoHide, setAutoHide] = useState(false)
+  const [expanded, setExpanded] = useState(true)
+  // 文件小窗要显示的那个文件
+  const [fileRow, setFileRow] = useState<FileRow | null>(null)
 
   const inputRef = useRef<HTMLInputElement>(null)
   const headerRef = useRef<HTMLDivElement>(null)
@@ -51,6 +63,34 @@ export default function Mini(): JSX.Element {
     setUserSized(!!d.userSized)
     setReady(true)
   }, [key])
+
+  // 读贴顶 / 自动收起设置
+  useEffect(() => {
+    void window.api.mini.dock(key).then((d) => {
+      setDock(!!d?.dock)
+      setAutoHide(!!d?.autoHide)
+      // 贴顶且自动收起时，初始是收起状态（只露一条）
+      setExpanded(!(d?.dock && d?.autoHide))
+    })
+  }, [key])
+
+  // 文件小窗：读出这个文件的名称/图标
+  useEffect(() => {
+    if (!isFilePanel) return
+    void window.api.listDir(file.replace(/\\[^\\]+$/, '')).then((res) => {
+      const row = res.rows.find((x) => x.path.toLowerCase() === file.toLowerCase())
+      if (row) {
+        seedIcons(res.icons)
+        setFileRow(row)
+      } else {
+        // 父目录列不出来（比如文件在根目录）就退回用路径自己拼一个
+        const name = file.split('\\').pop() ?? file
+        const ext = name.includes('.') ? '.' + name.split('.').pop()!.toLowerCase() : ''
+        const parent = file.replace(/\\[^\\]+$/, '')
+        setFileRow({ path: file, name, ext, size: 0, mtime: 0, isDir: false, parent, depth: 1 })
+      }
+    })
+  }, [file, isFilePanel])
 
   useEffect(() => {
     // 主题用启动快照立即就位，避免首帧浅色再跳深色
@@ -212,8 +252,134 @@ export default function Mini(): JSX.Element {
     </button>
   )
 
+  /**
+   * 贴顶 + 自动收起时的「收起态」：
+   * 窗口只有 10px 高，这里画一条贴顶细条，鼠标移上去就展开。
+   * 用 onMouseEnter 通知主进程把窗口变高（窗口一变高，下面完整界面就出来了）。
+   */
+  if (dock && autoHide && !expanded) {
+    return (
+      <div
+        className="mini-dock-strip"
+        onMouseEnter={() => {
+          setExpanded(true)
+          void window.api.mini.setExpanded(key, true)
+        }}
+        title="鼠标移上来展开"
+        style={{
+          // 收起时主进程把窗口往上移，只露「底部」这一条，所以细条画在 bottom
+          position: 'fixed',
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: 10,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 6,
+          cursor: 'pointer',
+          background: 'var(--mini-bg, rgba(28,28,30,0.92))',
+          borderBottom: '1px solid var(--mini-stroke, rgba(255,255,255,0.14))',
+          borderRadius: '0 0 9px 9px',
+        }}
+      >
+        <span style={{ width: 34, height: 3, borderRadius: 2, background: 'var(--text-3, #8e8e93)' }} />
+      </div>
+    )
+  }
+
+  /**
+   * 文件小窗：把一个软件快捷方式 / 文档单独做成小窗放在桌面。
+   * 界面刻意做得很小：一行图标 + 名称，点一下就打开。
+   */
+  if (isFilePanel) {
+    const row = fileRow
+    return (
+      <div
+        className="mini-shell"
+        onMouseLeave={() => {
+          if (dock && autoHide && !menu) {
+            setExpanded(false)
+            void window.api.mini.setExpanded(key, false)
+          }
+        }}
+      >
+        <div
+          className="mini-drag"
+          ref={headerRef}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            setMenu({ x: Math.min(e.clientX, 120), y: e.clientY })
+          }}
+        >
+          <div
+            className="mini-grip"
+            title="按住这里可拖动小窗"
+            onContextMenu={(e) => {
+              e.preventDefault()
+              setMenu({ x: Math.min(e.clientX, 120), y: e.clientY })
+            }}
+          >
+            <svg width="8" height="12" viewBox="0 0 8 12" aria-hidden>
+              {[0, 4, 8].map((y) =>
+                [1.5, 6].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y + 1.5} r="1.1" fill="currentColor" />),
+              )}
+            </svg>
+          </div>
+          <div className="mini-title" title={file}>
+            <span className="mini-title-text">{row?.name ?? '文件小窗'}</span>
+          </div>
+        </div>
+
+        <div style={{ padding: '10px 12px 14px' }}>
+          <button
+            className="mini-nodrag"
+            onClick={() => void window.api.open(file)}
+            title={'打开：' + file}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              width: '100%',
+              padding: '10px 12px',
+              borderRadius: 10,
+              border: '1px solid var(--mini-stroke, rgba(255,255,255,0.12))',
+              background: 'var(--mini-card, rgba(255,255,255,0.06))',
+              color: 'inherit',
+              cursor: 'pointer',
+              textAlign: 'left',
+            }}
+          >
+            {row ? (
+              <FileIcon url={icons[row.path]} ext={row.ext} isDir={row.isDir} size={30} />
+            ) : (
+              <FolderGlyph size={30} />
+            )}
+            <span style={{ minWidth: 0, flex: 1 }}>
+              <span style={{ display: 'block', fontSize: 12.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {row?.name ?? '读取中…'}
+              </span>
+              <span style={{ display: 'block', fontSize: 10.5, color: 'var(--text-2)', marginTop: 2 }}>
+                点一下打开
+              </span>
+            </span>
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   return (
-    <div className="mini-shell">
+    <div
+      className="mini-shell"
+      onMouseLeave={() => {
+        // 贴顶 + 自动收起：鼠标离开就收回细条
+        if (dock && autoHide && !menu) {
+          setExpanded(false)
+          void window.api.mini.setExpanded(key, false)
+        }
+      }}
+    >
       <div
         className="mini-drag"
         ref={headerRef}
@@ -418,6 +584,8 @@ export default function Mini(): JSX.Element {
               isFolderPanel, // 取消钉住
               true, // 大小适应内容
               true, // 总在最上方
+              true, // 贴顶停靠
+              dock, // 悬停自动收起（只在贴顶时出现）
               true, // 位置复位
               true, // 关闭/收起
             ]
@@ -467,6 +635,26 @@ export default function Mini(): JSX.Element {
                 void window.api.mini.setOnTop(key, next)
               },
             )}
+            {menuItem(
+              (dock ? '✓ ' : '') + '贴顶停靠（吸在屏幕最上沿）',
+              () => {
+                const next = !dock
+                setDock(next)
+                if (!next) setAutoHide(false)
+                setExpanded(!next ? true : !autoHide)
+                void window.api.mini.setDock(key, next)
+              },
+            )}
+            {dock &&
+              menuItem(
+                (autoHide ? '✓ ' : '') + '悬停自动收起（留一条细边）',
+                () => {
+                  const next = !autoHide
+                  setAutoHide(next)
+                  setExpanded(!next)
+                  void window.api.mini.setAutoHide(key, next)
+                },
+              )}
             {menuItem('位置复位', () => void window.api.mini.resetPos(key))}
             {isFolderPanel
               ? menuItem('关闭这个小窗', () => void window.api.mini.close(folder))
