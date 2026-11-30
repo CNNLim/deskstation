@@ -21,6 +21,55 @@ function readParams(): Params {
   }
 }
 
+/**
+ * 小窗的缩放手柄：4 条边 + 4 个角。
+ *
+ * 为什么要自己做：小窗是 frameless + 整窗 no-drag（为了「哪里都能右键」），
+ * 系统的边缘缩放区被渲染进程的指针事件盖住了 —— 按边缘时走的是「移动」，
+ * 于是「按边缘拉不动」，拖动时还会和系统缩放打架（窗口莫名变长）。
+ *
+ * 这里放 8 条透明细条：边 5px、角 10px，只占最外圈，不挡内容。
+ * 缩放范围由主进程夹住（宽 240~560 / 高 120~640）。
+ */
+function ResizeHandles({
+  onStart,
+  onMove,
+  onUp,
+}: {
+  onStart: (dir: string) => (e: React.PointerEvent) => void
+  onMove: (e: React.PointerEvent) => void
+  onUp: (e: React.PointerEvent) => void
+}): JSX.Element {
+  const E = 5
+  const C = 10
+  const base: React.CSSProperties = { position: 'absolute', zIndex: 50, touchAction: 'none' }
+  const zones: { dir: string; style: React.CSSProperties }[] = [
+    { dir: 'n', style: { ...base, top: 0, left: C, right: C, height: E, cursor: 'ns-resize' } },
+    { dir: 's', style: { ...base, bottom: 0, left: C, right: C, height: E, cursor: 'ns-resize' } },
+    { dir: 'w', style: { ...base, left: 0, top: C, bottom: C, width: E, cursor: 'ew-resize' } },
+    { dir: 'e', style: { ...base, right: 0, top: C, bottom: C, width: E, cursor: 'ew-resize' } },
+    { dir: 'nw', style: { ...base, top: 0, left: 0, width: C, height: C, cursor: 'nwse-resize' } },
+    { dir: 'ne', style: { ...base, top: 0, right: 0, width: C, height: C, cursor: 'nesw-resize' } },
+    { dir: 'sw', style: { ...base, bottom: 0, left: 0, width: C, height: C, cursor: 'nesw-resize' } },
+    { dir: 'se', style: { ...base, bottom: 0, right: 0, width: C, height: C, cursor: 'nwse-resize' } },
+  ]
+  return (
+    <>
+      {zones.map((z) => (
+        <div
+          key={z.dir}
+          data-resize={z.dir}
+          style={z.style}
+          onPointerDown={onStart(z.dir)}
+          onPointerMove={onMove}
+          onPointerUp={onUp}
+          onPointerCancel={onUp}
+        />
+      ))}
+    </>
+  )
+}
+
 export default function Mini(): JSX.Element {
   const { key, folder, file, todo } = useMemo(readParams, [])
   const isFolderPanel = !!folder
@@ -39,6 +88,20 @@ export default function Mini(): JSX.Element {
   const [err, setErr] = useState('')
   // 自己实现拖动用的状态（按住点相对窗口左上角的偏移）
   const dragRef = useRef<{ ox: number; oy: number; sx: number; sy: number; moved: boolean } | null>(null)
+  /**
+   * 缩放状态。
+   *
+   * 为什么自己做缩放：小窗是 frameless + 整窗 no-drag（为了「哪里都能右键」），
+   * 系统的边缘缩放区被渲染进程的指针事件盖住了 —— 用户按边缘时走的是「移动」，
+   * 于是「按边缘拉不动」，而且拖动时窗口还会莫名变长。
+   * 这里按 8 个方向自己算矩形，交给主进程夹范围（宽 240~560 / 高 120~640）。
+   */
+  const resizeRef = useRef<{
+    dir: string
+    sx: number
+    sy: number
+    rect: { x: number; y: number; width: number; height: number }
+  } | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   // 右键菜单的二级页：贴靠位置放进去，菜单才不会被小窗截断
   const [menuPage, setMenuPage] = useState<'root' | 'dock'>('root')
@@ -262,6 +325,8 @@ export default function Mini(): JSX.Element {
   const onShellPointerDown = (e: React.PointerEvent): void => {
     if (e.button !== 0) return
     const el = e.target as HTMLElement
+    // 缩放手柄上不拖（那是改大小，不是移动）
+    if (el.closest('[data-resize]')) return
     // 只有真正的条目和控件不拖（点选/滚动要用）；
     // 列表与软件区的**空白处**仍然可以拖，这样「哪个位置都能拖」才成立
     if (el.closest('button, input, textarea, select, a, [role="menu"], .mini-row, .mini-app, .todo-row, .todo-group, .todo-check, .todo-dot, .todo-del, .todo-iconbtn')) {
@@ -288,6 +353,58 @@ export default function Mini(): JSX.Element {
     if (!d.moved && Math.abs(e.screenX - d.sx) < 3 && Math.abs(e.screenY - d.sy) < 3) return
     d.moved = true
     void window.api.mini.moveTo(key, e.screenX - d.ox, e.screenY - d.oy)
+  }
+
+  /** 按下缩放手柄：记住方向、起点、当前矩形 */
+  const startResize = (dir: string) => (e: React.PointerEvent): void => {
+    if (e.button !== 0) return
+    e.stopPropagation()
+    const host = (e.currentTarget as HTMLElement).parentElement
+    if (host) {
+      try {
+        host.setPointerCapture(e.pointerId)
+      } catch {
+        /* 不支持就算了 */
+      }
+    }
+    void window.api.mini.pos(key).then((r) => {
+      if (!r) return
+      resizeRef.current = {
+        dir,
+        sx: e.screenX,
+        sy: e.screenY,
+        rect: { x: r.x, y: r.y, width: r.width, height: r.height },
+      }
+    })
+  }
+
+  /** 缩放中：按方向改对应边（左边改 x+width，右边只改 width，角两个方向一起） */
+  const onResizeMove = (e: React.PointerEvent): void => {
+    const s = resizeRef.current
+    if (!s) return
+    const dx = e.screenX - s.sx
+    const dy = e.screenY - s.sy
+    const r = { ...s.rect }
+    if (s.dir.includes('e')) r.width = s.rect.width + dx
+    if (s.dir.includes('w')) {
+      r.width = s.rect.width - dx
+      r.x = s.rect.x + dx
+    }
+    if (s.dir.includes('s')) r.height = s.rect.height + dy
+    if (s.dir.includes('n')) {
+      r.height = s.rect.height - dy
+      r.y = s.rect.y + dy
+    }
+    void window.api.mini.resizeTo(key, r)
+  }
+
+  const onResizeUp = (e: React.PointerEvent): void => {
+    resizeRef.current = null
+    try {
+      ;(e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId)
+    } catch {
+      /* 没捕获过就算了 */
+    }
   }
 
   const onShellPointerUp = (e: React.PointerEvent): void => {
@@ -438,12 +555,13 @@ export default function Mini(): JSX.Element {
       <div
         ref={todoShellRef}
         className="mini-shell"
-      onPointerDown={onShellPointerDown}
-      onPointerMove={onShellPointerMove}
-      onPointerUp={onShellPointerUp}
-      onPointerCancel={onShellPointerUp}
         style={{ height: 'auto' }}
+        onPointerDown={onShellPointerDown}
+        onPointerMove={onShellPointerMove}
+        onPointerUp={onShellPointerUp}
+        onPointerCancel={onShellPointerUp}
       >
+        <ResizeHandles onStart={startResize} onMove={onResizeMove} onUp={onResizeUp} />
         <TodoPanel
           panelKey={key}
           onToast={(m) => setErr(m)}
@@ -542,11 +660,12 @@ export default function Mini(): JSX.Element {
     return (
       <div
         className="mini-shell"
-      onPointerDown={onShellPointerDown}
-      onPointerMove={onShellPointerMove}
-      onPointerUp={onShellPointerUp}
-      onPointerCancel={onShellPointerUp}
+        onPointerDown={onShellPointerDown}
+        onPointerMove={onShellPointerMove}
+        onPointerUp={onShellPointerUp}
+        onPointerCancel={onShellPointerUp}
       >
+        <ResizeHandles onStart={startResize} onMove={onResizeMove} onUp={onResizeUp} />
         <div
           className="mini-drag"
           ref={headerRef}
@@ -629,6 +748,7 @@ export default function Mini(): JSX.Element {
         setMenu({ x: Math.min(e.clientX, 120), y: e.clientY })
       }}
     >
+        <ResizeHandles onStart={startResize} onMove={onResizeMove} onUp={onResizeUp} />
       <div
         className="mini-drag"
         ref={headerRef}

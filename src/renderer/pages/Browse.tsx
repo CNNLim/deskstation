@@ -59,6 +59,8 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
   const [locations, setLocations] = useState<SidebarLocation[]>([])
   const [desktopEntries, setDesktopEntries] = useState<FileRow[]>([])
   const [pinned, setPinned] = useState<string[]>([])
+  /** 已经建了小窗的文件路径（用来在菜单里显示「建立」还是「关闭」） */
+  const [pinnedFiles, setPinnedFiles] = useState<string[]>([])
   const [menu, setMenu] = useState<{ x: number; y: number; item: FileRow | SearchHit } | null>(null)
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
   // 收纳箱分栏顺序：用户可以长按拖动标题栏调整，顺序存进设置
@@ -92,6 +94,22 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
     ext: string
   } | null>(null)
   const [previewErr, setPreviewErr] = useState('')
+  /**
+   * 预览是否被「钉住」。
+   *
+   * 用户反馈：预览是跟着鼠标走的，鼠标一移开就换成别的文件，
+   * 想仔细看一份文档时根本停不住。右键钉住之后，预览就锁在当前文件上，
+   * 鼠标再怎么移都不会换，直到手动取消。
+   */
+  const [previewPinned, setPreviewPinned] = useState(false)
+  /**
+   * 分类标题的右键菜单。
+   *
+   * 用户要求：「按图中这样的小标题可右键直接一键建立全部软件的小窗，
+   * 并且小窗要以图标显示」——所以这里带上该分类的全部条目，
+   * 菜单里可以一次给整类建小窗 / 一次关掉整类的小窗。
+   */
+  const [catMenu, setCatMenu] = useState<{ x: number; y: number; label: string; items: FileRow[] } | null>(null)
 
   // 预览：跟随当前高亮/选中的文件
   useEffect(() => {
@@ -249,6 +267,7 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
   const loadPinned = useCallback(async (): Promise<void> => {
     try {
       setPinned(await window.api.mini.pinned())
+    setPinnedFiles(await window.api.mini.files())
     } catch {
       setPinned([])
     }
@@ -257,6 +276,19 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
   useEffect(() => {
     void loadPinned()
   }, [loadPinned])
+
+  /** 这个文件是不是已经有小窗了 */
+  const isFilePinned = (path: string): boolean =>
+    pinnedFiles.some((x) => x.toLowerCase() === path.toLowerCase())
+
+  /** 重新读一遍文件小窗列表（建/关之后刷新菜单状态） */
+  const refreshPinned = async (): Promise<void> => {
+    try {
+      setPinnedFiles(await window.api.mini.files())
+    } catch {
+      /* 读不到就保持原样 */
+    }
+  }
 
   const openMenu = (e: React.MouseEvent, it: FileRow | SearchHit): void => {
     e.preventDefault()
@@ -381,6 +413,8 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
 
   // 收纳位置二级菜单：点别处关闭（统一走 useDismissMenu）
   useDismissMenu(locMenu, useCallback(() => setLocMenu(null), []))
+  // 分类右键菜单同样点别处关闭
+  useDismissMenu(catMenu, useCallback(() => setCatMenu(null), []))
 
   const toggleGroup = (c: string): void =>
     setCollapsedGroups((m) => ({ ...m, [c]: !m[c] }))
@@ -896,6 +930,16 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                   // 分组标题：占满一整行（grid-column: 1 / -1），下面接着排该类的图标
                   <div
                     key={d.key}
+                    data-cat={d.category}
+                    title="右键：为这一类的全部条目建立小窗"
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      // 取该分类下的全部条目（groups 里已经按类别分好）
+                      const grp = groups.find((x) => x.category === d.category)
+                      const items = (grp?.items ?? []).filter((x) => !x.isDir) as FileRow[]
+                      setCatMenu({ x: e.clientX, y: e.clientY, label: d.label, items })
+                    }}
                     style={{
                       gridColumn: '1 / -1',
                       display: 'flex',
@@ -905,6 +949,7 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                       fontSize: 11.5,
                       color: 'var(--text-2)',
                       fontWeight: 600,
+                      cursor: 'context-menu',
                     }}
                   >
                     {d.label}
@@ -923,7 +968,7 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                     onMenu={(e) => openMenu(e, d.item)}
                     onEnter={() => {
                       setSelected(d.idx)
-                      setPreviewItem(d.item)
+                      if (!previewPinned) setPreviewItem(d.item)
                     }}
                     onLeave={() => setSelected(-1)}
                   />
@@ -966,6 +1011,15 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                     <button
                       key={d.key}
                       data-cat={d.category}
+                      title={isCollapsed ? '展开（长按可拖动排序，右键为整类建小窗）' : '收起（长按可拖动排序，右键为整类建小窗）'}
+                      onContextMenu={(e) => {
+                        // 右键：给这一类的全部条目建小窗（列表视图也要有，之前只有图标视图接了）
+                        e.preventDefault()
+                        e.stopPropagation()
+                        const grp = groups.find((x) => x.category === d.category)
+                        const items = (grp?.items ?? []).filter((x) => !x.isDir) as FileRow[]
+                        setCatMenu({ x: e.clientX, y: e.clientY, label: d.label, items })
+                      }}
                       onMouseDown={beginPress(d.category)}
                       onMouseUp={cancelPress}
                       onMouseLeave={() => {
@@ -983,7 +1037,6 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                         }
                         toggleGroup(d.category)
                       }}
-                      title={isCollapsed ? '展开（长按可拖动调整顺序）' : '收起（长按可拖动调整顺序）'}
                       style={{
                         display: 'flex',
                         alignItems: 'center',
@@ -1039,7 +1092,10 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                     className="list-row"
                     onClick={() => void handleClick(it)}
                     onContextMenu={(e) => openMenu(e, it)}
-                    onMouseEnter={() => { setSelected(i); setPreviewItem(it) }}
+                    onMouseEnter={() => {
+                    setSelected(i)
+                    if (!previewPinned) setPreviewItem(it)
+                  }}
                     onMouseLeave={() => setSelected(-1)}
                     title={it.path}
                     style={{
@@ -1319,13 +1375,30 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
               borderBottom: '1px solid var(--stroke)',
               fontSize: 11.5,
               color: 'var(--text-2)',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 4,
+              minWidth: 0,
             }}
             title={previewItem?.path ?? ''}
           >
-            {previewItem ? previewItem.name : '把鼠标移到文件上即可预览'}
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {previewItem ? previewItem.name : '把鼠标移到文件上即可预览'}
+            </span>
+            {/* 钉住状态要看得见，否则用户不知道预览为什么不跟着动了 */}
+            {previewPinned && (
+              <button
+                className="btn btn--sm"
+                onClick={() => {
+                  setPreviewPinned(false)
+                  onToast('已取消钉住，预览恢复跟随鼠标')
+                }}
+                title="预览已钉住，点一下取消"
+                style={{ marginLeft: 8, padding: '1px 6px', fontSize: 10.5, flexShrink: 0 }}
+              >
+                已钉住 ✕
+              </button>
+            )}
           </div>
 
           <div style={{ flex: 1, overflow: 'auto', padding: 12, minHeight: 0 }}>
@@ -1408,6 +1481,61 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
       )}
 
       {/* 右键菜单 */}
+      {catMenu && (
+        <div
+          role="menu"
+          className="menu"
+          onClick={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          style={{
+            position: 'fixed',
+            left: Math.min(catMenu.x, window.innerWidth - 260),
+            top: Math.min(catMenu.y, window.innerHeight - 150),
+            zIndex: 200,
+            minWidth: 236,
+            padding: 4,
+            borderRadius: 9,
+            border: '1px solid var(--stroke)',
+            background: 'var(--bg-card)',
+            boxShadow: 'var(--shadow-md)',
+          }}
+        >
+          <div style={{ padding: '5px 10px 3px', fontSize: 11, color: 'var(--text-3)' }}>
+            {catMenu.label} · {catMenu.items.length} 个
+          </div>
+          <MenuItem
+            label={`为这一类的全部 ${catMenu.items.length} 个建立小窗`}
+            onClick={() => {
+              const items = catMenu.items
+              setCatMenu(null)
+              if (items.length === 0) {
+                onToast('这一类没有可以建小窗的文件')
+                return
+              }
+              void window.api.mini.pinMany(items.map((x) => x.path)).then((r) => {
+                void refreshPinned()
+                onToast(
+                  r.capped
+                    ? `已建立 ${r.opened} 个小窗（一次最多 30 个，其余可分批再建）`
+                    : `已建立 ${r.opened} 个小窗（桌面上以图标显示）`,
+                )
+              })
+            }}
+          />
+          <MenuItem
+            label="关闭这一类的全部小窗"
+            onClick={() => {
+              const items = catMenu.items
+              setCatMenu(null)
+              void window.api.mini.unpinMany(items.map((x) => x.path)).then((r) => {
+                void refreshPinned()
+                onToast(`已关闭 ${r.closed} 个小窗`)
+              })
+            }}
+          />
+        </div>
+      )}
+
       {menu && (
         <div
           role="menu"
@@ -1444,6 +1572,22 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
             }}
           />
           <MenuItem label="复制路径" onClick={() => void copyPath(menu.item.path)} />
+          {/* 钉住预览：鼠标再移也不会换文件，适合仔细读一份文档 */}
+          <MenuItem
+            label={previewPinned ? '取消钉住预览' : '钉住预览（不跟随鼠标）'}
+            onClick={() => {
+              const it = menu.item
+              setMenu(null)
+              if (previewPinned) {
+                setPreviewPinned(false)
+                onToast('已取消钉住，预览恢复跟随鼠标')
+              } else {
+                setPreviewPinned(true)
+                setPreviewItem(it)
+                onToast('已钉住：预览不会再跟着鼠标换了')
+              }
+            }}
+          />
           {/* 在收纳箱里看到的东西（文件或文件夹）都能就地还原，不用跑去收纳页翻账本 */}
           {inInboxPath(menu.item.path) && (
             <>
@@ -1489,13 +1633,22 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
             <>
               <div style={{ height: 1, background: 'var(--stroke)', margin: '4px 6px' }} />
               <MenuItem
-                label="为这个文件建立小窗"
+                label={isFilePinned(menu.item.path) ? '关闭这个小窗' : '为这个文件建立小窗'}
                 onClick={() => {
                   const p = menu.item.path
                   setMenu(null)
-                  void window.api.mini.pinFile(p).then((r) => {
-                    onToast(r?.ok ? '已建立小窗，可以拖到屏幕顶部收起' : (r?.error ?? '建立小窗失败'))
-                  })
+                  if (isFilePinned(p)) {
+                    // 之前只能建、不能删 —— 用户反馈「删除不掉」，这里补上关闭
+                    void window.api.mini.unpinFile(p).then(() => {
+                      onToast('已关闭这个小窗')
+                      void refreshPinned()
+                    })
+                  } else {
+                    void window.api.mini.pinFile(p).then((r) => {
+                      void refreshPinned()
+                      onToast(r?.ok ? '已建立小窗，可以拖到屏幕边缘贴靠' : (r?.error ?? '建立小窗失败'))
+                    })
+                  }
                 }}
               />
             </>

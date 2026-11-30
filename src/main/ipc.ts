@@ -12,7 +12,7 @@ import {
 import { detectHidden, forgetHidden } from './hidden'
 import { getIcons, forgetIconsIn } from './icons'
 import { listTodos, addTodo, setTodoDone, setTodoPriority, setTodoText, removeTodo, todoEnabled, setTodoEnabled } from './todo'
-import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop, pinFile, unpinFile, pinnedFiles, isDockTop, isAutoHide, setDockTop, setAutoHide, setExpanded, openTodoPanel, dockEdge, setDockEdge, isPinOpen, setPinOpen, userMoved } from './mini'
+import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop, pinFile, unpinFile, pinnedFiles, isDockTop, isAutoHide, setDockTop, setAutoHide, setExpanded, openTodoPanel, dockEdge, setDockEdge, isPinOpen, setPinOpen, userMoved, resizePanel, pinFiles, unpinFiles } from './mini'
 import { trayInfo } from './tray'
 import { readPreview } from './preview'
 import { readDirLive } from './scanner'
@@ -84,6 +84,19 @@ function readPrefs(database: Db, id: string): { disabledCategories: string[]; ex
  * 安全闸：隔离运行时（DESKSTATION_DATA 有值），整理目标必须落在隔离目录里。
  * 越界一律拒绝，宁可整理失败，也绝不搬用户真实的桌面文件。
  */
+/**
+ * 「只许看、不许动」开关。
+ *
+ * DS_NO_ORGANIZE=1 时，整理动作直接拒绝。
+ * 用于「需要用真实数据启动应用做验证」的场合 —— 防止脚本把真实桌面搬空。
+ * 还原（undoAll / restoreByPath）不受影响：那是把文件放回去，方向相反。
+ */
+function assertOrganizeAllowed(): void {
+  if (process.env['DS_NO_ORGANIZE'] === '1') {
+    throw new Error('已启用 DS_NO_ORGANIZE：当前为只读验证模式，不允许整理文件')
+  }
+}
+
 function assertSandboxOnly(dir: string, root: string): void {
   const override = process.env['DESKSTATION_DATA']
   if (!override) return
@@ -339,6 +352,7 @@ export function registerIpc(ctx: Ctx): void {
 
   ipcMain.handle('organize:apply', async (_e, only: unknown) => {
     const onlyPaths = Array.isArray(only) ? only.filter((x): x is string => typeof x === 'string') : undefined
+    assertOrganizeAllowed()
     assertSandboxOnly(paths.desktop, paths.dataRoot)
     assertSandboxOnly(paths.inbox, paths.dataRoot)
     const r = await applyOrganize(db, paths.desktop, paths.inbox, readRules(db), onlyPaths, {
@@ -751,6 +765,7 @@ export function registerIpc(ctx: Ctx): void {
       // 搬走之后就还原不回去（EPERM: operation not permitted）。
       // 曾经出现过「能收纳、还原不回来」的死局，所以现在公共桌面只识别、只显示，
       // 允许用户查看和用「在收纳箱中显示」定位，但永不搬动。
+      assertOrganizeAllowed()
       assertSandboxOnly(paths.desktop, paths.dataRoot)
       assertSandboxOnly(loc.inbox, paths.dataRoot)
       const chosen = onlyPaths && onlyPaths.length > 0 ? onlyPaths : undefined
@@ -989,6 +1004,21 @@ export function registerIpc(ctx: Ctx): void {
     return next
   })
 
+  /** 一次给多个文件建小窗（分类右键「全部建小窗」） */
+  ipcMain.handle('mini:pinMany', (_e, files: unknown) =>
+    pinFiles(
+      { db, preloadPath: join(__dirname, '../preload/index.js'), rendererUrl: process.env['ELECTRON_RENDERER_URL'] },
+      Array.isArray(files) ? (files as string[]) : [],
+    ),
+  )
+  /** 一次关掉多个文件小窗 */
+  ipcMain.handle('mini:unpinMany', (_e, files: unknown) =>
+    unpinFiles(
+      { db, preloadPath: join(__dirname, '../preload/index.js'), rendererUrl: process.env['ELECTRON_RENDERER_URL'] },
+      Array.isArray(files) ? (files as string[]) : [],
+    ),
+  )
+
   ipcMain.handle('mini:pinFile', (_e, file: unknown) => {
     if (typeof file !== 'string' || !file) return { ok: false }
     try {
@@ -1044,6 +1074,19 @@ export function registerIpc(ctx: Ctx): void {
    * 自己拖动两边都能满足：哪里都能拖，哪里都能右键。
    */
   /** 读窗口当前位置（自己实现拖动时要算偏移） */
+  /** 用户拖边缘改小窗大小（夹在允许范围内，见 resizePanel） */
+  ipcMain.handle('mini:resizeTo', (_e, key: unknown, rect: unknown) => {
+    const k = typeof key === 'string' ? key : ''
+    const r = rect as { x?: number; y?: number; width?: number; height?: number } | null
+    if (!r || typeof r.width !== 'number' || typeof r.height !== 'number') return { ok: false }
+    return resizePanel(db, k, {
+      x: Number(r.x ?? 0),
+      y: Number(r.y ?? 0),
+      width: r.width,
+      height: r.height,
+    })
+  })
+
   ipcMain.handle('mini:pos', (_e, key: unknown) => {
     const k = typeof key === 'string' ? key : ''
     const w = getMiniWindow(k)

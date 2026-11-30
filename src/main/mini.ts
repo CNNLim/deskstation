@@ -459,6 +459,31 @@ export function pinFile(ctx: Ctx, file: string): BrowserWindow {
   return win
 }
 
+/**
+ * 一次给多个文件建小窗（分类标题右键「全部建小窗」用）。
+ *
+ * 逐个建而不是另写一套：pinFile 已经处理了「记进 pinned 列表 + 开窗 + 显示」，
+ * 这里只做循环 + 计数。上限 30 个，避免一口气开几十个窗口把机器拖死。
+ */
+export function pinFiles(ctx: Ctx, files: string[]): { opened: number; capped: boolean } {
+  const MAX = 30
+  const list = files.filter((f) => typeof f === 'string' && f.length > 0)
+  const use = list.slice(0, MAX)
+  for (const f of use) pinFile(ctx, f)
+  return { opened: use.length, capped: list.length > MAX }
+}
+
+/** 一次关掉多个文件小窗 */
+export function unpinFiles(ctx: Ctx, files: string[]): { closed: number } {
+  let n = 0
+  for (const f of files) {
+    if (typeof f !== 'string' || !f) continue
+    unpinFile(ctx, f)
+    n++
+  }
+  return { closed: n }
+}
+
 /** 关闭某个文件小窗并从列表里移除 */
 export function unpinFile(ctx: Ctx, file: string): void {
   const list = pinnedFiles(ctx.db).filter((x) => x.toLowerCase() !== file.toLowerCase())
@@ -800,6 +825,46 @@ export function fitMiniHeight(key: string, h: number): { ok: boolean; height?: n
   lastFitHeight.set(keyOf(key), next)
   if (stateCtx) setSetting(stateCtx.db, `miniHeight:${keyOf(key)}`, String(next))
   return { ok: true, height: next }
+}
+
+/**
+ * 用户拖边缘改大小。
+ *
+ * 为什么不用系统自带的边缘缩放：
+ * 小窗是 frameless + 整窗 no-drag（为了「哪里都能右键」），
+ * 结果系统缩放区被渲染进程的指针事件盖住 —— 用户按边缘时走的是「移动」，
+ * 表现就是「按边缘拉不动」而且拖动时窗口会莫名其妙变长。
+ *
+ * 所以缩放自己实现：渲染进程算出目标矩形，这里夹到允许范围内再落地。
+ * 限制：宽 240~560，高 120~640，且不能超出工作区。
+ */
+export function resizePanel(
+  db: Db,
+  key: string,
+  rect: { x: number; y: number; width: number; height: number },
+): { ok: boolean; rect?: Electron.Rectangle } {
+  const k = keyOf(key)
+  const w = getMiniWindow(k)
+  if (!w || w.isDestroyed()) return { ok: false }
+  const area = screen.getPrimaryDisplay().workArea
+  const width = clampW(Math.round(rect.width))
+  const height = clampH(Math.round(rect.height))
+  // 夹进工作区：不能拖出屏幕，也不能让标题栏跑出去
+  const x = Math.round(Math.max(area.x, Math.min(rect.x, area.x + area.width - width)))
+  const y = Math.round(Math.max(area.y, Math.min(rect.y, area.y + area.height - 40)))
+  const next = { x, y, width, height }
+  try {
+    w.setBounds(next)
+  } catch {
+    return { ok: false }
+  }
+  // 记住尺寸：之后内容变化不再自动改高度（否则用户拉好的大小会被内容顶回去）
+  setSetting(db, 'miniWidth:' + k, String(width))
+  setSetting(db, 'miniHeight:' + k, String(height))
+  setSetting(db, 'miniPos:' + k, JSON.stringify({ x, y }))
+  setUserSized(db, k, true)
+  lastFitHeight.set(k, height)
+  return { ok: true, rect: next }
 }
 
 /** 恢复「按内容自适应」：清掉手动缩放的标记，允许重新贴合 */

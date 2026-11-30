@@ -225,8 +225,14 @@ export type Api = {
     pinOpen: (key?: string) => Promise<boolean>
     moveTo: (key: string, x: number, y: number) => Promise<boolean>
     pos: (key?: string) => Promise<{ x: number; y: number; width: number; height: number } | null>
+    resizeTo: (
+      key: string,
+      rect: { x: number; y: number; width: number; height: number },
+    ) => Promise<{ ok: boolean; rect?: { x: number; y: number; width: number; height: number } }>
     setPinOpen: (key: string, on: boolean) => Promise<boolean>
     pinFile: (file: string) => Promise<{ ok: boolean; error?: string }>
+    pinMany: (files: string[]) => Promise<{ opened: number; capped: boolean }>
+    unpinMany: (files: string[]) => Promise<{ closed: number }>
     unpinFile: (file: string) => Promise<{ ok: boolean }>
     files: () => Promise<string[]>
     dock: (key?: string) => Promise<{ dock: boolean; edge: string; autoHide: boolean }>

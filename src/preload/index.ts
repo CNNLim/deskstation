@@ -147,8 +147,12 @@ const api = {
     pinOpen: (key?: string) => ipcRenderer.invoke('mini:pinOpen', key ?? ''),
     moveTo: (key: string, x: number, y: number) => ipcRenderer.invoke('mini:moveTo', key, x, y),
     pos: (key?: string) => ipcRenderer.invoke('mini:pos', key ?? ''),
+    resizeTo: (key: string, rect: { x: number; y: number; width: number; height: number }) =>
+      ipcRenderer.invoke('mini:resizeTo', key, rect),
     setPinOpen: (key: string, on: boolean) => ipcRenderer.invoke('mini:setPinOpen', key, on),
     pinFile: (file: string) => ipcRenderer.invoke('mini:pinFile', file),
+    pinMany: (files: string[]) => ipcRenderer.invoke('mini:pinMany', files),
+    unpinMany: (files: string[]) => ipcRenderer.invoke('mini:unpinMany', files),
     unpinFile: (file: string) => ipcRenderer.invoke('mini:unpinFile', file),
     files: () => ipcRenderer.invoke('mini:files'),
     dock: (key?: string) => ipcRenderer.invoke('mini:dock', key ?? ''),
