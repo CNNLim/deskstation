@@ -18,6 +18,8 @@ export type Api = {
   }
   paths: () => Promise<{ desktop: string; publicDesktop: string; dataDir: string; inbox: string }>
   refreshIcons: (dir?: string) => Promise<{ ok: boolean; error?: string }>
+  dbSize: () => Promise<{ bytes: number }>
+
   index: {
     state: () => Promise<IndexState>
     start: (mode?: 'auto' | 'incremental' | 'full') => Promise<IndexState>

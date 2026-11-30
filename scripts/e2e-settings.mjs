@@ -142,7 +142,7 @@ check('收纳分类有「规则已移到收纳页」指引', orgBits.hasRulesMov
 check('设置里不再有整理规则控件（复选框/添加文件夹按钮）', orgBits.hasRuleControls === false && orgBits.hasAddExcludeBtn === false, JSON.stringify({ c: orgBits.hasRuleControls, b: orgBits.hasAddExcludeBtn }))
 check('存储分类含程序目录路径', storeBits.hasPrograms === true)
 check('存储分类含数据目录', storeBits.hasInbox === true)
-check('存储分类含版本号', storeBits.hasVersion === true)
+check('存储分类不再重复显示版本号（已归到「关于与致谢」）', storeBits.hasVersion === false, `hasVersion=${storeBits.hasVersion}`)
 check('重启后仍停在原分类', remembered.tab === 'storage', String(remembered.tab))
 check('渲染错误 0', errors.length === 0, `${errors.length} 个`)
 finish()

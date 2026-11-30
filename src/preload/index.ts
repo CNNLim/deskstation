@@ -18,6 +18,8 @@ const api = {
   paths: () => ipcRenderer.invoke('app:paths'),
   refreshIcons: (dir?: string) => ipcRenderer.invoke('app:refreshIcons', dir ?? ''),
 
+  dbSize: () => ipcRenderer.invoke('db:size'),
+
   index: {
     state: () => ipcRenderer.invoke('index:state'),
     start: (mode?: 'auto' | 'incremental' | 'full') => ipcRenderer.invoke('index:start', mode),

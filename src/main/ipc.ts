@@ -1,6 +1,6 @@
 import { ipcMain, shell, nativeTheme, BrowserWindow, dialog, clipboard, app } from 'electron'
 import { execFileSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { join, dirname, extname } from 'node:path'
 import os from 'node:os'
@@ -187,6 +187,22 @@ export function registerIpc(ctx: Ctx): void {
     dataDir: paths.dataDir,
     inbox: paths.inbox,
   }))
+
+  /**
+   * 索引库真实体积：index.db + WAL + SHM。
+   * 之前设置页里写的是 fmtSize(0)，永远显示 0 B —— 那是个占位符没接上。
+   */
+  ipcMain.handle('db:size', () => {
+    let total = 0
+    for (const f of [paths.dbPath, paths.dbPath + '-wal', paths.dbPath + '-shm']) {
+      try {
+        total += statSync(f).size
+      } catch {
+        /* 文件可能还没生成 */
+      }
+    }
+    return { bytes: total }
+  })
 
   ipcMain.handle('index:state', () => ctx.state)
   ipcMain.handle('index:start', (_e, mode: unknown) => {

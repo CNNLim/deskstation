@@ -37,6 +37,8 @@ export default function Settings({ onToast }: Props): JSX.Element {
   const [activeId, setActiveId] = useState('')
   // 版本号从主进程读（app.getVersion），与安装包一致，不在界面里硬编码
   const [appVersion, setAppVersion] = useState('')
+  // 索引库真实体积（字节）：之前设置页写的是 fmtSize(0)，永远显示 0 B
+  const [dbBytes, setDbBytes] = useState<number | null>(null)
   // 待重命名的收纳箱（Electron 不支持 window.prompt）
   const [renameBox, setRenameBox] = useState<{ id: string; name: string } | null>(null)
 
@@ -77,6 +79,7 @@ export default function Settings({ onToast }: Props): JSX.Element {
     setRules({ ...DEFAULT_RULES, ...r })
     await reloadInboxes()
     void window.api.version().then((v) => setAppVersion(v.version))
+    void window.api.dbSize().then((r) => setDbBytes(r.bytes))
   }
 
   useEffect(() => {
@@ -324,6 +327,11 @@ export default function Settings({ onToast }: Props): JSX.Element {
                   </div>
                 </div>
               </Row>
+              <Row label="索引库体积" desc="路径与元数据，不含文件内容（条数在上面的「索引状态」里）">
+                <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-2)' }}>
+                  {dbBytes == null ? '读取中…' : fmtSize(dbBytes)}
+                </span>
+              </Row>
               </Group>
             </>
           )}
@@ -530,16 +538,6 @@ export default function Settings({ onToast }: Props): JSX.Element {
                 <div style={{ fontSize: 11.5, color: 'var(--text-2)', textAlign: 'right', lineHeight: 1.9 }}>
                   设置 → 应用 → DeskStation → 卸载
                 </div>
-              </Row>
-              <Row label="版本" desc="零联网 · 不收集任何数据 · 元数据全部留在本机">
-                <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-2)' }}>
-                  {appVersion || '读取中…'}
-                </span>
-              </Row>
-              <Row label="索引库体积" desc="路径与元数据，不含文件内容">
-                <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-2)' }}>
-                  {fmtSize(0)} · {count.toLocaleString()} 条
-                </span>
               </Row>
 
               <Row
