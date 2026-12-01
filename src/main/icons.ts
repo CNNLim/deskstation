@@ -1,3 +1,4 @@
+import os from 'node:os'
 import { execFile } from 'node:child_process'
 import { stat, writeFile, mkdir } from 'node:fs/promises'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -26,7 +27,24 @@ import { tmpdir } from 'node:os'
  * 用「Map 的插入顺序 + 超出就删最旧」实现 LRU 效果：
  * 命中时先删再塞回，把刚用过的挪到队尾。
  */
-const ICON_CACHE_MAX = 800
+/**
+ * 图标内存缓存上限按机器内存自适应。
+ *
+ * 固定 800 条在 32GB 机器上无所谓，但每条位图按 32×32~256×256 计，
+ * 弱机（<8GB）上叠加渲染进程就很容易被系统 OOM 杀掉 ——
+ * 用户要求「不能在更垃圾配置的电脑上崩溃」。
+ * 低内存机器缩到 300 条，配合已有的 LRU + 内存守护足够了。
+ */
+function iconCacheMaxByRam(): number {
+  try {
+    const ramGb = os.totalmem() / 1024 / 1024 / 1024
+    return ramGb < 8 ? 300 : 800
+  } catch {
+    return 300
+  }
+}
+export const ICON_CACHE_MAX_BY_RAM = iconCacheMaxByRam()
+const ICON_CACHE_MAX = ICON_CACHE_MAX_BY_RAM
 const cache = new Map<string, string>()
 /** 取失败过的路径：避免反复重试，但同样要封顶（否则也是只涨不降） */
 const FAILED_MAX = 4000

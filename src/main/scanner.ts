@@ -1,3 +1,4 @@
+import os from 'node:os'
 import { opendir, readdir, lstat, stat } from 'node:fs/promises'
 import { join, basename, extname, dirname } from 'node:path'
 import type { FileRow } from '../shared/types'
@@ -51,6 +52,32 @@ const BATCH = 2000
 const PROGRESS_EVERY = 1000
 const CONCURRENCY = 4
 
+/**
+ * 并发数按机器能力自适应。
+ *
+ * 固定 4 是在开发机（i5-12600KF / 32GB）上调出来的数字，
+ * 搬到 4 核 / 8GB 的机器上就是压榨：队列越宽，随机 IO 越多，
+ * 机械硬盘尤其吃亏（寻道放大），弱机还可能因为内存压力卡死。
+ *
+ * 规则：
+ *  · 机械硬盘 / 核数 <= 4 / 内存 < 8GB → 2
+ *  · 其余 → 4
+ * 可用 DS_SCAN_CONCURRENCY 显式覆盖（测试与排查用）。
+ */
+export function adaptiveConcurrency(): number {
+  const env = Number(process.env['DS_SCAN_CONCURRENCY'] ?? '')
+  if (Number.isFinite(env) && env >= 1 && env <= 16) return Math.floor(env)
+  try {
+    const cores = os.cpus()?.length ?? 4
+    const ramGb = os.totalmem() / 1024 / 1024 / 1024
+    if (cores <= 4 || ramGb < 8) return 2
+  } catch {
+    /* 拿不到信息就按保守值 */
+    return 2
+  }
+  return 4
+}
+
 /** 让出事件循环，避免长时间占用主线程导致界面卡顿 */
 const yieldToLoop = (ms = 0): Promise<void> =>
   new Promise((res) => (ms > 0 ? setTimeout(res, ms) : setImmediate(res)))
@@ -85,7 +112,7 @@ export async function scanAll(opts: ScanOpts): Promise<ScanResult> {
   const noRecurse = new Set((opts.noRecurse ?? []).map((p) => p.toLowerCase()))
   const noRecurseNames = new Set((opts.noRecurseNames ?? []).map((n) => n.toLowerCase()))
   const batchSize = Math.max(200, opts.batchSize ?? BATCH)
-  const concurrency = Math.max(1, Math.min(16, opts.concurrency ?? CONCURRENCY))
+  const concurrency = Math.max(1, Math.min(16, opts.concurrency ?? adaptiveConcurrency()))
   const yieldMs = Math.max(0, opts.yieldMs ?? 0)
   let files = 0
   let dirs = 0

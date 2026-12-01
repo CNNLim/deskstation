@@ -419,16 +419,45 @@ function pauseIndex(): void {
   emit(true)
 }
 
+/**
+ * FTS 追平去抖。
+ *
+ * 为什么需要它：refreshDir 每收到一次目录变化就 catchUpFts(db, 5000)。
+ * 桌面上文件频繁增删（下载、解压、编辑器保存）时，这会**反复写数据库**，
+ * 对一个只读浏览的场景来说是很不值得的磁盘写放大 —— 用户明确要求
+ * 「检索要降低对我们硬盘的损伤」。
+ *
+ * 改成：变化先记一个脏标记，最多每 3 秒真正追一次，空闲后不需要再追。
+ * 检索结果的实时性几乎不受影响（3 秒内仍然可查），但写入次数大幅下降。
+ */
+let ftsDirty = false
+let ftsTimer: NodeJS.Timeout | null = null
+function scheduleCatchUpFts(): void {
+  ftsDirty = true
+  if (ftsTimer) return
+  ftsTimer = setTimeout(() => {
+    ftsTimer = null
+    if (!ftsDirty) return
+    ftsDirty = false
+    try {
+      catchUpFts(db, 5000)
+    } catch {
+      /* 追平失败不影响下一次 */
+    }
+  }, 3000)
+}
+
 async function refreshDir(dir: string): Promise<void> {
   const rows = await readDirLive(dir)
   try {
     upsertFiles(db, rows)
     removeMissingIn(db, dir, rows.map((r) => r.path))
-    catchUpFts(db, 5000)
   } catch (e) {
     state.error = String(e)
   }
   forgetIconsIn(dir)
+  // 去抖后再追 FTS（原因见 scheduleCatchUpFts）
+  scheduleCatchUpFts()
 
   // 桌面变了 → 安排一次自动收纳（延迟 5 秒，等文件写完）
   if (dir.toLowerCase() === paths.desktop.toLowerCase()) scheduleAutoOrganize()
