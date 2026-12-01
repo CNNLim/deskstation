@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import Tour from './components/Tour'
+import Welcome, { type FirstRunInfo } from './components/Welcome'
+import { TOUR_STEPS } from './tour-steps'
 import Browse from './pages/Browse'
 import Organize from './pages/Organize'
 import Settings from './pages/Settings'
@@ -14,6 +17,58 @@ const TABS: { id: Tab; label: string }[] = [
 
 export default function App(): JSX.Element {
   const [tab, setTab] = useState<Tab>('browse')
+  /**
+   * 首启 / 重装检测 + 新手引导。
+   *
+   * 重装后如果发现旧数据，先问用户「继续用还是全新开始」（数据一条不删）；
+   * 全新安装则直接跑一次新手引导。用户也可以点右上角「?」重看。
+   */
+  const [firstRun, setFirstRun] = useState<FirstRunInfo | null>(null)
+  const [tourOn, setTourOn] = useState(false)
+  useEffect(() => {
+    let alive = true
+    void (async () => {
+      try {
+        const st = await window.api.app.firstRun()
+        if (!alive) return
+        const s = await window.api.settings.get()
+        const tourDone = s.tourDone ?? ''
+        // 测试运行：跳过欢迎框与引导，避免全屏遮罩挡住其它用例的点击
+        if (st.skipOnboarding) return
+        if (st.hasLegacy && !st.freshStarted) {
+          setFirstRun(st as FirstRunInfo)
+        } else if (tourDone !== '1') {
+          setTourOn(true)
+        }
+      } catch {
+        /* 读不到就不打扰用户 */
+      }
+    })()
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  const finishTour = useCallback((): void => {
+    setTourOn(false)
+    void window.api.settings.set('tourDone', '1')
+  }, [])
+
+  const replayTour = useCallback((): void => {
+    setTab('browse')
+    setTourOn(true)
+  }, [])
+
+  /**
+   * 设置页点「重新观看引导」时派发这个事件。
+   * 用事件而不是把 setTourOn 传下去，是因为引导的状态属于 App，
+   * 设置页只是众多入口之一，不该为它加一层 prop 透传。
+   */
+  useEffect(() => {
+    const onStart = (): void => replayTour()
+    window.addEventListener('ds:start-tour', onStart)
+    return () => window.removeEventListener('ds:start-tour', onStart)
+  }, [replayTour])
   // 小窗点文件夹 → 主界面跳过去；n 递增保证同一路径也能再次触发
   const [goto, setGoto] = useState<{ path: string; n: number } | undefined>(undefined)
   const [query, setQuery] = useState('')
@@ -73,7 +128,7 @@ export default function App(): JSX.Element {
           桌面工作站
         </span>
 
-        <nav className="no-drag" style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
+        <nav data-tour="nav" className="no-drag" style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
           {TABS.map((t) => {
             const active = tab === t.id
             return (
@@ -123,6 +178,12 @@ export default function App(): JSX.Element {
         <div style={{ flex: 1 }} />
 
         <StatusPill phase={st.phase} seen={st.seen} total={st.total} error={st.error} />
+        {/*
+          新手引导入口不放在顶栏了：
+          顶栏右侧已经有「已索引 N 项」徽章和刷新按钮，再加一个「?」会重叠
+          （用户截图指出过）。引导入口统一放到「设置 → 关于与致谢」里，
+          首次安装仍然会自动弹出。
+        */}
       </header>
 
       <main style={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden' }}>
@@ -136,6 +197,17 @@ export default function App(): JSX.Element {
       </main>
 
       {node}
+      {firstRun && (
+        <Welcome
+          info={firstRun}
+          onClose={() => setFirstRun(null)}
+          onStartTour={() => {
+            setFirstRun(null)
+            setTourOn(true)
+          }}
+        />
+      )}
+      {tourOn && <Tour steps={TOUR_STEPS} onDone={finishTour} />}
     </div>
   )
 }

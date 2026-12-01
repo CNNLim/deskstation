@@ -555,6 +555,27 @@ export default function Settings({ onToast }: Props): JSX.Element {
               <Head title="关于与致谢" desc="它是谁做的、怎么反馈、以及该感谢谁" />
 
               <Group>
+                {/*
+                  新手引导入口。
+                  首次安装会自动弹一次（看过就写 tourDone，之后不再打扰）；
+                  后续想再看就到这里点一下 —— 用户明确要求「后续可以点按设置里面了解」。
+                */}
+                <Row
+                  label="新手引导"
+                  desc="九个步骤，每一步都会高亮对应的界面位置。第一次安装会自动播放一次"
+                >
+                  <button
+                    className="btn"
+                    data-tour="settings-tour"
+                    onClick={() => {
+                      // 用自定义事件通知 App 启动引导，避免把引导状态层层传下来
+                      window.dispatchEvent(new CustomEvent('ds:start-tour'))
+                    }}
+                  >
+                    重新观看引导
+                  </button>
+                </Row>
+
                 <Row label="桌面管理工作站" desc="只归置桌面、只读全盘的 Windows 桌面工具">
                   <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-2)' }}>
                     {appVersion || '读取中…'}

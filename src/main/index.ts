@@ -4,6 +4,7 @@ import { readdir, stat } from 'node:fs/promises'
 import { appendFileSync, mkdirSync, existsSync } from 'node:fs'
 import os from 'node:os'
 import { appPaths } from './paths'
+import { applyPendingFresh, captureLaunchState, markFreshStarted } from './first-run'
 import {
   openDb,
   addBaseline,
@@ -79,7 +80,35 @@ if (process.env['DESKSTATION_DATA']) {
 // Office 转 PDF 的缓存目录（预览 Word/Excel/PPT 用）
 initOfficeCache(join(paths.dataDir, 'office-cache'))
 
+/**
+ * 「以全新状态开始」的真正执行点。
+ *
+ * 必须放在 openDb **之前**：用户上次点了「全新开始」会留一个标记文件，
+ * 这里趁还没有任何句柄指向索引库，把 data / inbox / logs 整体改名到
+ * backup-时间戳，再建空目录 —— 旧数据一条不删，随时能找回。
+ *
+ * 放在开库之后做的后果：句柄还指着被改名的文件，后续写入会跑进备份里。
+ */
+const freshResult = applyPendingFresh(paths)
+if (freshResult.applied) {
+  console.log(`[首次启动] 已按用户选择以全新状态开始，旧数据备份在 ${freshResult.backup}`)
+} else if (freshResult.error) {
+  console.error(`[首次启动] 全新开始失败：${freshResult.error}`)
+}
+
+// 抓一次「启动瞬间是否已有数据」——必须早于 openDb，也必须早于索引器
+captureLaunchState(paths)
+
 const db = openDb(paths.dbPath)
+
+/**
+ * 如果刚才执行了「以全新状态开始」，要在**新库**里记一笔：
+ *  · freshStartedAt —— 让界面知道这次是全新开始的（不再问「要不要全新开始」）
+ *  · lastFreshBackup —— 旧数据备份在哪，界面上能告诉用户
+ */
+if (freshResult.applied) {
+  markFreshStarted(db, freshResult.backup)
+}
 
 const state: IndexState = {
   phase: 'idle',

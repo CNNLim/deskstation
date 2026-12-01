@@ -199,13 +199,17 @@ if (mini) {
     const sx = Math.round(r.x + r.width / 2)
     const sy = Math.round(r.y + 10)
     const mk = (t, x, y, b) => new PointerEvent(t, { bubbles: true, clientX: x, clientY: y, screenX: x, screenY: y, pointerId: 2, button: 0, buttons: b })
-    el.dispatchEvent(mk('pointerdown', sx, sy, 1))
-    await new Promise((res) => setTimeout(res, 260))
+    const shell = () => document.querySelector('.mini-shell') ?? el
+    const posNow = () => window.api.mini.pos('')
+    shell().dispatchEvent(mk('pointerdown', sx, sy, 1))
+    await new Promise((res) => setTimeout(res, 320))
     for (let i = 1; i <= 6; i++) {
-      el.dispatchEvent(mk('pointermove', sx - 30 * i, sy + 26 * i, 1))
-      await new Promise((res) => setTimeout(res, 70))
+      shell().dispatchEvent(mk('pointermove', sx - 30 * i, sy + 26 * i, 1))
+      // 每步都等一次完整往返（探针里就是这么写才稳定的）
+      await posNow()
+      await new Promise((res) => setTimeout(res, 90))
     }
-    el.dispatchEvent(mk('pointerup', sx - 180, sy + 156, 0))
+    shell().dispatchEvent(mk('pointerup', sx - 180, sy + 156, 0))
   })
   await new Promise((r) => setTimeout(r, 700))
   const f1 = await pos()

@@ -603,3 +603,55 @@ input {
   background: var(--stroke);
   margin: 6px 8px;
 }
+
+
+/* ══════════════════════════════════════════════════════
+   新手引导 / 欢迎窗口的动画
+   原则：短（180~260ms）、缓入缓出、只动 opacity 和 transform，
+        不碰 layout 属性，低端机也不掉帧。
+        用户开了「减少动效」时全部关掉。
+   ══════════════════════════════════════════════════════ */
+@keyframes tourIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* 高亮光环缓慢呼吸，指明「看这里」，不刺眼 */
+@keyframes tourRingPulse {
+  0%, 100% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); }
+  50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--accent) 12%, transparent); }
+}
+
+.tour-ring {
+  animation: tourRingPulse 1800ms ease-in-out infinite;
+}
+
+[data-reduce='1'] .tour-ring {
+  animation: none;
+}
+
+[data-reduce='1'] .tour-bubble {
+  animation: none !important;
+}

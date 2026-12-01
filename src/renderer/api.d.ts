@@ -194,6 +194,18 @@ export type Api = {
     tooltip: string
   }>
 
+  app: {
+    firstRun: () => Promise<{
+      hasLegacy: boolean
+      freshStarted: boolean
+      skipOnboarding?: boolean
+      lastBackup: string
+      stats: { moves: number; pending: number; files: number; inboxFiles: number; dataBytes: number; lastActive: string }
+    }>
+    startFresh: () => Promise<{ ok: boolean; backup?: string; error?: string }>
+    keepLegacy: () => Promise<{ ok: boolean; stats: unknown }>
+  }
+
   todo: {
     list: () => Promise<
       { id: number; text: string; priority: 0 | 1 | 2; due: string; doneAt: number | null; createdAt: number }[]
@@ -226,6 +238,8 @@ export type Api = {
     moveTo: (key: string, x: number, y: number) => Promise<boolean>
     pos: (key?: string) => Promise<{ x: number; y: number; width: number; height: number } | null>
     snapEdge: (key?: string) => Promise<{ edge: string }>
+    dragStart: (key?: string) => Promise<boolean>
+    dragEnd: (key?: string) => Promise<boolean>
     resizeTo: (
       key: string,
       rect: { x: number; y: number; width: number; height: number },

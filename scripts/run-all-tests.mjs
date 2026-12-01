@@ -56,6 +56,16 @@ function normalizeSeedDb(dbFile) {
     set('previewEnabled', '1');
     set('reduceMotion', '0');
     set('theme', 'light');
+    /*
+     * 首启/重装检测：种子库是「有旧数据」的目录，会弹出欢迎框。
+     * 真实用户点过一次之后就不会再问，这里等价地标记「已问过」，
+     * 否则欢迎框的遮罩会挡住其它套件的所有点击（已经踩到：e2e-preview 全挂）。
+     * 专门测首启的 e2e-first-run.mjs 会自己把这个 key 清掉。
+     */
+    set('freshAskedAt', '2026-01-01T00:00:00.000Z');
+    // 引导也要标记「看过了」：否则新手引导的遮罩同样会挡住点击。
+    // 专门测引导的 e2e-first-run.mjs 会自己把这个 key 清掉。
+    set('tourDone', '1');
     // 小窗的位置/尺寸/置顶也是用户偏好，必须清掉：
     // 用户关掉「总在最上方」之后，种子库带着 miniOnTop:=0，
     // 会让 mini 用例的置顶断言失败（已发生过）
@@ -190,6 +200,7 @@ const SUITES = [
   'e2e-organize-responsive.mjs',
   'e2e-organize-readonly.mjs',
   'e2e-organize-selection.mjs',
+  'e2e-first-run.mjs',
   'e2e-shell-icons.mjs',
   'e2e-locations.mjs',
   'e2e-workspace-isolation.mjs',
@@ -206,6 +217,8 @@ const SUITES = [
   'e2e-mini-ux.mjs',
   'e2e-mini-resize-cat.mjs',
   'e2e-mini-snap.mjs',
+  'e2e-mini-drag.mjs',
+  'e2e-mini-anim.mjs',
   'e2e-mini-category.mjs',
   'e2e-todo.mjs',
   'e2e-todo-header.mjs',
@@ -383,7 +396,8 @@ for (const suite of suites) {
     for (let a = 0; a < 5 && !ready; a++) {
       const r = spawnSync(process.execPath, [join('scripts', 'lib', 'preflight.mjs')], {
         stdio: 'inherit',
-        env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined, DESKSTATION_DATA: dataDir ?? undefined },
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined,
+      DESKSTATION_DATA: dataDir ?? undefined },
       })
       ready = r.status === 0
       if (!ready) {
@@ -397,14 +411,19 @@ for (const suite of suites) {
 
     mkdirSync(join('test-results', 'suite-logs'), { recursive: true })
   console.log(`\n━━━ ${suite}（第 ${i}/${ATTEMPTS} 次${dataDir ? "，独立数据目录" : "，共用索引库"}）━━━`)
-    const r = spawnSync(process.execPath, [join('scripts', suite)], {
+    /*
+   * 除「专门测首启」的那一套外，一律跳过欢迎框与新手引导。
+   * 它们带全屏遮罩，会把其它套件的所有点击挡掉（实测挂了三套）。
+   */
+  const r = spawnSync(process.execPath, [join('scripts', suite)], {
       // pipe 而不是 inherit：失败时要能拿到输出落盘（inherit 时 r.stdout 是 null）
       stdio: 'pipe',
       encoding: 'utf8',
       env: {
         ...process.env,
         ELECTRON_RUN_AS_NODE: undefined,
-        DESKSTATION_DATA: dataDir ?? undefined,
+        DS_SKIP_FIRST_RUN: suite.includes('first-run') ? '0' : '1',
+      DESKSTATION_DATA: dataDir ?? undefined,
       },
     })
     // 把子进程输出转发到控制台，保留实时可读性

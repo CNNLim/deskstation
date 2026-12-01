@@ -132,7 +132,7 @@ export default function Mini(): JSX.Element {
     }
   }, [cat])
   // 自己实现拖动用的状态（按住点相对窗口左上角的偏移）
-  const dragRef = useRef<{ ox: number; oy: number; sx: number; sy: number; moved: boolean } | null>(null)
+  const dragRef = useRef<{ ox: number; oy: number; sx: number; sy: number; ready: boolean; moved: boolean } | null>(null)
   /**
    * 缩放状态。
    *
@@ -165,6 +165,14 @@ export default function Mini(): JSX.Element {
   const [edge, setEdge] = useState<'none' | 'top' | 'bottom' | 'left' | 'right'>('none')
   const [autoHide, setAutoHide] = useState(false)
   const [expanded, setExpanded] = useState(true)
+  /**
+   * 展开瞬间给外壳挂 data-expanding="1"，让内容做一次 GPU 滑入。
+   *
+   * 窗口几何是主进程 setBounds 改的（整数取整 + Windows 合成），
+   * 单靠它看起来会有一点抖；内容层再叠一层位移+淡入，观感是「一起滑进来」。
+   * 只挂牌 260ms（和主进程动画同一时长），不做常驻。
+   */
+  const [expanding, setExpanding] = useState(false)
   // 文件小窗要显示的那个文件
   const [fileRow, setFileRow] = useState<FileRow | null>(null)
 
@@ -209,6 +217,10 @@ export default function Mini(): JSX.Element {
       setDock(e !== 'none')
       setAutoHide(!!s?.autoHide)
       setExpanded(!!s?.expanded)
+      if (s?.expanded) {
+        setExpanding(true)
+        window.setTimeout(() => setExpanding(false), 280)
+      }
       if (typeof s?.pinned === 'boolean') setPinOpen(s.pinned)
     })
     return off
@@ -376,6 +388,17 @@ export default function Mini(): JSX.Element {
    * 普通 mousemove 只在窗口内触发，拖动会「跟丢」（实测 down 收到、move 一个都没有）。
    * 指针捕获之后，即使光标在窗口外，移动事件仍然送到这个元素。
    */
+  /** 结束拖动（幂等：多个兜底入口都会调它） */
+  const endDrag = (snap: boolean): void => {
+    const d = dragRef.current
+    if (!d) return
+    dragRef.current = null
+    // 解冻主进程的自动几何逻辑（applyDock / fitMiniHeight / 悬停监视）
+    void window.api.mini.dragEnd(key)
+    // 真的拖动过才吸附：原地点击不该触发贴边
+    if (snap && d.moved) void window.api.mini.snapEdge(key)
+  }
+
   const onShellPointerDown = (e: React.PointerEvent): void => {
     if (e.button !== 0) return
     const el = e.target as HTMLElement
@@ -383,7 +406,11 @@ export default function Mini(): JSX.Element {
     if (el.closest('[data-resize]')) return
     // 只有真正的条目和控件不拖（点选/滚动要用）；
     // 列表与软件区的**空白处**仍然可以拖，这样「哪个位置都能拖」才成立
-    if (el.closest('button, input, textarea, select, a, [role="menu"], .mini-row, .mini-app, .todo-row, .todo-group, .todo-check, .todo-dot, .todo-del, .todo-iconbtn')) {
+    if (
+      el.closest(
+        'button, input, textarea, select, a, [role="menu"], .mini-row, .mini-app, .todo-row, .todo-group, .todo-check, .todo-dot, .todo-del, .todo-iconbtn',
+      )
+    ) {
       return
     }
     const host = e.currentTarget as HTMLElement
@@ -392,18 +419,44 @@ export default function Mini(): JSX.Element {
     } catch {
       /* 个别环境不支持就算了 */
     }
-    dragRef.current = { ox: e.screenX, oy: e.screenY, sx: e.screenX, sy: e.screenY, moved: false }
-    // 记下「光标相对窗口左上角」的偏移，之后按它算新位置
-    void window.api.mini.pos(key).then((p) => {
-      if (!p || !dragRef.current) return
-      dragRef.current.ox = dragRef.current.sx - p.x
-      dragRef.current.oy = dragRef.current.sy - p.y
+    // 先冻结主进程的自动几何逻辑，再开始移动
+    void window.api.mini.dragStart(key)
+    dragRef.current = {
+      sx: e.screenX,
+      sy: e.screenY,
+      // 锚点就绪前用 NaN 占位，pointerMove 看到 ready=false 就不动。
+      // 不这样做的话，快速起拖时窗口会先按初值算到 (0,0) 附近再被纠正 —— 看起来像乱跳。
+      ox: Number.NaN,
+      oy: Number.NaN,
+      ready: false,
+      moved: false,
+    }
+    void window.api.mini.pos(key).then((pos) => {
+      const d = dragRef.current
+      if (!d || !pos) return
+      d.ox = d.sx - pos.x
+      d.oy = d.sy - pos.y
+      d.ready = true
     })
   }
 
   const onShellPointerMove = (e: React.PointerEvent): void => {
     const d = dragRef.current
     if (!d) return
+    /**
+     * 最硬的一道保险：鼠标按钮已经松开就立刻结束拖动。
+     *
+     * Windows 上窗口在拖动中不断移动，pointer capture 有可能丢，
+     * pointerup 就送不到渲染进程 —— dragRef 不清空，
+     * 结果「松手之后窗口还跟着鼠标跑」。这里用 buttons 判断，
+     * 完全不依赖 pointerup 是否到达。
+     */
+    if (e.buttons === 0) {
+      endDrag(true)
+      return
+    }
+    // 锚点没就绪先不动
+    if (!d.ready) return
     if (!d.moved && Math.abs(e.screenX - d.sx) < 3 && Math.abs(e.screenY - d.sy) < 3) return
     d.moved = true
     void window.api.mini.moveTo(key, e.screenX - d.ox, e.screenY - d.oy)
@@ -461,18 +514,31 @@ export default function Mini(): JSX.Element {
     }
   }
 
-  const onShellPointerUp = (e: React.PointerEvent): void => {
-    // 拖动结束：如果松手时贴着屏幕某条边，就自动贴靠那条边并开启自动收起。
-    // 这是用户要的「移到最顶部就顶部自动收起，左右/底部也一样」。
-    const wasDragging = dragRef.current?.moved === true
-    dragRef.current = null
-    if (wasDragging) void window.api.mini.snapEdge(key)
-    try {
-      ;(e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId)
-    } catch {
-      /* 没捕获过就算了 */
-    }
+  const onShellPointerUp = (): void => {
+    // 拖动结束：贴边就吸附并开启自动收起（用户要的「移到哪条边就哪条边收起」）
+    endDrag(true)
   }
+
+  /**
+   * 兜底：捕获丢失 / 窗口失焦时也要结束拖动。
+   *
+   * 不补这两条，一旦 pointerup 丢了，窗口就会一直跟着鼠标 ——
+   * 这正是用户报的「鼠标不点按了移动到别处，小窗还跟着我」。
+   */
+  useEffect(() => {
+    const onGlobalUp = (): void => endDrag(true)
+    const onBlur = (): void => endDrag(false)
+    window.addEventListener('pointerup', onGlobalUp, true)
+    window.addEventListener('pointercancel', onGlobalUp, true)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      window.removeEventListener('pointerup', onGlobalUp, true)
+      window.removeEventListener('pointercancel', onGlobalUp, true)
+      window.removeEventListener('blur', onBlur)
+    }
+    // endDrag 是稳定的闭包（只依赖 key），这里不把它放进依赖避免频繁重绑
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
 
   const openItem = async (f: FileRow): Promise<void> => {
     setErr('')
@@ -613,6 +679,7 @@ export default function Mini(): JSX.Element {
       <div
         ref={todoShellRef}
         className="mini-shell"
+        data-expanding={expanding ? '1' : '0'}
         /*
           不要写 height:auto —— 那会让外壳只有内容那么高，
           窗口剩下的部分是**透明的**，看起来像「下面一块空白还占着位置」，
@@ -624,6 +691,7 @@ export default function Mini(): JSX.Element {
         onPointerMove={onShellPointerMove}
         onPointerUp={onShellPointerUp}
         onPointerCancel={onShellPointerUp}
+        onLostPointerCapture={() => endDrag(true)}
       >
         <ResizeHandles onStart={startResize} onMove={onResizeMove} onUp={onResizeUp} />
         <TodoPanel
@@ -728,10 +796,12 @@ export default function Mini(): JSX.Element {
     return (
       <div
         className="mini-shell"
+        data-expanding={expanding ? '1' : '0'}
         onPointerDown={onShellPointerDown}
         onPointerMove={onShellPointerMove}
         onPointerUp={onShellPointerUp}
         onPointerCancel={onShellPointerUp}
+        onLostPointerCapture={() => endDrag(true)}
       >
         <ResizeHandles onStart={startResize} onMove={onResizeMove} onUp={onResizeUp} />
         <div
@@ -930,10 +1000,12 @@ export default function Mini(): JSX.Element {
     return (
       <div
         className="mini-shell"
+        data-expanding={expanding ? '1' : '0'}
         onPointerDown={onShellPointerDown}
         onPointerMove={onShellPointerMove}
         onPointerUp={onShellPointerUp}
         onPointerCancel={onShellPointerUp}
+        onLostPointerCapture={() => endDrag(true)}
         onContextMenu={(e) => {
           e.preventDefault()
           e.stopPropagation()
@@ -1038,10 +1110,12 @@ export default function Mini(): JSX.Element {
   return (
     <div
       className="mini-shell"
+        data-expanding={expanding ? '1' : '0'}
       onPointerDown={onShellPointerDown}
       onPointerMove={onShellPointerMove}
       onPointerUp={onShellPointerUp}
       onPointerCancel={onShellPointerUp}
+        onLostPointerCapture={() => endDrag(true)}
       // 整个小窗任意位置右键都能出菜单（原来只挂在标题栏上，
       // 用户在空白处右键没反应 —— 那是明显的交互缺陷）
       onContextMenu={(e) => {

@@ -530,6 +530,7 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
     <div style={{ display: 'flex', height: '100%', minHeight: 0 }}>
       {/* 左栏：桌面内容 + 自定义位置 */}
       <aside
+        data-tour="sidebar"
         aria-hidden={collapsed}
         style={{
           width: collapsed ? 0 : 230,
@@ -1090,6 +1091,7 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                   <div
                     key={it.path}
                     className="list-row"
+                    data-tour="files"
                     onClick={() => void handleClick(it)}
                     onContextMenu={(e) => openMenu(e, it)}
                     onMouseEnter={() => {

@@ -516,6 +516,7 @@ export default function Organize({ onToast }: Props): JSX.Element {
               留着只是占地方、还会被截断
         */}
         <header
+          data-tour="organize-toolbar"
           style={{
             display: 'flex',
             flexWrap: 'wrap',

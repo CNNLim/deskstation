@@ -11,9 +11,10 @@ import {
   getSetting, setSetting, listMoves, countFiles, countDirs, ftsCount, upsertFiles, removeMissingIn, clearIndex, markHidden, isHiddenPath, recentFiles, listDir, countMovesToday, readRules, writeRules, } from './db'
 import { detectHidden, forgetHidden } from './hidden'
 import { listShellIcons } from './shell-icons'
+import { detectFirstRun, requestFresh, markKeptLegacy, collectStats } from './first-run'
 import { getIcons, forgetIconsIn } from './icons'
 import { listTodos, addTodo, setTodoDone, setTodoPriority, setTodoText, removeTodo, todoEnabled, setTodoEnabled } from './todo'
-import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop, pinFile, unpinFile, pinnedFiles, isDockTop, isAutoHide, setDockTop, setAutoHide, setExpanded, openTodoPanel, dockEdge, setDockEdge, isPinOpen, setPinOpen, userMoved, resizePanel, pinFiles, unpinFiles, snapEdge, openCategoryPanel } from './mini'
+import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop, pinFile, unpinFile, pinnedFiles, isDockTop, isAutoHide, setDockTop, setAutoHide, setExpanded, openTodoPanel, dockEdge, setDockEdge, isPinOpen, setPinOpen, userMoved, resizePanel, pinFiles, unpinFiles, snapEdge, openCategoryPanel, beginDrag, endDrag } from './mini'
 import { trayInfo } from './tray'
 import { readPreview } from './preview'
 import { readDirLive } from './scanner'
@@ -984,6 +985,45 @@ export function registerIpc(ctx: Ctx): void {
   /** 小窗「总在最上方」：读当前状态 */
   /** 给文件（软件快捷方式 / 文档）建立小窗 */
   // ── 待办 ─────────────────────────────────────────────
+  /**
+   * 首启 / 重装检测。
+   *
+   * 卸载不删用户数据（原则），所以重装后能看到上次的记录。
+   * 这里把「有没有旧数据」如实告诉界面，让用户自己选：
+   * 继续用，还是以全新状态开始（旧数据改名备份，不删除）。
+   */
+  ipcMain.handle('app:firstRun', () => detectFirstRun(db, paths))
+
+  /**
+   * 以全新状态开始。
+   *
+   * 不能当场改名（应用正握着索引库句柄，改名后写入会跑进备份里）。
+   * 所以只写标记 + 重启，真正执行放在下次启动、开库之前。
+   */
+  ipcMain.handle('app:startFresh', async () => {
+    const r = requestFresh(paths)
+    if (!r.ok) return { ok: false, error: r.error ?? '写标记失败' }
+    /*
+     * 自动重启。测试里要抑制它：重启会抢走 userData 锁，
+     * 让测试没法再用 electron.launch 起第二个实例（会报
+     * "Unable to move the cache: 拒绝访问"）。
+     * 所以给一个显式开关，只影响测试，不影响真实用户。
+     */
+    if (process.env['DS_NO_RELAUNCH'] !== '1') {
+      setTimeout(() => {
+        app.relaunch()
+        app.exit(0)
+      }, 900)
+    }
+    return { ok: true, needsRestart: true }
+  })
+
+  /** 继续使用原有数据：记一笔，以后不再追问 */
+  ipcMain.handle('app:keepLegacy', () => {
+    markKeptLegacy(db)
+    return { ok: true, stats: collectStats(db, paths) }
+  })
+
   ipcMain.handle('todo:list', () => listTodos(db))
   ipcMain.handle('todo:add', (_e, text: unknown, priority: unknown, due: unknown) =>
     addTodo(db, String(text ?? ''), priority, String(due ?? '')),
@@ -1133,6 +1173,18 @@ export function registerIpc(ctx: Ctx): void {
     if (!w || w.isDestroyed()) return null
     const b = w.getBounds()
     return { x: b.x, y: b.y, width: b.width, height: b.height }
+  })
+
+  /** 拖动开始：冻结自动改尺寸/吸附，避免「拖一下就变大」 */
+  ipcMain.handle('mini:dragStart', (_e, key: unknown) => {
+    beginDrag(typeof key === 'string' ? key : '')
+    return true
+  })
+
+  /** 拖动结束：解冻并恢复悬停监视 */
+  ipcMain.handle('mini:dragEnd', (_e, key: unknown) => {
+    endDrag(typeof key === 'string' ? key : '')
+    return true
   })
 
   ipcMain.handle('mini:moveTo', (_e, key: unknown, x: unknown, y: unknown) => {
@@ -1438,6 +1490,9 @@ export function registerIpc(ctx: Ctx): void {
     inboxes: getSetting(db, 'inboxes') ?? '',
     activeInbox: getSetting(db, 'activeInbox') ?? DEFAULT_INBOX_ID,
     miniEnabled: getSetting(db, 'miniEnabled') !== '0',
+    // 新手引导是否看过：'1' = 看过。必须在这里返回，
+    // 否则前端写进去也读不到，引导每次启动都会再弹一次。
+    tourDone: getSetting(db, 'tourDone') ?? '',
   }))
 
   ipcMain.handle('settings:set', (_e, key: unknown, value: unknown) => {
@@ -1525,6 +1580,13 @@ export function registerIpc(ctx: Ctx): void {
     }
     if (key === 'miniResetPos') {
       resetMiniPos(db)
+      return { ok: true }
+    }
+    if (key === 'tourDone') {
+      // 新手引导「看过了」的标记。必须进白名单：
+      // 原来未知 key 一律 return { ok: false }，前端写了也存不下来，
+      // 表现为「每次启动都弹引导」（踩过）。
+      setSetting(db, 'tourDone', value === '1' || value === 1 ? '1' : '')
       return { ok: true }
     }
     if (key === 'sidebarCollapsed') {

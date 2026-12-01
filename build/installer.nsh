@@ -1,3 +1,7 @@
+; NSIS 头：需要 LogicLib（${If}/${While}）与 FileFunc（${GetFileName}）
+!include "LogicLib.nsh"
+!include "FileFunc.nsh"
+
 ;
 ; 卸载复原：把被收纳的文件放回原位置。
 ;
@@ -145,4 +149,41 @@
 !macro customUnInstall
   !insertmacro doBackupInboxToDesktop
   !insertmacro doRestoreFromPlan
+!macroend
+
+!macro customInstall
+  DetailPrint "程序文件已写入: $INSTDIR"
+  DetailPrint "你的数据目录不受卸载影响，保存在: $PROFILE\DeskStation"
+!macroend
+
+;
+; ══════════════════════════════════════════════════════════════
+; 安装目录：默认值必须带 DeskStation 这一层
+;
+; 用户反馈「装到自定义盘/文件夹里，居然不会自动创建 DeskStation 文件夹，
+; 还得用户自己建」。
+;
+; 说明（试过才知道的边界）：
+;  · NSIS 装文件时本来就会自动建目录，所以「装完目录不存在」不会发生；
+;    用户遇到的其实是**目录页**里要自己先建好那个文件夹才能选。
+;  · 想在目录页选完之后自动补一层子目录，得用 customPageAfterChangeDir，
+;    但那个宏的插入点不允许执行任何语句（连 StrCpy 都报
+;    "command StrCpy not valid outside Section or Function"），走不通。
+;  · 所以这里做能做的：把默认安装目录兜死成带 DeskStation 的路径。
+;    用户在目录页只要不改路径，装出来就一定是 ...\DeskStation。
+; ══════════════════════════════════════════════════════════════
+!macro preInit
+  StrCpy $R0 "$INSTDIR" "" -13
+  ${If} $R0 != "\\DeskStation"
+    StrCpy $INSTDIR "$INSTDIR\\DeskStation"
+  ${EndIf}
+!macroend
+
+;
+; 安装开始时把话说清楚：装过一次之后再装，会先跑旧版本的卸载程序，
+; 那一段进度条属于卸载器 —— 用户会以为「进度条又自己重新加载了一遍」。
+; ══════════════════════════════════════════════════════════════
+!macro customInit
+  DetailPrint "准备安装桌面工作站…"
+  DetailPrint "如果这台电脑上装过旧版本，会先自动清理旧版本（那一段进度条属于卸载程序，属于正常现象）。"
 !macroend

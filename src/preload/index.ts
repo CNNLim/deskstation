@@ -127,6 +127,13 @@ const api = {
   version: () => ipcRenderer.invoke('app:version'),
   trayInfo: () => ipcRenderer.invoke('app:trayInfo'),
 
+  /** 首启 / 重装检测（是否已有旧数据、以全新状态开始） */
+  app: {
+    firstRun: () => ipcRenderer.invoke('app:firstRun'),
+    startFresh: () => ipcRenderer.invoke('app:startFresh'),
+    keepLegacy: () => ipcRenderer.invoke('app:keepLegacy'),
+  },
+
   todo: {
     list: () => ipcRenderer.invoke('todo:list'),
     add: (text: string, priority: number, due: string) => ipcRenderer.invoke('todo:add', text, priority, due),
@@ -148,6 +155,8 @@ const api = {
     moveTo: (key: string, x: number, y: number) => ipcRenderer.invoke('mini:moveTo', key, x, y),
     pos: (key?: string) => ipcRenderer.invoke('mini:pos', key ?? ''),
     snapEdge: (key?: string) => ipcRenderer.invoke('mini:snapEdge', key ?? ''),
+    dragStart: (key?: string) => ipcRenderer.invoke('mini:dragStart', key ?? ''),
+    dragEnd: (key?: string) => ipcRenderer.invoke('mini:dragEnd', key ?? ''),
     resizeTo: (key: string, rect: { x: number; y: number; width: number; height: number }) =>
       ipcRenderer.invoke('mini:resizeTo', key, rect),
     setPinOpen: (key: string, on: boolean) => ipcRenderer.invoke('mini:setPinOpen', key, on),

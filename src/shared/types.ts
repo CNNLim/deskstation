@@ -180,6 +180,8 @@ export type AppSettings = {
   inboxes: string
   /** 当前正在使用的收纳箱 id */
   activeInbox: string
+  /** 新手引导是否已看完（'1' = 看过，不再自动弹出） */
+  tourDone?: string
 }
 
 export const DEFAULT_INBOX_ID = 'default'

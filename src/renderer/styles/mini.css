@@ -425,3 +425,31 @@ body.mini-body {
 .mini-grip:active {
   cursor: grabbing;
 }
+
+
+/* ══════════════════════════════════════════════════════
+   小窗展开/收起时的内容动效
+   目的：窗口几何是主进程 setBounds 改的，整数取整 + Windows 合成
+        会带来轻微抖动。内容层再叠一个 GPU 的位移+淡入，
+        观感上是「一起滑进来」，抖动就被盖住了。
+   只动 transform / opacity，不触发重排。
+   ══════════════════════════════════════════════════════ */
+@keyframes miniPanelIn {
+  from {
+    opacity: 0.55;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.mini-shell[data-expanding='1'] > *:not([data-resize]) {
+  animation: miniPanelIn 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
+[data-reduce='1'] .mini-shell[data-expanding='1'] > *:not([data-resize]) {
+  animation: none;
+}
