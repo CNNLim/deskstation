@@ -68,6 +68,7 @@ function ResizeHandles({
     { dir: 'sw', style: { ...base, bottom: 0, left: 0, width: C, height: C, cursor: 'nesw-resize' } },
     { dir: 'se', style: { ...base, bottom: 0, right: 0, width: C, height: C, cursor: 'nwse-resize' } },
   ]
+
   return (
     <>
       {zones.map((z) => (
@@ -598,6 +599,134 @@ export default function Mini(): JSX.Element {
     }
   }
 
+  /**
+   * 窗口级菜单项（**全小窗唯一一份**）。
+   *
+   * 用户要求：「在软件部分显示软件部分的右键！这些要统一，只是显示的多与少」。
+   * 所以这里不再各写一套 JSX，而是把条目算成数组交给 MiniMenu 渲染：
+   *   · 所有面板共有的：打开主界面 / 大小适应内容 / 总在最上方 / 钉住 /
+   *     贴靠屏幕边缘 / 收纳 / 位置复位 / 收起或关闭
+   *   · 文件夹面板多出来的：在资源管理器中打开 / 复制文件夹路径 / 取消钉住
+   * 差别只在「多几个少几个」，渲染、定位、关闭、键盘交互都只有一份实现。
+   */
+  const windowMenuItems: MiniMenuItem[] =
+    menuPage === 'dock'
+      ? [
+          ...(['top', 'bottom', 'left', 'right'] as const).map((e2) => ({
+            label:
+              (edge === e2 ? '✓ ' : '') +
+              ({ top: '顶部', bottom: '底部', left: '左侧', right: '右侧' } as const)[e2],
+            onClick: () => {
+              setEdge(e2)
+              setDock(true)
+              // 贴靠即收纳：同时开启自动收起，鼠标离开就缩成一条边
+              setAutoHide(true)
+              setMenuPage('root')
+              void window.api.mini.setDockEdge(key, e2)
+              void window.api.mini.setAutoHide(key, true)
+            },
+          })),
+          {
+            label: (edge === 'none' ? '✓ ' : '') + '不贴靠',
+            onClick: () => {
+              setEdge('none')
+              setDock(false)
+              setAutoHide(false)
+              setMenuPage('root')
+              void window.api.mini.setDockEdge(key, 'none')
+              void window.api.mini.setAutoHide(key, false)
+            },
+          },
+          { label: '', divider: true, onClick: () => {} },
+          { label: '‹ 返回', keepOpen: true, onClick: () => setMenuPage('root') },
+        ]
+      : [
+          {
+            label: '打开主界面',
+            onClick: () => void window.api.mini.openInMain(isFolderPanel ? folder : undefined),
+          },
+          ...(isFolderPanel
+            ? [
+                {
+                  label: '在资源管理器中打开',
+                  onClick: () => void window.api.mini.reveal(folder),
+                },
+                {
+                  label: '复制文件夹路径',
+                  onClick: () => {
+                    void window.api.copyText(folder)
+                    setErr('已复制路径')
+                  },
+                },
+                { label: '取消钉住', onClick: () => void window.api.mini.unpin(folder) },
+              ]
+            : []),
+          {
+            label: '大小适应内容',
+            onClick: () => {
+              void window.api.mini.fitContent(key).then(() => {
+                // 清掉「手动调过」标记并立即重新贴合一次
+                fittedRef.current = false
+                setUserSized(false)
+                setFitNonce((n) => n + 1)
+              })
+            },
+          },
+          { label: '', divider: true, onClick: () => {} },
+          {
+            label: (onTop ? '✓ ' : '') + '总在最上方',
+            onClick: () => {
+              const next = !onTop
+              setOnTop(next)
+              void window.api.mini.setOnTop(key, next)
+            },
+          },
+          {
+            label: (pinOpen ? '✓ ' : '') + '钉住（不自动收起）',
+            onClick: () => {
+              const next = !pinOpen
+              setPinOpen(next)
+              void window.api.mini.setPinOpen(key, next)
+            },
+          },
+          {
+            label: '贴靠屏幕边缘 ›',
+            keepOpen: true,
+            onClick: () => setMenuPage('dock'),
+          },
+          ...(edge !== 'none'
+            ? [
+                {
+                  label: (autoHide ? '✓ ' : '') + '收纳（鼠标离开自动收起）',
+                  onClick: () => {
+                    const next = !autoHide
+                    setAutoHide(next)
+                    setExpanded(!next)
+                    void window.api.mini.setAutoHide(key, next)
+                  },
+                },
+              ]
+            : []),
+          { label: '位置复位', onClick: () => void window.api.mini.resetPos(key) },
+          { label: '', divider: true, onClick: () => {} },
+          {
+            label: isFolderPanel ? '关闭这个小窗' : todo ? '收起待办' : '收起小窗',
+            onClick: () =>
+              isFolderPanel
+                ? void window.api.mini.close(folder)
+                : void window.api.mini.hide(key),
+          },
+        ]
+
+  /** 关闭菜单并回到第一级（MiniMenu 的 onClose 与旧逻辑保持一致） */
+  const closeMenu = useCallback(() => {
+    setMenu(null)
+    setMenuPage('root')
+  }, [])
+
+  /** 面板级菜单（三个分支共用同一个实例） */
+  const topMenu = <MiniMenu at={menu} items={windowMenuItems} onClose={closeMenu} />
+
   const folderName = folder.split('\\').filter(Boolean).slice(-1)[0] || folder
 
   // 顶部右键菜单：不放底栏，调整项都收在这里（统一走 useDismissMenu）
@@ -730,90 +859,7 @@ export default function Mini(): JSX.Element {
           onToast={(m) => setErr(m)}
           onMenu={(at) => setMenu(at)}
         />
-        {menu &&
-          createPortal(
-            (() => {
-              const vh = window.innerHeight
-              const vw = window.innerWidth
-              return (
-                <div
-                  ref={menuRef}
-                  role="menu"
-                  onClick={(e) => e.stopPropagation()}
-                  onMouseDown={(e) => e.stopPropagation()}
-                  onContextMenu={(e) => e.preventDefault()}
-                  style={{
-                    position: 'fixed',
-                    left: menuPos?.left ?? Math.max(4, Math.min(menu.x, vw - 176)),
-                    top: menuPos?.top ?? Math.max(4, Math.min(menu.y, vh - 60)),
-                    zIndex: 9999,
-                    minWidth: 168,
-                    maxHeight: vh - 10,
-                    overflowY: 'auto',
-                    padding: 4,
-                    borderRadius: 8,
-                    border: '1px solid var(--mini-stroke)',
-                    background: 'var(--mini-bg)',
-                    backdropFilter: 'blur(24px)',
-                    boxShadow: '0 6px 24px rgba(0,0,0,0.35)',
-                  }}
-                >
-                  {menuPage === 'root' ? (
-                    <>
-                      {menuItem((onTop ? '✓ ' : '') + '总在最上方', () => {
-                        const next = !onTop
-                        setOnTop(next)
-                        void window.api.mini.setOnTop(key, next)
-                      })}
-                      {menuItem((pinOpen ? '✓ ' : '') + '钉住（不自动收起）', () => {
-                        const next = !pinOpen
-                        setPinOpen(next)
-                        void window.api.mini.setPinOpen(key, next)
-                      })}
-                      {menuItem('贴靠屏幕边缘 ›', () => setMenuPage('dock'), true)}
-                      {edge !== 'none' &&
-                        menuItem((autoHide ? '✓ ' : '') + '收纳（鼠标离开自动收起）', () => {
-                          const next = !autoHide
-                          setAutoHide(next)
-                          setExpanded(!next)
-                          void window.api.mini.setAutoHide(key, next)
-                        })}
-                      {menuItem('位置复位', () => void window.api.mini.resetPos(key))}
-                      {menuItem('收起待办', () => void window.api.mini.hide(key))}
-                    </>
-                  ) : (
-                    <>
-                      {(['top', 'bottom', 'left', 'right'] as const).map((e) =>
-                        menuItem(
-                          (edge === e ? '✓ ' : '') +
-                            ({ top: '顶部', bottom: '底部', left: '左侧', right: '右侧' } as const)[e],
-                          () => {
-                            setEdge(e)
-                            setDock(true)
-                            // 贴靠即收纳：同时开启自动收起，鼠标离开就缩成一条边
-                            setAutoHide(true)
-                            setMenuPage('root')
-                            void window.api.mini.setDockEdge(key, e)
-                            void window.api.mini.setAutoHide(key, true)
-                          },
-                        ),
-                      )}
-                      {menuItem((edge === 'none' ? '✓ ' : '') + '不贴靠', () => {
-                        setEdge('none')
-                        setDock(false)
-                        setAutoHide(false)
-                        setMenuPage('root')
-                        void window.api.mini.setDockEdge(key, 'none')
-                        void window.api.mini.setAutoHide(key, false)
-                      })}
-                      {menuItem('‹ 返回', () => setMenuPage('root'), true)}
-                    </>
-                  )}
-                </div>
-              )
-            })(),
-            document.body,
-          )}
+        {topMenu}
       </div>
     )
   }
@@ -924,116 +970,7 @@ export default function Mini(): JSX.Element {
    * 之前只写在默认分支的 return 里，结果分类窗右键完全没菜单
    * —— 用户说的「右键的二级菜单都没做」就是这个。
    */
-  const topMenu = menu ? (
-    createPortal(
-      (() => {
-        /**
-         * 菜单必须完整落在窗口内：小窗可能只有 300 多高，
-         * 按项数估算高度并把 top 夹住，否则下面的项会被挤出窗口点不到。
-         *
-         * 这里的项数必须和下面真正渲染的项**一一对应**：
-         * 之前是硬编码的数字，加了一项之后估算少一行，
-         * 最后一项就被挤出视口点不到了（真被这样坑过）。
-         * 现在显式列出，加项时一眼能看到要同步改。
-         */
-        // 菜单位置按**实测高度**夹进窗口（见 useLayoutEffect），
-        // 不再按项数估算 —— 估算少了菜单会溢出，最下面那项点不到
-        const vh = window.innerHeight
-        const vw = window.innerWidth
-        return (
-          <div
-            ref={menuRef}
-            role="menu"
-            onClick={(e) => e.stopPropagation()}
-            onMouseDown={(e) => e.stopPropagation()}
-            onContextMenu={(e) => e.preventDefault()}
-            style={{
-              position: 'fixed',
-              left: menuPos?.left ?? Math.max(4, Math.min(menu.x, vw - 176)),
-              top: menuPos?.top ?? Math.max(4, Math.min(menu.y, vh - 60)),
-              zIndex: 9999,
-              minWidth: 168,
-              maxHeight: vh - 10,
-              overflowY: 'auto',
-              padding: 4,
-              borderRadius: 8,
-              border: '1px solid var(--mini-stroke)',
-              background: 'var(--mini-bg)',
-              backdropFilter: 'blur(24px)',
-              boxShadow: '0 6px 24px rgba(0,0,0,0.35)',
-            }}
-          >
-        {menuPage === 'root' ? (
-          <>
-        {menuItem('打开主界面', () => void window.api.mini.openInMain(isFolderPanel ? folder : undefined))}
-        {isFolderPanel && menuItem('在资源管理器中打开', () => void window.api.mini.reveal(folder))}
-        {isFolderPanel && menuItem('复制文件夹路径', () => void window.api.copyText(folder))}
-        {isFolderPanel && menuItem('取消钉住', () => void window.api.mini.unpin(folder))}
-        {menuItem('大小适应内容', () => {
-          void window.api.mini.fitContent(key).then(() => {
-            // 清掉「手动调过」标记并立即重新贴合一次
-            fittedRef.current = false
-            setUserSized(false)
-            setFitNonce((n) => n + 1)
-          })
-        })}
-            {menuItem((onTop ? '✓ ' : '') + '总在最上方', () => {
-              const next = !onTop
-              setOnTop(next)
-              void window.api.mini.setOnTop(key, next)
-            })}
-            {menuItem((pinOpen ? '✓ ' : '') + '钉住（不自动收起）', () => {
-              const next = !pinOpen
-              setPinOpen(next)
-              void window.api.mini.setPinOpen(key, next)
-            })}
-            {menuItem('贴靠屏幕边缘 ›', () => setMenuPage('dock'), true)}
-            {edge !== 'none' &&
-              menuItem((autoHide ? '✓ ' : '') + '收纳（鼠标离开自动收起）', () => {
-                const next = !autoHide
-                setAutoHide(next)
-                setExpanded(!next)
-                void window.api.mini.setAutoHide(key, next)
-              })}
-            {menuItem('位置复位', () => void window.api.mini.resetPos(key))}
-        {isFolderPanel
-          ? menuItem('关闭这个小窗', () => void window.api.mini.close(folder))
-          : menuItem('收起小窗', () => void window.api.mini.hide(key))}
-          </>
-        ) : (
-          <>
-            {(['top', 'bottom', 'left', 'right'] as const).map((e) =>
-              menuItem(
-                (edge === e ? '✓ ' : '') +
-                  ({ top: '顶部', bottom: '底部', left: '左侧', right: '右侧' } as const)[e],
-                () => {
-                  setEdge(e)
-                  setDock(true)
-                  // 贴靠即收纳：同时开启自动收起
-                  setAutoHide(true)
-                  setMenuPage('root')
-                  void window.api.mini.setDockEdge(key, e)
-                  void window.api.mini.setAutoHide(key, true)
-                },
-              ),
-            )}
-            {menuItem((edge === 'none' ? '✓ ' : '') + '不贴靠', () => {
-              setEdge('none')
-              setDock(false)
-              setAutoHide(false)
-              setMenuPage('root')
-              void window.api.mini.setDockEdge(key, 'none')
-              void window.api.mini.setAutoHide(key, false)
-            })}
-            {menuItem('‹ 返回', () => setMenuPage('root'), true)}
-          </>
-        )}
-          </div>
-        )
-      })(),
-      document.body,
-    )
-  ) : null
+
 
 
   if (isCatPanel) {
