@@ -703,7 +703,15 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
           style={{
             display: 'flex',
             alignItems: 'center',
+            /*
+             * 必须允许换行。之前这里没有 flexWrap，而里面每一项都是 flexShrink:0，
+             * 路径那段又是 flex:1 —— 横向缩窄时路径被压成 0，
+             * 右侧「刷新 / 预览 / 整理此文件夹」就直接溢出、压在路径文字上（用户截图）。
+             * 现在窄了会自动折成第二行，各自有自己的位置。
+             */
+            flexWrap: 'wrap',
             gap: 8,
+            rowGap: 8,
             padding: '8px 14px',
             borderBottom: '1px solid var(--stroke)',
             flexShrink: 0,
@@ -736,13 +744,21 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
           </button>
           <div
             className="mono"
+            data-tb="path"
             style={{
               fontSize: 11.5,
               color: 'var(--text-2)',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',
-              flex: 1,
+              /*
+               * 保底 180px。
+               * 之前只有 flex:1，横向缩窄时这段会被压成 1~20px（实测 1px），
+               * 于是右侧「刷新 / 预览 / 整理此文件夹」直接压上来 —— 用户截图那个重叠。
+               * 给一个最小宽度后，压到 180px 就不再退让，剩下的交给换行。
+               */
+              flex: '1 1 180px',
+              minWidth: 180,
             }}
           >
             {query.trim() ? `搜索：${query.trim()}` : parent ?? '—'}
@@ -793,6 +809,7 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                     padding: '3px 9px',
                     borderRadius: 5,
                     fontSize: 11.5,
+                    whiteSpace: 'nowrap',
                     color: active ? 'var(--text)' : 'var(--text-2)',
                     background: active ? 'var(--bg-card)' : 'transparent',
                     boxShadow: active ? 'var(--shadow-sm)' : 'none',
@@ -814,6 +831,8 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                 borderRadius: 7,
                 background: 'var(--bg-sub)',
                 border: '1px solid var(--stroke)',
+                flexShrink: 0,
+                whiteSpace: 'nowrap',
               }}
             >
               {(['sm', 'md', 'lg'] as IconSize[]).map((s) => {
@@ -828,6 +847,7 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                     style={{
                       padding: '3px 8px',
                       borderRadius: 5,
+                      whiteSpace: 'nowrap',
                       fontSize: 11.5,
                       color: active ? 'var(--text)' : 'var(--text-2)',
                       background: active ? 'var(--bg-card)' : 'transparent',

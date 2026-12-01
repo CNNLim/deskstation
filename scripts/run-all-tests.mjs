@@ -198,6 +198,7 @@ const SUITES = [
   'e2e-organize-sort.mjs',
   'e2e-organize-areas.mjs',
   'e2e-organize-responsive.mjs',
+  'e2e-toolbar-narrow.mjs',
   'e2e-organize-readonly.mjs',
   'e2e-organize-selection.mjs',
   'e2e-organize-stress.mjs',
