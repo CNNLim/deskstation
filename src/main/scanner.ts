@@ -6,6 +6,14 @@ export type ScanOpts = {
   root: string
   /** 只记录条目、不深入子目录 */
   noRecurse?: string[]
+  /**
+   * 按**目录名**排除（不含路径）。
+   *
+   * 比整条路径更稳：node_modules / .vite / out / dist 这些目录，
+   * 不管项目放在哪个盘、哪一层，名字一命中就不再往里扫。
+   * 测试数据目录里常常出现同名文件夹，所以测试可以传空数组关掉它。
+   */
+  noRecurseNames?: string[]
   /** 忽略目录台账，强制重扫（用户在设置里点「重新索引」时用） */
   force?: boolean
   /** 上次扫描时该目录的 mtime；null 表示没扫过 */
@@ -75,6 +83,7 @@ function toRow(
  */
 export async function scanAll(opts: ScanOpts): Promise<ScanResult> {
   const noRecurse = new Set((opts.noRecurse ?? []).map((p) => p.toLowerCase()))
+  const noRecurseNames = new Set((opts.noRecurseNames ?? []).map((n) => n.toLowerCase()))
   const batchSize = Math.max(200, opts.batchSize ?? BATCH)
   const concurrency = Math.max(1, Math.min(16, opts.concurrency ?? CONCURRENCY))
   const yieldMs = Math.max(0, opts.yieldMs ?? 0)
@@ -112,7 +121,10 @@ export async function scanAll(opts: ScanOpts): Promise<ScanResult> {
       // 这一层没动过：不读目录、不做 stat，只沿台账把已知子目录排进队列
       skippedDirs++
       for (const child of opts.childDirs(job.dir)) {
-        if (!noRecurse.has(child.toLowerCase())) next.push({ dir: child, depth: job.depth + 1 })
+        const base = child.split(/[\\/]/).pop()?.toLowerCase() ?? ''
+      if (!noRecurse.has(child.toLowerCase()) && !noRecurseNames.has(base)) {
+        next.push({ dir: child, depth: job.depth + 1 })
+      }
       }
       return next
     }

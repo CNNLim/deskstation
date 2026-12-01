@@ -131,6 +131,27 @@ let autoSnapshot: Set<string> | null = null
 let organizeTimer: NodeJS.Timeout | null = null
 let organizing = false
 
+/**
+ * 不建索引的「噪音目录」——开发/运行时产物，不是用户内容。
+ *
+ * 不加这些，桌面项目文件夹里的 node_modules / out / dist 会被整棵扫进索引，
+ * 数量能到几万条，既拖慢索引，又把「最近动过」挤满构建产物
+ * （用户看到的就是一屏 mini-*.js、index-*.js）。
+ */
+const NOISE_DIRS = [
+  'node_modules',
+  '.vite',
+  '.git',
+  '.cache',
+  'dist',
+  'release',
+  '__pycache__',
+  '.next',
+  '.nuxt',
+  'target',
+  'build',
+]
+
 const SKIP_DIRS = [
   'C:\\Windows',
   'C:\\ProgramData',
@@ -285,6 +306,8 @@ async function scanRoots(roots: string[], force: boolean): Promise<{ files: numb
 
     const r = await scanAll({
       root,
+      // 目录名命中噪音名单的一律不递归（比整条路径更稳：项目放哪都能识别）
+      noRecurseNames: NOISE_DIRS,
       noRecurse: SKIP_DIRS,
       force,
       signal: abortFlag,
