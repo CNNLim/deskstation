@@ -247,6 +247,13 @@ export type Api = {
     setPinOpen: (key: string, on: boolean) => Promise<boolean>
     pinFile: (file: string) => Promise<{ ok: boolean; error?: string }>
     pinMany: (files: string[]) => Promise<{ opened: number; capped: boolean }>
+    /** 弹系统选择框，把选中的软件快捷方式钉到小窗 */
+    pickAndPin: () => Promise<{
+      ok: boolean
+      canceled?: boolean
+      added?: number
+      error?: string
+    }>
     openCategory: (category: string, label: string) => Promise<{ ok: boolean }>
     unpinMany: (files: string[]) => Promise<{ closed: number }>
     unpinFile: (file: string) => Promise<{ ok: boolean }>

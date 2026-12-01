@@ -162,6 +162,8 @@ const api = {
     setPinOpen: (key: string, on: boolean) => ipcRenderer.invoke('mini:setPinOpen', key, on),
     pinFile: (file: string) => ipcRenderer.invoke('mini:pinFile', file),
     pinMany: (files: string[]) => ipcRenderer.invoke('mini:pinMany', files),
+  /** 弹选择框并把选中的软件快捷方式钉到小窗 */
+  pickAndPin: () => ipcRenderer.invoke('mini:pickAndPin'),
     openCategory: (category: string, label: string) =>
       ipcRenderer.invoke('mini:openCategory', category, label),
     unpinMany: (files: string[]) => ipcRenderer.invoke('mini:unpinMany', files),

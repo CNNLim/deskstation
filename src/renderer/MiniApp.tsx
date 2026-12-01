@@ -564,6 +564,23 @@ export default function Mini(): JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
 
+  /**
+   * 选一个软件快捷方式加到小窗。
+   *
+   * 用户在「最近动过」小窗里找不到添加入口 —— 这块之前只能从浏览页右键加，
+   * 小窗自己的菜单里没有。现在两处菜单都给了入口。
+   */
+  const pickApp = async (): Promise<void> => {
+    const r = await window.api.mini.pickAndPin()
+    if (r?.canceled) return
+    if (!r?.ok) {
+      setErr(r?.error ? `添加失败：${r.error}` : '添加失败')
+      return
+    }
+    setErr(`已添加 ${r.added} 个软件快捷方式`)
+    void load()
+  }
+
   const openItem = async (f: FileRow): Promise<void> => {
     setErr('')
     if (f.isDir) {
@@ -707,6 +724,10 @@ export default function Mini(): JSX.Element {
                 },
               ]
             : []),
+          {
+            label: '添加软件快捷方式…',
+            onClick: () => void pickApp(),
+          },
           { label: '位置复位', onClick: () => void window.api.mini.resetPos(key) },
           { label: '', divider: true, onClick: () => {} },
           {
@@ -1362,6 +1383,20 @@ export default function Mini(): JSX.Element {
                   onClick: () => void window.api.mini.openInMain(appMenu.app.parent ?? ''),
                 },
                 { label: '去浏览页挑要显示的软件', onClick: () => void window.api.mini.openInMain('') },
+                { label: '', divider: true, onClick: () => {} },
+                {
+                  label: '添加软件快捷方式…',
+                  onClick: () => void pickApp(),
+                },
+                {
+                  label: '把「' + appMenu.app.name.replace(/\.lnk$/i, '') + '」移出小窗',
+                  onClick: () => {
+                    void window.api.mini.unpinFile(appMenu.app.path).then(() => {
+                      setErr('已从小窗移除')
+                      void load()
+                    })
+                  },
+                },
                 { label: '', onClick: () => {}, divider: true },
                 { label: '收起小窗', onClick: () => void window.api.mini.hide(key) },
               ] as MiniMenuItem[])

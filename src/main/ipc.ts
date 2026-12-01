@@ -1187,6 +1187,35 @@ export function registerIpc(ctx: Ctx): void {
     return { ok: true }
   })
 
+  /**
+   * 「添加软件快捷方式…」：弹系统文件选择框，把选中的 .lnk/.exe/.url 钉到小窗。
+   *
+   * 用户反馈：小窗里想加自己的软件快捷方式，右键菜单根本没有入口。
+   * 之前只有代码内部调用 pinMany 的地方（浏览页的右键），小窗自己没法加。
+   */
+  ipcMain.handle('mini:pickAndPin', async (e) => {
+    try {
+      const win = BrowserWindow.fromWebContents(e.sender) ?? undefined
+      const opts: Electron.OpenDialogOptions = {
+        title: '选择要放到小窗的软件快捷方式',
+        properties: ['openFile', 'multiSelections'],
+        filters: [
+          { name: '软件快捷方式', extensions: ['lnk', 'exe', 'url', 'bat', 'cmd'] },
+          { name: '所有文件', extensions: ['*'] },
+        ],
+      }
+      const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+      if (r.canceled || r.filePaths.length === 0) return { ok: false, canceled: true, added: 0 }
+      const res = pinFiles(
+        { db, preloadPath: join(__dirname, '../preload/index.js'), rendererUrl: process.env['ELECTRON_RENDERER_URL'] },
+        r.filePaths,
+      )
+      return { ok: true, added: r.filePaths.length, result: res }
+    } catch (err) {
+      return { ok: false, error: String(err), added: 0 }
+    }
+  })
+
   ipcMain.handle('mini:files', () => pinnedFiles(db))
 
   /** 贴顶 / 自动收起 */
