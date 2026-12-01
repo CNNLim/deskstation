@@ -615,6 +615,100 @@ export function userMoved(db: Db, key: string, x: number, y: number): void {
   notifyDockState(key)
 }
 
+/**
+ * 打开「分类汇总小窗」。
+ *
+ * 用户要求：把某一类的全部条目**汇总到一个**小窗里（图标网格），
+ * 而不是一个文件开一个窗口。
+ *
+ * key 用 cat:<category>，同一个分类只会有一个窗口（再点就提到前面）。
+ * 条目清单不通过 URL 传（太长），渲染进程按 category 自己从候选里筛，
+ * 所以这里只把 category 和 label 带过去。
+ */
+export function openCategoryPanel(
+  ctx: Ctx,
+  category: string,
+  label: string,
+): BrowserWindow {
+  stateCtx = ctx
+  const key = 'cat:' + category
+  const existing = wins.get(key)
+  if (existing && !existing.isDestroyed()) {
+    if (!existing.isVisible()) existing.showInactive()
+    existing.moveTop()
+    return existing
+  }
+  // 汇总窗默认宽一点、高一点：要放图标网格
+  /**
+   * 图标网格要够高，否则一行就被压扁（实测出现过 120px 高的汇总窗）。
+   * 读取历史尺寸时给一个下限 260：即使以前存过很小的值，也不会再压扁。
+   */
+  const storedW = Number(getSetting(ctx.db, 'miniWidth:' + key) ?? 0)
+  const storedH = Number(getSetting(ctx.db, 'miniHeight:' + key) ?? 0)
+  const width = clampW(storedW > 0 ? storedW : 360)
+  const height = clampH(Math.max(260, storedH > 0 ? storedH : 420))
+  const basePos = defaultPos(height, wins.size, width)
+  const pos = avoidOverlap(basePos, width, height, key)
+
+  const win = new BrowserWindow({
+    width,
+    height,
+    x: pos.x,
+    y: pos.y,
+    show: false,
+    frame: false,
+    transparent: true,
+    resizable: true,
+    minWidth: MIN_W,
+    maxWidth: MAX_W,
+    minHeight: MIN_H,
+    maxHeight: Math.min(MAX_H, Math.max(MIN_H, screen.getPrimaryDisplay().workArea.height - 80)),
+    movable: true,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: ctx.preloadPath,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  })
+  win.setAlwaysOnTop(getSetting(ctx.db, 'miniOnTop:' + key) !== '0', 'floating')
+
+  const base = ctx.rendererUrl
+  const qs = `?key=${encodeURIComponent(key)}&cat=${encodeURIComponent(category)}&label=${encodeURIComponent(label)}`
+  const url = base ? base + 'mini.html' + qs : `file://${require('node:path').join(__dirname, '../renderer/mini.html')}${qs}`
+  void win.loadURL(url)
+
+  win.on('resized', () => {
+    if (win.isDestroyed()) return
+    const b = win.getBounds()
+    setSetting(ctx.db, 'miniHeight:' + key, String(clampH(b.height)))
+    setSetting(ctx.db, 'miniWidth:' + key, String(clampW(b.width)))
+    setUserSized(ctx.db, key, true)
+  })
+  win.on('moved', () => {
+    if (win.isDestroyed()) return
+    const b = win.getBounds()
+    setSetting(ctx.db, 'miniPos:' + key, JSON.stringify({ x: b.x, y: b.y }))
+  })
+  win.on('closed', () => {
+    wins.delete(key)
+  })
+
+  wins.set(key, win)
+  const showIt = (): void => {
+    if (!win.isDestroyed() && !win.isVisible()) win.showInactive()
+  }
+  win.webContents.once('did-finish-load', showIt)
+  setTimeout(showIt, 600)
+  return win
+}
+
 export function openPanel(ctx: Ctx, folder?: string, file?: string, todo = false): BrowserWindow {
   stateCtx = ctx
   // 文件小窗用 file: 前缀，避免和同名文件夹撞 key；待办面板固定 key = 'todo'

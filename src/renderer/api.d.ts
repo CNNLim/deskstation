@@ -233,6 +233,7 @@ export type Api = {
     setPinOpen: (key: string, on: boolean) => Promise<boolean>
     pinFile: (file: string) => Promise<{ ok: boolean; error?: string }>
     pinMany: (files: string[]) => Promise<{ opened: number; capped: boolean }>
+    openCategory: (category: string, label: string) => Promise<{ ok: boolean }>
     unpinMany: (files: string[]) => Promise<{ closed: number }>
     unpinFile: (file: string) => Promise<{ ok: boolean }>
     files: () => Promise<string[]>

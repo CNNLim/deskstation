@@ -268,25 +268,39 @@ if (catEl) {
   console.log('[8] 分类菜单:', JSON.stringify(items))
   check('分类右键出菜单', items.length >= 2, JSON.stringify(items))
   check(
-    '菜单含「为这一类的全部 N 个建立小窗」',
-    items.some((t) => /为这一类的全部\s*\d+\s*个建立小窗/.test(t)),
+    '菜单含「把这一类的全部 N 个汇总成一个小窗」',
+    items.some((t) => /把这一类的全部\s*\d+\s*个汇总成一个小窗/.test(t)),
     JSON.stringify(items),
   )
   check('菜单含「关闭这一类的全部小窗」', items.some((t) => t.includes('关闭这一类的全部小窗')), JSON.stringify(items))
 
+  /*
+   * 设计变更（用户要求）：
+   *   原来「为这一类的全部 N 个建立小窗」会开 N 个窗口；
+   *   现在改成「汇总成一个小窗」——只开 **1 个** 图标网格窗。
+   *   所以这里断言的是「+1 个窗口，且那个窗口带 cat= 参数」，
+   *   不再是「窗口数明显增加」。
+   */
   const before = app.windows().length
   await page.evaluate(() => {
     const b = Array.from(document.querySelectorAll('[role="menu"] button')).find((x) =>
-      (x.textContent ?? '').includes('建立小窗'),
+      (x.textContent ?? '').includes('汇总成一个小窗'),
     )
     if (b) b.click()
   })
   await new Promise((r) => setTimeout(r, 5000))
   const after = app.windows().length
-  const pinned = await page.evaluate(() => window.api.mini.files())
-  console.log('[9] 窗口数:', before, '→', after, '| 已钉住文件:', pinned.length)
-  check('点「建立小窗」真的建出了文件小窗', after > before, `${before} → ${after}`)
-  check('pinned 列表里记录了这些文件', pinned.length > 0, String(pinned.length))
+  const catWin = app.windows().find((w) => w.url().includes('cat='))
+  console.log('[9] 窗口数:', before, '→', after, '| 汇总窗:', !!catWin)
+  check('点「汇总成一个小窗」只多开 1 个窗口（不是 N 个）', after === before + 1, `${before} → ${after}`)
+  check('多出来的那个是分类汇总窗（URL 带 cat=）', !!catWin)
+  if (catWin) {
+    await catWin.waitForLoadState('domcontentloaded')
+    await new Promise((r) => setTimeout(r, 1500))
+    const cells = await catWin.evaluate(() => document.querySelectorAll('.cat-cell').length)
+    console.log('[9] 汇总窗里的图标格子:', cells)
+    check('汇总窗里有图标格子（内容不是空的）', cells > 0, String(cells))
+  }
 }
 
 // ══════════════════ D) 单文件建立 / 关闭 ══════════════════

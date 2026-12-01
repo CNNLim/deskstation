@@ -153,6 +153,8 @@ const api = {
     setPinOpen: (key: string, on: boolean) => ipcRenderer.invoke('mini:setPinOpen', key, on),
     pinFile: (file: string) => ipcRenderer.invoke('mini:pinFile', file),
     pinMany: (files: string[]) => ipcRenderer.invoke('mini:pinMany', files),
+    openCategory: (category: string, label: string) =>
+      ipcRenderer.invoke('mini:openCategory', category, label),
     unpinMany: (files: string[]) => ipcRenderer.invoke('mini:unpinMany', files),
     unpinFile: (file: string) => ipcRenderer.invoke('mini:unpinFile', file),
     files: () => ipcRenderer.invoke('mini:files'),

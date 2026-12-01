@@ -109,7 +109,7 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
    * 并且小窗要以图标显示」——所以这里带上该分类的全部条目，
    * 菜单里可以一次给整类建小窗 / 一次关掉整类的小窗。
    */
-  const [catMenu, setCatMenu] = useState<{ x: number; y: number; label: string; items: FileRow[] } | null>(null)
+  const [catMenu, setCatMenu] = useState<{ x: number; y: number; category: string; label: string; items: FileRow[] } | null>(null)
 
   // 预览：跟随当前高亮/选中的文件
   useEffect(() => {
@@ -938,7 +938,7 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                       // 取该分类下的全部条目（groups 里已经按类别分好）
                       const grp = groups.find((x) => x.category === d.category)
                       const items = (grp?.items ?? []).filter((x) => !x.isDir) as FileRow[]
-                      setCatMenu({ x: e.clientX, y: e.clientY, label: d.label, items })
+                      setCatMenu({ x: e.clientX, y: e.clientY, category: d.category, label: d.label, items })
                     }}
                     style={{
                       gridColumn: '1 / -1',
@@ -1018,7 +1018,7 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                         e.stopPropagation()
                         const grp = groups.find((x) => x.category === d.category)
                         const items = (grp?.items ?? []).filter((x) => !x.isDir) as FileRow[]
-                        setCatMenu({ x: e.clientX, y: e.clientY, label: d.label, items })
+                        setCatMenu({ x: e.clientX, y: e.clientY, category: d.category, label: d.label, items })
                       }}
                       onMouseDown={beginPress(d.category)}
                       onMouseUp={cancelPress}
@@ -1504,21 +1504,14 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
             {catMenu.label} · {catMenu.items.length} 个
           </div>
           <MenuItem
-            label={`为这一类的全部 ${catMenu.items.length} 个建立小窗`}
+            label={`把这一类的全部 ${catMenu.items.length} 个汇总成一个小窗`}
             onClick={() => {
-              const items = catMenu.items
+              const cat = catMenu.category
+              const label = catMenu.label
               setCatMenu(null)
-              if (items.length === 0) {
-                onToast('这一类没有可以建小窗的文件')
-                return
-              }
-              void window.api.mini.pinMany(items.map((x) => x.path)).then((r) => {
-                void refreshPinned()
-                onToast(
-                  r.capped
-                    ? `已建立 ${r.opened} 个小窗（一次最多 30 个，其余可分批再建）`
-                    : `已建立 ${r.opened} 个小窗（桌面上以图标显示）`,
-                )
+              // 用户要求：汇总成**一个**图标网格小窗，不是一文件一窗口
+              void window.api.mini.openCategory(cat, label).then((r) => {
+                onToast(r?.ok ? `已把「${label}」汇总成一个小窗` : '打开汇总小窗失败')
               })
             }}
           />

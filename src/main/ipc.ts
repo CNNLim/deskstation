@@ -13,7 +13,7 @@ import { detectHidden, forgetHidden } from './hidden'
 import { listShellIcons } from './shell-icons'
 import { getIcons, forgetIconsIn } from './icons'
 import { listTodos, addTodo, setTodoDone, setTodoPriority, setTodoText, removeTodo, todoEnabled, setTodoEnabled } from './todo'
-import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop, pinFile, unpinFile, pinnedFiles, isDockTop, isAutoHide, setDockTop, setAutoHide, setExpanded, openTodoPanel, dockEdge, setDockEdge, isPinOpen, setPinOpen, userMoved, resizePanel, pinFiles, unpinFiles, snapEdge } from './mini'
+import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop, pinFile, unpinFile, pinnedFiles, isDockTop, isAutoHide, setDockTop, setAutoHide, setExpanded, openTodoPanel, dockEdge, setDockEdge, isPinOpen, setPinOpen, userMoved, resizePanel, pinFiles, unpinFiles, snapEdge, openCategoryPanel } from './mini'
 import { trayInfo } from './tray'
 import { readPreview } from './preview'
 import { readDirLive } from './scanner'
@@ -1030,6 +1030,18 @@ export function registerIpc(ctx: Ctx): void {
   })
 
   /** 一次给多个文件建小窗（分类右键「全部建小窗」） */
+  /** 把某一类汇总成一个图标网格小窗（用户要求：不是一文件一窗口） */
+  ipcMain.handle('mini:openCategory', (_e, category: unknown, label: unknown) => {
+    const c = typeof category === 'string' ? category : ''
+    if (!c) return { ok: false }
+    openCategoryPanel(
+      { db, preloadPath: join(__dirname, '../preload/index.js'), rendererUrl: process.env['ELECTRON_RENDERER_URL'] },
+      c,
+      typeof label === 'string' ? label : c,
+    )
+    return { ok: true }
+  })
+
   ipcMain.handle('mini:pinMany', (_e, files: unknown) =>
     pinFiles(
       { db, preloadPath: join(__dirname, '../preload/index.js'), rendererUrl: process.env['ELECTRON_RENDERER_URL'] },
