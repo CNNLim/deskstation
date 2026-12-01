@@ -93,7 +93,26 @@ function readPrefs(database: Db, id: string): { disabledCategories: string[]; ex
  * 用于「需要用真实数据启动应用做验证」的场合 —— 防止脚本把真实桌面搬空。
  * 还原（undoAll / restoreByPath）不受影响：那是把文件放回去，方向相反。
  */
+/**
+ * 只读 UI 模式：允许看界面，但不许改用户数据（探针/截图专用）。
+ *
+ * 事故经过（真实发生，必须留记录）：
+ *   我用真实数据目录跑探针看「欢迎框长什么样」，按文字找「继续」按钮，
+ *   定位失败后点到了「以全新状态开始」→ 写了 fresh-pending 标记 →
+ *   下次启动把真实数据整体改名到 backup-*，索引器重建、随后整理把 36 个文件
+ *   搬进了新收纳箱。用户桌面从 40 项变成 4 项（已全部还原）。
+ * 教训：只读验证不能靠「我小心点」，要让程序自己拒绝。
+ */
+function assertWritable(action: string): void {
+  if (process.env['DS_READONLY_UI'] === '1') {
+    throw new Error(`DS_READONLY_UI=1：只读模式，拒绝执行「${action}」`)
+  }
+}
+
 function assertOrganizeAllowed(): void {
+  if (process.env['DS_READONLY_UI'] === '1') {
+    throw new Error('DS_READONLY_UI=1：只读模式，拒绝整理文件')
+  }
   if (process.env['DS_NO_ORGANIZE'] === '1') {
     throw new Error('已启用 DS_NO_ORGANIZE：当前为只读验证模式，不允许整理文件')
   }
@@ -1001,6 +1020,7 @@ export function registerIpc(ctx: Ctx): void {
    * 所以只写标记 + 重启，真正执行放在下次启动、开库之前。
    */
   ipcMain.handle('app:startFresh', async () => {
+    assertWritable('以全新状态开始')
     const r = requestFresh(paths)
     if (!r.ok) return { ok: false, error: r.error ?? '写标记失败' }
     /*
@@ -1020,6 +1040,7 @@ export function registerIpc(ctx: Ctx): void {
 
   /** 继续使用原有数据：记一笔，以后不再追问 */
   ipcMain.handle('app:keepLegacy', () => {
+    assertWritable('记录首启选择')
     markKeptLegacy(db)
     return { ok: true, stats: collectStats(db, paths) }
   })

@@ -151,12 +151,20 @@ export default function Welcome({
             className="btn btn--primary"
             disabled={!!busy}
             onClick={() => void keep()}
-            style={{ padding: '11px 14px', textAlign: 'left', height: 'auto' }}
+            style={{
+              display: 'block',
+              width: '100%',
+              height: 'auto',
+              padding: '11px 14px',
+              textAlign: 'left',
+              whiteSpace: 'normal',
+              lineHeight: 1.45,
+            }}
           >
             <div style={{ fontSize: 13, fontWeight: 600 }}>
               {busy === 'keep' ? '正在进入…' : '继续使用原有数据（推荐）'}
             </div>
-            <div style={{ fontSize: 11.5, opacity: 0.85, marginTop: 2 }}>
+            <div style={{ fontSize: 11.5, opacity: 0.85, marginTop: 3, whiteSpace: 'normal', lineHeight: 1.5 }}>
               保留收纳记录、索引和设置，桌面上的文件不受任何影响
             </div>
           </button>
@@ -165,14 +173,23 @@ export default function Welcome({
             className="btn"
             disabled={!!busy}
             onClick={() => void fresh()}
-            style={{ padding: '11px 14px', textAlign: 'left', height: 'auto' }}
+            style={{
+              display: 'block',
+              width: '100%',
+              height: 'auto',
+              padding: '11px 14px',
+              textAlign: 'left',
+              whiteSpace: 'normal',
+              lineHeight: 1.45,
+            }}
           >
             <div style={{ fontSize: 13, fontWeight: 600 }}>
               {busy === 'fresh' ? '正在准备…' : '以全新状态开始'}
             </div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-3)', marginTop: 2 }}>
+            <div style={{ fontSize: 11.5, color: 'var(--text-3)', marginTop: 3, whiteSpace: 'normal', lineHeight: 1.5 }}>
               就像在新电脑上第一次安装。旧数据会完整备份到{' '}
-              <code style={{ fontSize: 11 }}>DeskStation\backup-时间戳</code>，一条都不会删
+              <code style={{ fontSize: 11, wordBreak: 'break-all' }}>DeskStation\backup-时间戳</code>
+              ，一条都不会删
             </div>
           </button>
         </div>
