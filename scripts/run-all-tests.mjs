@@ -200,6 +200,7 @@ const SUITES = [
   'e2e-organize-responsive.mjs',
   'e2e-organize-readonly.mjs',
   'e2e-organize-selection.mjs',
+  'e2e-organize-stress.mjs',
   'e2e-first-run.mjs',
   'e2e-shell-icons.mjs',
   'e2e-locations.mjs',

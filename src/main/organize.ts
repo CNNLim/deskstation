@@ -384,7 +384,7 @@ export async function undoMove(
   id: number,
   /** 兜底目录：写不回原位置时放到这里（隔离运行时是沙盒桌面） */
   userDesktop?: string,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; renamedTo?: string }> {
   const rows = listMoves(db, 1000)
   const rec = rows.find((r) => r.id === id)
   if (!rec) return { ok: false, error: '找不到这条记录' }
@@ -409,24 +409,48 @@ export async function undoMove(
     return { ok: false, error: '收纳箱里的文件已不在（可能被你手动移走了）' }
   }
 
+  /**
+   * 目标路径：原位置空着就用原名；被占用就换一个不重名的名字。
+   * 绝不覆盖用户已有文件（保护），也绝不让文件留在收纳箱里回不来（用户要的结果）。
+   */
+  let destPath = rec.srcPath
+  let renamedTo = ''
   try {
     await lstat(rec.srcPath)
-    return { ok: false, error: '原位置已有同名文件，为免覆盖，未还原' }
+    // 原位置被占用 → 找一个不重名的
+    const dir = dirname(rec.srcPath)
+    const base = rec.name
+    const dot = base.lastIndexOf('.')
+    const stem = dot > 0 ? base.slice(0, dot) : base
+    const ext = dot > 0 ? base.slice(dot) : ''
+    for (let n = 2; n <= 99; n++) {
+      const cand = path.join(dir, `${stem} (还原 ${n})${ext}`)
+      try {
+        await lstat(cand)
+      } catch {
+        destPath = cand
+        renamedTo = path.basename(cand)
+        break
+      }
+    }
+    if (!renamedTo) {
+      return { ok: false, error: '原位置同名文件太多，换名还原也失败了（请手动处理）' }
+    }
   } catch {
-    /* 原位置空着，可以还原 */
+    /* 原位置空着，用原名 */
   }
 
   try {
-    await mkdir(dirname(rec.srcPath), { recursive: true })
-    await rename(rec.dstPath, rec.srcPath)
+    await mkdir(dirname(destPath), { recursive: true })
+    await rename(rec.dstPath, destPath)
     markUndone(db, id)
-    return { ok: true }
+    return { ok: true, renamedTo }
   } catch {
     // 退化为复制+删除。目录不能用 copyFile（会 EISDIR），要用 cp 递归。
     try {
       const isDir = (await lstat(rec.dstPath)).isDirectory()
       if (isDir) {
-        await cp(rec.dstPath, rec.srcPath, { recursive: true })
+        await cp(rec.dstPath, destPath, { recursive: true })
         await rm(rec.dstPath, { recursive: true, force: true })
       } else {
         await copyFile(rec.dstPath, rec.srcPath)
