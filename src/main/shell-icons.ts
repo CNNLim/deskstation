@@ -107,9 +107,36 @@ export function setShellIconVisible(clsid: string, visible: boolean): { ok: bool
       ['add', key, '/v', clsid, '/t', 'REG_DWORD', '/d', visible ? '0' : '1', '/f'],
       { encoding: 'utf8', windowsHide: true, timeout: 5000 },
     )
+    /*
+     * 必须通知 Shell 刷新。
+     *
+     * 踩过的坑（用户实测反馈「软件里没法还原，桌面上的图标也不回来」）：
+     * 只写注册表时，Explorer 不会立刻重读这个设置 ——
+     * 于是隐藏/显示都「看起来没生效」，用户以为功能坏了。
+     * 写完之后发一次 SHChangeNotify(SHCNE_ASSOCCHANGED)，
+     * 桌面就会马上按新设置重绘。
+     */
+    refreshShell()
     return { ok: true }
   } catch (e) {
     return { ok: false, error: String(e) }
+  }
+}
+
+/** 让 Shell 重新读桌面图标设置（SHChangeNotify 没有纯 Node 入口，这里用 PowerShell P/Invoke） */
+function refreshShell(): void {
+  const script =
+    'Add-Type -TypeDefinition \'using System;using System.Runtime.InteropServices;' +
+    'public class DS_ShellRefresh{[DllImport("shell32.dll")]public static extern void SHChangeNotify(int e,uint f,IntPtr a,IntPtr b);}\';' +
+    '[DS_ShellRefresh]::SHChangeNotify(0x08000000,0,[IntPtr]::Zero,[IntPtr]::Zero)'
+  try {
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      windowsHide: true,
+      timeout: 8000,
+      stdio: 'ignore',
+    })
+  } catch {
+    /* 刷新失败不影响注册表已写入的事实，下次登录也会生效 */
   }
 }
 
