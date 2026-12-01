@@ -104,6 +104,25 @@ if (!page) {
 }
 await page.waitForLoadState('domcontentloaded')
 await waitUiReady(page)
+  // SANDBOX-CHECK：真实桌面绝不允许跑「全选整理」
+  {
+    const paths = await page.evaluate(async () => {
+      try {
+        return await window.api.paths()
+      } catch {
+        return null
+      }
+    })
+    const sandboxRoot = String(process.env.DESKSTATION_DATA ?? '').toLowerCase()
+    const desktop = String(paths?.desktop ?? '').toLowerCase()
+    if (!sandboxRoot || !desktop.startsWith(sandboxRoot)) {
+      console.error(
+        `[拒绝运行] 桌面不是沙盒！desktop=${desktop} sandbox=${sandboxRoot} —— 这套测试会全选整理，不能跑在真实桌面上`,
+      )
+      await app.close()
+      process.exit(2)
+    }
+  }
 await page.waitForTimeout(3500)
 
 /*

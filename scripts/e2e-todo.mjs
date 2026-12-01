@@ -185,12 +185,33 @@ try {
 check('数据存在本地 todos 表', tableRows === afterDel, `${tableRows} vs ${afterDel}`)
 
 // 9) 贴顶 + 自动收起（复用 mini 机制）
+// ── 先把光标挪到屏幕左下角，避免「悬停展开」把面板撑开干扰测量 ──
+const parkCursorFar = async () => {
+  try {
+    const { execFileSync } = await import('node:child_process')
+    execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-Command',
+        'Add-Type -TypeDefinition \'using System;using System.Runtime.InteropServices;public class Pk{[DllImport("user32.dll")]public static extern bool SetCursorPos(int x,int y);}\';[Pk]::SetCursorPos(60,1000)',
+      ],
+      { stdio: 'ignore' },
+    )
+  } catch {
+    /* 挪不动就算了，后面的断言会给出真实数值 */
+  }
+  await new Promise((r) => setTimeout(r, 300))
+}
+await parkCursorFar()
 const workArea = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
 await page.evaluate(async () => {
   await window.api.mini.setDock('todo', true)
   await window.api.mini.setAutoHide('todo', true)
 })
-await page.waitForTimeout(1500)
+await page.waitForTimeout(600)
+await parkCursorFar()
+await page.waitForTimeout(1200)
 const dockedBounds = await app.evaluate(({ BrowserWindow }) => {
   const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('todo=1'))
   return w ? { ...w.getBounds(), onTop: w.isAlwaysOnTop() } : null

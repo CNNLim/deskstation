@@ -336,7 +336,7 @@ export function applyDock(key: string): void {
   const w = getMiniWindow(key)
   if (!w || w.isDestroyed() || !stateCtx) return
   // 拖动中一律不自动改几何：否则贴边面板一拖就被「悬停展开」顶回存储高度
-  if (draggingKeys.has(key)) return
+  if (isDragActive(key)) return
   const area = screen.getPrimaryDisplay().workArea
   const edge = dockEdge(stateCtx.db, key)
   const autoHide = isAutoHide(stateCtx.db, key)
@@ -562,8 +562,15 @@ export function setDockTop(db: Db, key: string, on: boolean): void {
 /** 设置/取消自动收起（只有贴靠时有意义） */
 export function setAutoHide(db: Db, key: string, on: boolean): void {
   setSetting(db, 'miniAutoHide:' + key, on ? '1' : '0')
+  if (on) {
+    // 收纳和钉住互斥：开收纳就解除钉住（否则永远不会收起，用户会以为坏了）
+    setSetting(db, 'miniPinOpen:' + key, '0')
+  }
   expandedState.set(key, !on)
   applyDock(key)
+  // 让界面上的「钉住」按钮同步成未钉住
+  const w = getMiniWindow(key)
+  if (w && !w.isDestroyed()) w.webContents.send('mini:pinChanged', { key, pinned: false })
 }
 
 /** 展开/收起（保留给菜单「立刻收起」用；悬停由主进程自己判定） */
@@ -781,10 +788,23 @@ export function snapEdge(key: string): { edge: DockEdge } {
  *
  * 所以拖动期间把这些「自动改几何」的入口全部冻结，松手再恢复。
  */
-const draggingKeys = new Set<string>()
+const draggingKeys = new Map<string, number>()
+/** 单次拖动最长可信时间：超过就认为 endDrag 丢了，自动作废 */
+const DRAG_MAX_MS = 10_000
+
+/** 真正在拖？超时的脏标记顺手清掉 */
+function isDragActive(key: string): boolean {
+  const at = draggingKeys.get(key)
+  if (at === undefined) return false
+  if (Date.now() - at > DRAG_MAX_MS) {
+    draggingKeys.delete(key)
+    return false
+  }
+  return true
+}
 
 export function beginDrag(key: string): void {
-  draggingKeys.add(key)
+  draggingKeys.set(key, Date.now())
   // 拖动时绝不能再有悬停展开/收起在抢窗口
   stopHoverWatch(key)
 }
@@ -800,7 +820,7 @@ export function endDrag(key: string): void {
 }
 
 export function isDragging(key: string): boolean {
-  return draggingKeys.has(key)
+  return isDragActive(key)
 }
 
 export function userMoved(db: Db, key: string, x: number, y: number): void {
@@ -1160,7 +1180,7 @@ export function fitMiniHeight(key: string, h: number): { ok: boolean; height?: n
   if (stateCtx && isDockTop(stateCtx.db, key)) return { ok: true, skipped: true }
   // 用户手动拖过大小就不自动改，否则每刷新一次内容窗口就被强行改回去
   // 拖动中不改高度：否则拖一下内容就把它顶大/顶小
-  if (draggingKeys.has(key)) return { ok: true, skipped: true }
+  if (isDragActive(key)) return { ok: true, skipped: true }
   if (stateCtx && userSized(stateCtx.db, keyOf(key))) return { ok: true, skipped: true }
   const next = clampH(h)
   const b = w.getBounds()
