@@ -1,0 +1,88 @@
+import { execFileSync } from 'node:child_process'
+
+/**
+ * 桌面上的系统图标（Shell 命名空间）。
+ *
+ * 这些不是文件，是 Explorer 根据注册表 CLSID 渲染的虚拟对象，
+ * 所以文件系统层面读不到、也没法搬进收纳箱。
+ * 这里只做「让用户看见它存在」这件事，标记为不可整理。
+ */
+export type ShellIcon = {
+  /** 稳定的虚拟路径，仅用于 React key 与去重，不对应真实文件 */
+  path: string
+  name: string
+  clsid: string
+  /** 是否显示在桌面上（读注册表） */
+  visible: boolean
+}
+
+/** 桌面可能出现的系统图标（常见四个 + 用户文件夹） */
+const KNOWN: { clsid: string; name: string }[] = [
+  { clsid: '{20D04FE0-3AEA-1069-A2D8-08002B30309D}', name: '此电脑' },
+  { clsid: '{645FF040-5081-101B-9F08-00AA002F954E}', name: '回收站' },
+  { clsid: '{F02C0A1D-BE21-4350-88B0-7367FC96EF3C}', name: '网络' },
+  { clsid: '{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}', name: '控制面板' },
+  { clsid: '{59031A47-3F72-44A7-89C5-5595FE6B30EE}', name: '用户文件夹' },
+]
+
+/**
+ * 读注册表里「桌面图标显示/隐藏」的设置。
+ *
+ * HideDesktopIcons\NewStartPanel 下，值为 1 表示隐藏、0 表示显示。
+ *
+ * ⚠ 优先级很关键：**HKCU 优先于 HKLM**。
+ * HKLM 那份是系统默认模板，几乎每项都写着 1（模板意义上的「隐藏」），
+ * 如果把它也当成实际状态，就会把「此电脑 / 控制面板」这类明明显示在桌面上的图标判成隐藏。
+ * 实测本机：HKCU 里 此电脑=0、控制面板=0（显示），而 HKLM 里全是 1。
+ * 读不到就当作「显示」——宁可多列一条，也别让用户以为丢了东西。
+ */
+function readHidden(): Set<string> {
+  /** clsid → 是否隐藏；HKCU 写过的为准，HKLM 只做兜底 */
+  const state = new Map<string, { hidden: boolean; fromHKCU: boolean }>()
+  const keys = [
+    { key: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel', isUser: true },
+    { key: 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel', isUser: false },
+  ]
+  for (const { key, isUser } of keys) {
+    try {
+      const out = execFileSync('reg', ['query', key], {
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 4000,
+      })
+      for (const line of out.split(/\r?\n/)) {
+        const m = line.match(/(\{[0-9A-Fa-f-]+\})\s+REG_DWORD\s+0x([0-9a-fA-F]+)/)
+        const clsid = m?.[1]
+        const val = m?.[2]
+        if (!clsid || val === undefined) continue
+        const id = clsid.toUpperCase()
+        const prev = state.get(id)
+        // HKCU 已经写过就以它为准，HKLM 不覆盖
+        if (prev?.fromHKCU) continue
+        state.set(id, { hidden: Number.parseInt(val, 16) === 1, fromHKCU: isUser })
+      }
+    } catch {
+      /* 读不到就算了，当作都显示 */
+    }
+  }
+  const hidden = new Set<string>()
+  for (const [id, s] of state) if (s.hidden) hidden.add(id)
+  return hidden
+}
+
+/** 列出桌面上会出现的系统图标（带 visible 标记） */
+export function listShellIcons(): ShellIcon[] {
+  const hidden = readHidden()
+  return KNOWN.map((k) => ({
+    // 用 shell: 前缀做虚拟路径，保证和真实文件路径不会撞
+    path: 'shell:' + k.clsid,
+    name: k.name,
+    clsid: k.clsid,
+    visible: !hidden.has(k.clsid.toUpperCase()),
+  }))
+}
+
+/** 判断一个路径是不是「系统图标」的虚拟路径 */
+export function isShellIconPath(p: string): boolean {
+  return typeof p === 'string' && p.startsWith('shell:')
+}

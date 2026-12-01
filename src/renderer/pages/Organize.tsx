@@ -123,10 +123,20 @@ export default function Organize({ onToast }: Props): JSX.Element {
 
   const load = useCallback(async () => {
     setLoading(true)
-    // 立刻清空：切换工作区时绝不能残留上一个位置的勾选/列表/账本
-    setSelected(new Set())
-    setCands([])
-    setMoves([])
+    /**
+     * 只有「切换了收纳位置」才清空勾选/列表/账本。
+     *
+     * 这里原来是无条件清空 —— 而 load() 会被「任何桌面文件变动(fs.onChange)」、
+     * 手动刷新、规则变更调用，于是用户勾上的项过一会就被清掉，
+     * 表现为「勾选了却整理不了、已勾选一直是 0」。
+     */
+    const locChanged = lastLocRef.current !== '' && lastLocRef.current !== activeLoc
+    lastLocRef.current = activeLoc
+    if (locChanged) {
+      setSelected(new Set())
+      setCands([])
+      setMoves([])
+    }
     try {
       const [list, m, r] = await Promise.all([
         window.api.loc.list(),
@@ -188,61 +198,34 @@ export default function Organize({ onToast }: Props): JSX.Element {
   }, [load])
 
   /**
-   * 勾选状态维护（这里踩过坑）：
+  /**
+   * 勾选状态维护（这块反复出过问题，现在只保留一条规则：**从不自动勾选**）。
    *
-   * 自动对账每 6 秒会刷新 cands（新数组），如果无脑「重置为全选」，
-   * 用户刚取消勾选的项过一会又被勾上 —— 表现为「打勾打不掉」。
+   * 历史教训：
+   *  · 最早「默认全选」，用户一点「整理勾选的」就把整个桌面搬空 —— 出过事
+   *  · 后来改成「首次不勾、新出现的自动勾」，结果位置没变也被判成「首次」，
+   *    用户勾上以后过一会就被清空，表现是「勾选了却整理不了、已勾选一直是 0」
    *
-   * 正确语义：
-   *  - 切换收纳位置：重新默认全选（换了地方，之前的勾选没意义）
-   *  - 同一位置内刷新：只把「新出现的可整理项」补进勾选，
-   *    用户手动取消过的一律保持取消
+   * 现在：勾选**完全由用户决定**，程序只在两种情况下动它：
+   *  1 切换收纳位置 → 清空（换了地方，之前的勾选没意义）
+   *  2 某项已经不在清单里 → 剔除（文件被移走或删了，留着会让计数虚高）
+   * 新出现的文件默认**不勾**，想整理就自己勾或点「全选」。
    */
-  const seenOnce = useRef<Set<string>>(new Set())
-  const isFirstForLoc = useRef(true)
+  // 记住上一次加载用的位置：只有真的换了位置才清空勾选
+  const lastLocRef = useRef<string>('')
 
   useEffect(() => {
-    isFirstForLoc.current = true
-    // 注意：这里**不能**清空 seenOnce。
-    // 清了的话，新位置的第一批候选会被当成「新出现的项」全部自动勾上，
-    // 表现为「切换工作区后勾选没清掉、串到别的位置」。
-  }, [activeLoc])
-
-  useEffect(() => {
-    // 空数组不消费「首次」标记：
-    // 切换工作区时会先把 cands 清空，这个空数组会让标记提前用掉，
-    // 等真数据到达时就被当成「新出现的项」全部自动勾上（勾选会串位置）。
     if (cands.length === 0) return
-    const movableNow = cands.filter((c) => c.decision === 'move').map((c) => c.path)
+    const alive = new Set(cands.map((c) => c.path))
     setSelected((prev) => {
-      // 换位置 / 第一次：默认「不勾选」。
-      // 原来默认全选，用户一点「整理勾选的」就把整个桌面搬空（出过事），
-      // 现在改成必须自己勾选，或点表头「全选」。
-      if (isFirstForLoc.current) {
-        isFirstForLoc.current = false
-        for (const p of movableNow) seenOnce.current.add(p)
-        return new Set()
+      // 只剔除消失的，不添加任何东西
+      const next = new Set<string>()
+      let dropped = false
+      for (const p of prev) {
+        if (alive.has(p)) next.add(p)
+        else dropped = true
       }
-      // 同一位置内的刷新：只补新出现的，不动用户已取消的
-      const next = new Set(prev)
-      let added = false
-      for (const p of movableNow) {
-        if (!seenOnce.current.has(p)) {
-          seenOnce.current.add(p)
-          next.add(p)
-          added = true
-        }
-      }
-      // 已不存在的项顺手清掉
-      const alive = new Set(cands.map((c) => c.path))
-      let removed = false
-      for (const p of next) {
-        if (!alive.has(p)) {
-          next.delete(p)
-          removed = true
-        }
-      }
-      return added || removed ? next : prev
+      return dropped ? next : prev
     })
   }, [cands])
 

@@ -10,6 +10,7 @@ import type { Db } from './db'
 import {
   getSetting, setSetting, listMoves, countFiles, countDirs, ftsCount, upsertFiles, removeMissingIn, clearIndex, markHidden, isHiddenPath, recentFiles, listDir, countMovesToday, readRules, writeRules, } from './db'
 import { detectHidden, forgetHidden } from './hidden'
+import { listShellIcons } from './shell-icons'
 import { getIcons, forgetIconsIn } from './icons'
 import { listTodos, addTodo, setTodoDone, setTodoPriority, setTodoText, removeTodo, todoEnabled, setTodoEnabled } from './todo'
 import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop, pinFile, unpinFile, pinnedFiles, isDockTop, isAutoHide, setDockTop, setAutoHide, setExpanded, openTodoPanel, dockEdge, setDockEdge, isPinOpen, setPinOpen, userMoved, resizePanel, pinFiles, unpinFiles, snapEdge } from './mini'
@@ -689,6 +690,30 @@ export function registerIpc(ctx: Ctx): void {
       mode: (isDesktop ? 'inbox' : 'inplace') as 'inbox' | 'inplace',
     }
     const cands = await listCandidates(db, loc.source, opts)
+    // 桌面上的系统图标（此电脑 / 回收站 / 网络 / 控制面板）：
+    // 它们不是文件，是 Explorer 按注册表 CLSID 渲染的命名空间对象，
+    // 文件系统读不到、也没法搬走。列出来标记成「不可整理」，
+    // 免得用户以为程序漏读了。
+    if (isDesktop) {
+      try {
+        for (const icon of listShellIcons()) {
+          if (!icon.visible) continue
+          cands.push({
+            path: icon.path,
+            name: icon.name,
+            ext: '',
+            size: 0,
+            mtime: 0,
+            isDir: true,
+            decision: 'skip',
+            reason: '系统图标（不在文件系统里，不能搬走）',
+          })
+        }
+      } catch {
+        /* 读不到系统图标不影响正常功能 */
+      }
+    }
+
     // 桌面位置还要带上「公共桌面」：装好的软件快捷方式大多在那里，
     // 只扫用户桌面会出现「桌面一堆图标、软件里看不到」。
     if (isDesktop && existsSync(paths.publicDesktop)) {
