@@ -718,7 +718,27 @@ export function registerIpc(ctx: Ctx): void {
     if (isDesktop) {
       try {
         for (const icon of listShellIcons()) {
-          if (!icon.visible) continue
+          /*
+           * 已经隐藏（= 已收纳）的图标**也要列出来**。
+           *
+           * 之前这里写的是 `if (!icon.visible) continue`，于是用户用收纳把「此电脑」隐藏之后，
+           * 它就从这个清单里彻底消失了 —— 界面里再也找不到它，
+           * 也就没有任何入口能把它还原回桌面（隐藏变成了不可逆操作，实测踩到）。
+           * 现在隐藏的照样列出，只是标成「已隐藏」，用户可以据此去「还原」里恢复。
+           */
+          if (!icon.visible) {
+            cands.push({
+              path: icon.path,
+              name: icon.name,
+              ext: '',
+              size: 0,
+              mtime: 0,
+              isDir: true,
+              decision: 'skip',
+              reason: '已从桌面隐藏（在「还原」里可以恢复显示）',
+            })
+            continue
+          }
           cands.push({
             path: icon.path,
             name: icon.name,

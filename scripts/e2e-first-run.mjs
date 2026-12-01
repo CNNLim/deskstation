@@ -200,6 +200,26 @@ await app.close()
 await new Promise((r) => setTimeout(r, 1500))
 
 // ══════════════════ 第二段：模拟重装 ══════════════════
+/*
+ * 先清掉「已经问过」的标记 —— 真实重装后第一次打开就是这个状态：
+ * 数据还在（会被判定成有旧数据），但还没问过用户要不要全新开始。
+ * 不清的话，上一段引导结束时已经写了 freshAskedAt，便不会再弹欢迎框（这是设计）。
+ */
+{
+  const { DatabaseSync } = await import('node:sqlite')
+  const dbf = join(root, 'data', 'index.db')
+  if (existsSync(dbf)) {
+    const d = new DatabaseSync(dbf)
+    for (const k of ['freshAskedAt', 'freshStartedAt', 'tourDone']) {
+      try {
+        d.prepare('DELETE FROM settings WHERE key = ?').run(k)
+      } catch {
+        /* 表可能还没有 */
+      }
+    }
+    d.close()
+  }
+}
 ;({ app, page } = await launch())
 const welcome2 = await page.evaluate(() => !!document.querySelector('[aria-label="欢迎"]'))
 check('重装（有旧数据）：弹出欢迎框', welcome2 === true, String(welcome2))

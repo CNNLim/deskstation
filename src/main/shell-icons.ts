@@ -20,7 +20,7 @@ export type ShellIcon = {
 const KNOWN: { clsid: string; name: string }[] = [
   { clsid: '{20D04FE0-3AEA-1069-A2D8-08002B30309D}', name: '此电脑' },
   { clsid: '{645FF040-5081-101B-9F08-00AA002F954E}', name: '回收站' },
-  { clsid: '{F02C0A1D-BE21-4350-88B0-7367FC96EF3C}', name: '网络' },
+  { clsid: '{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}', name: '网络' },
   { clsid: '{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}', name: '控制面板' },
   { clsid: '{59031A47-3F72-44A7-89C5-5595FE6B30EE}', name: '用户文件夹' },
 ]

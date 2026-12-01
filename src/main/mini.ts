@@ -117,6 +117,8 @@ const expandedState = new Map<string, boolean>()
 const hoverTimers = new Map<string, NodeJS.Timeout>()
 /** 几何过渡的定时器 */
 const animTimers = new Map<string, NodeJS.Timeout>()
+/** 每个窗口当前正在动画到的目标矩形（用于识别「重复请求同一目标」） */
+const animTargets = new Map<string, Electron.Rectangle>()
 /**
  * 「这次改几何是我自己做的」标记。
  * 用来区分「程序摆位置」和「用户拖窗口」——
@@ -158,11 +160,31 @@ function animateBounds(
   direction: 'expand' | 'collapse' = 'expand',
 ): void {
   const id = String(win.id)
+  /**
+   * 如果已经有动画在跑、而且目标完全一样，就不要再打断它。
+   *
+   * 踩过的坑：贴靠面板展开时，悬停监视每 120ms 调一次 applyDock，
+   * 每次都请求同一个目标矩形。原来每次都会 clearTimeout 重开动画，
+   * 结果动画永远走不完 —— 实测只走了 156px 就停在 y=-130（该到 0 的）。
+   * 现在目标相同就直接返回，让它自己跑完。
+   */
+  const running = animTargets.get(id)
+  if (
+    running &&
+    animTimers.has(id) &&
+    running.x === target.x &&
+    running.y === target.y &&
+    running.width === target.width &&
+    running.height === target.height
+  ) {
+    return
+  }
   const old = animTimers.get(id)
   if (old) {
     clearTimeout(old)
     animTimers.delete(id)
   }
+  animTargets.set(id, target)
   const from = win.getBounds()
   const same =
     from.x === target.x && from.y === target.y && from.width === target.width && from.height === target.height
@@ -187,7 +209,15 @@ function animateBounds(
     Math.abs(target.width - from.width),
     Math.abs(target.height - from.height),
   )
-  const maxStep = Math.max(3, travelPx / 12)
+  /*
+   * 每帧位移上限 = 行程的 1/6。
+   *
+   * 之前设成 1/12，结果 314px 的位移要 12 帧才走完 ——
+   * 时间到了 p=1 却还没走完，动画被硬拉长到 ~500ms，
+   * 表现为「卡着走一半停住」（实测停在 y=-157，该到 0）。
+   * 1/6 既能把来晚的帧拆开、避免一步跳太远，又不会拖长总时长。
+   */
+  const maxStep = Math.max(8, travelPx / 6)
   let lastRect = { x: from.x, y: from.y, width: from.width, height: from.height }
 
   /**
@@ -212,6 +242,7 @@ function animateBounds(
   const step = (): void => {
     if (win.isDestroyed()) {
       animTimers.delete(id)
+      animTargets.delete(id)
       programmatic.delete(id)
       return
     }
@@ -244,6 +275,7 @@ function animateBounds(
 
     if (last) {
       animTimers.delete(id)
+      animTargets.delete(id)
       // 动画结束后再留一小段保护，避免最后一次 setBounds 触发 moved 被当成拖动
       setTimeout(() => programmatic.delete(id), 120)
       return
@@ -435,6 +467,15 @@ function startHoverWatch(key: string): void {
       return
     }
     if (!w.isVisible()) return
+    /**
+     * 动画进行中不介入。
+     *
+     * 踩过的坑：展开动画跑了一半，悬停监视这一拍把 expandedState 翻成 false，
+     * 于是 applyDock 用「收起」的新几何重新 animateBounds ——
+     * 动画从当前位置重新开始，实测表现为「走到 y=-45 就停住」，很难查。
+     * 让动画自己跑完，下一拍再判断状态。
+     */
+    if (animTimers.has(key)) return
     const edge = edge0
     let cur: { x: number; y: number }
     try {

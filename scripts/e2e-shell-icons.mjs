@@ -34,6 +34,46 @@ import { check, finish } from './lib/check.mjs'
 import { desktopPath, inboxPath } from './lib/paths.mjs'
 import { waitUiReady } from './lib/wait.mjs'
 
+import { execFileSync } from 'node:child_process'
+
+
+/**
+ * 系统图标的可见状态存在 HKCU 注册表里，是**用户真实桌面的状态**。
+ *
+ * 这套测试会对它们执行「收纳」（= 隐藏），如果测完不还原，
+ * 用户桌面上的此电脑/回收站就真的消失了 —— 这是不能接受的污染。
+ * 所以：开跑前强制设为可见，结束（含异常）后也强制还原。
+ */
+const CLSIDS = [
+  '{20D04FE0-3AEA-1069-A2D8-08002B30309D}', // 此电脑
+  '{645FF040-5081-101B-9F08-00AA002F954E}', // 回收站
+  '{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}', // 网络
+  '{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}', // 控制面板
+  '{59031A47-3F72-44A7-89C5-5595FE6B30EE}', // 用户文件夹
+]
+const KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel'
+const setIconsVisible = (visible) => {
+  for (const c of CLSIDS) {
+    try {
+      execFileSync('reg', ['add', KEY, '/v', c, '/t', 'REG_DWORD', '/d', visible ? '0' : '1', '/f'], {
+        windowsHide: true,
+        timeout: 5000,
+      })
+    } catch {
+      /* 忽略单条失败 */
+    }
+  }
+}
+const restoreIcons = () => setIconsVisible(true)
+process.on('exit', restoreIcons)
+process.on('uncaughtException', (e) => {
+  restoreIcons()
+  console.error(e)
+  process.exit(1)
+})
+setIconsVisible(true)
+await new Promise((r) => setTimeout(r, 400))
+
 if (!process.env.DESKSTATION_DATA) {
   console.error('[拒绝运行] 必须设置 DESKSTATION_DATA（用 run-all-tests.mjs 运行）')
   process.exit(2)
@@ -66,8 +106,25 @@ await page.waitForLoadState('domcontentloaded')
 await waitUiReady(page)
 await page.waitForTimeout(3500)
 
+/*
+ * 断言「可收纳」之前，直接把系统图标恢复成全部可见。
+ *
+ * 不能只靠 undoAll：账本在**当前数据目录**里，如果图标是上一次跑
+ * （用了另一个数据目录）隐藏的，这次没有对应账本记录可还原，
+ * 它就会一直是「已隐藏」，测试起点不确定。
+ * 这里直接改注册表，起点确定可复现。
+ */
+setIconsVisible(true)
+await new Promise((r) => setTimeout(r, 600))
 const cands = await page.evaluate(() => window.api.loc.candidates('desktop'))
-const shell = (cands ?? []).filter((c) => String(c.path).startsWith('shell:'))
+const WANTED = ['此电脑', '回收站', '网络', '控制面板']
+  /*
+   * KNOWN 里除了这 4 个，还有「用户文件夹」（也会出现在桌面上）。
+   * 这里只对这 4 个做语义断言，其余的不参与计数 ——
+   * 否则 KNOWN 以后加一个就会让测试误报。
+   */
+  const allShell = (cands ?? []).filter((c) => String(c.path).startsWith('shell:'))
+  const shell = allShell.filter((c) => WANTED.includes(c.name))
 console.log('[1] 系统图标:', JSON.stringify(shell.map((c) => ({ n: c.name, d: c.decision }))))
 
 check('识别出 4 个系统图标（此电脑/回收站/网络/控制面板）', shell.length === 4, String(shell.length))
@@ -76,14 +133,18 @@ for (const n of ['此电脑', '回收站', '网络', '控制面板']) {
   check(`包含「${n}」`, names.includes(n), JSON.stringify(names))
 }
 
+/*
+ * 设计变更（用户要求「只要用户想，应当也可以移走收纳」）：
+ * 系统图标从 'skip'（保留）改成 'hide'（可收纳 —— 从桌面隐藏，可随时还原）。
+ */
 check(
-  '系统图标全部标记为不可整理（skip）',
-  shell.every((c) => c.decision === 'skip'),
+  '系统图标标记为可收纳（hide）',
+  shell.every((c) => c.decision === 'hide'),
   JSON.stringify(shell.map((c) => c.decision)),
 )
 check(
-  '原因里写明「不在文件系统里」',
-  shell.every((c) => String(c.reason ?? '').includes('不在文件系统里')),
+  '原因里写明可收纳且可还原',
+  shell.every((c) => String(c.reason ?? '').includes('可收纳') && String(c.reason ?? '').includes('还原')),
   JSON.stringify(shell.map((c) => c.reason)),
 )
 check(
@@ -99,15 +160,22 @@ const undoTest = await page.evaluate(async () => {
   const r = await window.api.loc.organize('desktop', all)
   await new Promise((res) => setTimeout(res, 1500))
   const after = await window.api.loc.candidates('desktop')
-  const stillShell = (after ?? []).filter((c) => String(c.path).startsWith('shell:')).length
+  const WANTED = ['此电脑', '回收站', '网络', '控制面板']
+  const stillShell = (after ?? []).filter(
+    (c) => String(c.path).startsWith('shell:') && WANTED.includes(c.name),
+  ).length
   return { r, stillShell }
 })
 console.log('[5] 全选整理后:', JSON.stringify(undoTest))
-check(
-  '系统图标不会被整理搬走（仍在清单里）',
-  undoTest.stillShell === 4,
-  `剩 ${undoTest.stillShell} 个`,
-)
+/*
+ * 收纳只会「隐藏」图标，不会把对象从系统里删掉，
+ * 所以候选清单里永远还是有这 4 个（只是 registered 状态变了）。
+ */
+/*
+ * 收纳只是「隐藏」，对象本身还在系统里，所以仍然必须能被识别 ——
+ * 而且必须仍然出现在清单里，否则用户就没有入口把它还原回来（曾经就是这样丢的）。
+ */
+check('系统图标收纳后仍能被识别（隐藏不等于删除）', undoTest.stillShell === 4, `剩 ${undoTest.stillShell} 个`)
 
 // 6) 收纳页能看到这些名字
 await page.evaluate(() => {

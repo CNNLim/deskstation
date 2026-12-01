@@ -311,6 +311,15 @@ if (!spec && only.length === 0) {
   let bad = 0
   for (let i = 0; i < chunks.length; i++) {
     console.log(`\n──────── 第 ${i + 1}/${chunks.length} 组（${chunks[i].length} 套）────────`)
+    // 上一组可能还有没退干净的 Electron，先清掉再起下一组
+    try {
+      for (const n of ['electron.exe', 'DeskStation.exe']) {
+        spawnSync('taskkill', ['/F', '/IM', n, '/T'], { stdio: 'ignore', windowsHide: true })
+      }
+    } catch {
+      /* 没有就没得杀 */
+    }
+    spawnSync(process.execPath, ['-e', 'setTimeout(()=>{},600)'], { stdio: 'ignore' })
     const r = spawnSync(process.execPath, [process.argv[1]], {
       stdio: 'inherit',
       env: { ...process.env, CHUNK_SPEC: chunks[i].join(','), ELECTRON_RUN_AS_NODE: undefined },
@@ -350,11 +359,16 @@ for (const suite of suites) {
     }
     // 上一个 Electron 彻底退出后再起下一套：连续启停时 GPU 子进程回收有延迟，
     // 不等的话新实例可能抢不到缓存目录 → 偶发「窗口起不来」
-    await sleep(1200)
+    /*
+     * 套件之间等久一点。
+     * 之前 1200ms，实测在「连续 6 套」时偶发下一套窗口起不来/首次交互丢失，
+     * 表现为每次跑批都有 1~2 套随机失败、单独跑却通过（典型的资源回收延迟）。
+     */
+    await sleep(2200)
     if (aliveCount() > 0) {
       killApp()
-      await waitGone(6000)
-      await sleep(800)
+      await waitGone(8000)
+      await sleep(1200)
     }
     // 每套用独立数据目录：复制一份索引种子，测试结束整目录删掉。
     // 这样套件之间零污染，也绝不写用户的真实索引库。
