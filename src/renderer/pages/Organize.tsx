@@ -715,6 +715,7 @@ export default function Organize({ onToast }: Props): JSX.Element {
                         ext={c.ext}
                         isDir={c.isDir}
                         size={22}
+                        path={c.path}
                       />
                       <div style={{ minWidth: 0 }}>
                         <div className="org-name">{c.name}</div>

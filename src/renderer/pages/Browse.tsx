@@ -10,6 +10,7 @@ import { parseLocations, serializeLocations, groupByCategory } from '../../share
 import ExtBadge from '../components/ExtBadge'
 import FileIcon from '../components/FileIcon'
 import { FileGlyph, FolderGlyph } from '../components/Glyph'
+import ShellGlyph, { shellKindOf } from '../components/ShellGlyph'
 import { useList, fmtSize, fmtDate, useFileIcons, seedIcons } from '../hooks'
 
 type Props = {
@@ -1134,7 +1135,12 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                     }}
                   >
                     {it.isDir ? (
-                      <FolderGlyph size={compact ? 18 : 26} />
+                      // 系统图标用专属图形；普通文件夹才用文件夹图形
+                      shellKindOf(it.path) ? (
+                        <ShellGlyph path={it.path} size={compact ? 18 : 26} />
+                      ) : (
+                        <FolderGlyph size={compact ? 18 : 26} />
+                      )
                     ) : (
                       <FileIcon
                         url={rowIcons[it.path]}
@@ -1789,7 +1795,7 @@ function IconCell({
         background: selected ? 'var(--bg-active)' : 'transparent',
       }}
     >
-      <FileIcon url={iconUrl} ext={it.ext} isDir={it.isDir} size={g.glyph} />
+      <FileIcon url={iconUrl} ext={it.ext} isDir={it.isDir} size={g.glyph} path={it.path} />
       <span
         style={{
           fontSize: 11,

@@ -1,5 +1,6 @@
 import ExtBadge from './ExtBadge'
 import { FolderGlyph } from './Glyph'
+import ShellGlyph, { shellKindOf } from './ShellGlyph'
 
 /**
  * 文件图标：优先用系统真实图标（快捷方式会显示它指向的程序图标），
@@ -10,12 +11,21 @@ export default function FileIcon({
   ext,
   isDir,
   size = 26,
+  path,
 }: {
   url?: string
   ext: string
   isDir: boolean
   size?: number
+  /** 传入路径后，shell:{CLSID} 这类系统图标会用专属图形而不是文件夹图形 */
+  path?: string
 }): JSX.Element {
+  /*
+   * 系统图标（此电脑/回收站/网络/控制面板/用户文件夹）**不是文件**，
+   * 没有真实路径也取不到系统图标。之前按 isDir 一律画成蓝色文件夹，
+   * 用户看到的就是「怎么变成文件夹了」。这里优先走专属图形。
+   */
+  if (path && shellKindOf(path)) return <ShellGlyph path={path} size={size} />
   if (url) {
     return (
       <img
