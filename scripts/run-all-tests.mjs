@@ -221,6 +221,7 @@ const SUITES = [
   'e2e-mini-snap.mjs',
   'e2e-mini-drag.mjs',
   'e2e-mini-anim.mjs',
+  'e2e-mini-fps.mjs',
   'e2e-mini-category.mjs',
   'e2e-todo.mjs',
   'e2e-todo-header.mjs',

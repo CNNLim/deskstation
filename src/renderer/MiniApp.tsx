@@ -173,6 +173,8 @@ export default function Mini(): JSX.Element {
    * 只挂牌 260ms（和主进程动画同一时长），不做常驻。
    */
   const [expanding, setExpanding] = useState(false)
+  /** 缩放拖动中：同样要关掉毛玻璃，否则每帧重算模糊 ≈ 卡死 */
+  const [resizing, setResizing] = useState(false)
   // 文件小窗要显示的那个文件
   const [fileRow, setFileRow] = useState<FileRow | null>(null)
 
@@ -474,6 +476,8 @@ export default function Mini(): JSX.Element {
         /* 不支持就算了 */
       }
     }
+    // 缩放期间关掉毛玻璃（否则每帧重算背景模糊，拖起来就是掉帧）
+    setResizing(true)
     void window.api.mini.pos(key).then((r) => {
       if (!r) return
       resizeRef.current = {
@@ -507,6 +511,7 @@ export default function Mini(): JSX.Element {
 
   const onResizeUp = (e: React.PointerEvent): void => {
     resizeRef.current = null
+    setResizing(false)
     try {
       ;(e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId)
     } catch {
@@ -680,6 +685,7 @@ export default function Mini(): JSX.Element {
         ref={todoShellRef}
         className="mini-shell"
         data-expanding={expanding ? '1' : '0'}
+        data-animating={expanding || resizing ? '1' : '0'}
         /*
           不要写 height:auto —— 那会让外壳只有内容那么高，
           窗口剩下的部分是**透明的**，看起来像「下面一块空白还占着位置」，
@@ -797,6 +803,7 @@ export default function Mini(): JSX.Element {
       <div
         className="mini-shell"
         data-expanding={expanding ? '1' : '0'}
+        data-animating={expanding || resizing ? '1' : '0'}
         onPointerDown={onShellPointerDown}
         onPointerMove={onShellPointerMove}
         onPointerUp={onShellPointerUp}
@@ -1001,6 +1008,7 @@ export default function Mini(): JSX.Element {
       <div
         className="mini-shell"
         data-expanding={expanding ? '1' : '0'}
+        data-animating={expanding || resizing ? '1' : '0'}
         onPointerDown={onShellPointerDown}
         onPointerMove={onShellPointerMove}
         onPointerUp={onShellPointerUp}
@@ -1111,6 +1119,7 @@ export default function Mini(): JSX.Element {
     <div
       className="mini-shell"
         data-expanding={expanding ? '1' : '0'}
+        data-animating={expanding || resizing ? '1' : '0'}
       onPointerDown={onShellPointerDown}
       onPointerMove={onShellPointerMove}
       onPointerUp={onShellPointerUp}
