@@ -8,9 +8,10 @@ import { basename } from 'node:path'
 import { stat, cp, mkdir, readdir, rmdir } from 'node:fs/promises'
 import type { Db } from './db'
 import {
+  insertMove,
   getSetting, setSetting, listMoves, countFiles, countDirs, ftsCount, upsertFiles, removeMissingIn, clearIndex, markHidden, isHiddenPath, recentFiles, listDir, countMovesToday, readRules, writeRules, } from './db'
 import { detectHidden, forgetHidden } from './hidden'
-import { listShellIcons } from './shell-icons'
+import { listShellIcons, setShellIconVisible, clsidFromPath } from './shell-icons'
 import { detectFirstRun, requestFresh, markKeptLegacy, collectStats } from './first-run'
 import { getIcons, forgetIconsIn } from './icons'
 import { listTodos, addTodo, setTodoDone, setTodoPriority, setTodoText, removeTodo, todoEnabled, setTodoEnabled } from './todo'
@@ -725,8 +726,8 @@ export function registerIpc(ctx: Ctx): void {
             size: 0,
             mtime: 0,
             isDir: true,
-            decision: 'skip',
-            reason: '系统图标（不在文件系统里，不能搬走）',
+            decision: 'hide',
+            reason: '系统图标：可收纳（从桌面隐藏，随时能还原）',
           })
         }
       } catch {
@@ -802,6 +803,32 @@ export function registerIpc(ctx: Ctx): void {
     const onlyPaths = Array.isArray(only) ? only.filter((x): x is string => typeof x === 'string') : undefined
     const rules = readRules(db)
 
+    /*
+     * 先摘出「桌面系统图标」的请求。
+     *
+     * 它们不是文件，没法搬进收纳箱；等价操作是**从桌面隐藏**（写 HKCU 注册表），
+     * 而且完全可还原。账本里用 dst = '__shell_hidden__' 记一笔，
+     * 还原时按这个标记把它们重新显示出来。
+     */
+    const shellPaths = (onlyPaths ?? []).filter((x) => x.startsWith('shell:'))
+    const realPaths = (onlyPaths ?? []).filter((x) => !x.startsWith('shell:'))
+    let shellHidden = 0
+    if (shellPaths.length > 0) {
+      for (const sp of shellPaths) {
+        const clsid = clsidFromPath(sp)
+        const r = setShellIconVisible(clsid, false)
+        if (!r.ok) continue
+        const name = listShellIcons().find((x) => x.path === sp)?.name ?? clsid
+        insertMove(db, { src: sp, dst: '__shell_hidden__', name, size: 0, sha256: '', scope: loc.id })
+        shellHidden++
+      }
+      writeRestorePlan(db, paths.dataDir, paths.inbox)
+    }
+    // 只有系统图标时，不用再走文件搬运
+    if (realPaths.length === 0 && shellPaths.length > 0) {
+      return { moved: shellHidden, failed: 0, skipped: 0, details: [], hidden: shellHidden }
+    }
+
     if (loc.id === DEFAULT_LOCATION_ID) {
       // 桌面位置处理「用户桌面」。
       //
@@ -813,7 +840,14 @@ export function registerIpc(ctx: Ctx): void {
       assertOrganizeAllowed()
       assertSandboxOnly(paths.desktop, paths.dataRoot)
       assertSandboxOnly(loc.inbox, paths.dataRoot)
-      const chosen = onlyPaths && onlyPaths.length > 0 ? onlyPaths : undefined
+      const chosen =
+      shellPaths.length > 0
+        ? realPaths.length > 0
+          ? realPaths
+          : undefined
+        : onlyPaths && onlyPaths.length > 0
+          ? onlyPaths
+          : undefined
       const pubPrefix = (paths.publicDesktop + '\\').toLowerCase()
       const blocked = chosen ? chosen.filter((x) => x.toLowerCase().startsWith(pubPrefix)) : []
       const fromUser = chosen ? chosen.filter((x) => !x.toLowerCase().startsWith(pubPrefix)) : undefined

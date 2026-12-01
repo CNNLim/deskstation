@@ -86,3 +86,34 @@ export function listShellIcons(): ShellIcon[] {
 export function isShellIconPath(p: string): boolean {
   return typeof p === 'string' && p.startsWith('shell:')
 }
+
+/**
+ * 让桌面上的系统图标显示 / 隐藏。
+ *
+ * 为什么需要「隐藏」而不是「移动」：
+ *   此电脑 / 回收站 / 网络 / 控制面板 **不是文件**，是 Explorer 按注册表 CLSID
+ *   渲染的命名空间对象。文件系统里没有对应文件，所以没法把它「搬进收纳箱」。
+ *   但用户想收纳它们的诉求是合理的 —— 等价操作就是「从桌面隐藏」，
+ *   注册表 HideDesktopIcons\NewStartPanel 里把 CLSID 设成 1 即可，随时能改回 0。
+ *
+ * 只写 HKCU（当前用户），不碰 HKLM：不需要管理员权限，也不影响其他用户。
+ */
+export function setShellIconVisible(clsid: string, visible: boolean): { ok: boolean; error?: string } {
+  if (!/^\{[0-9A-Fa-f-]+\}$/.test(clsid)) return { ok: false, error: 'CLSID 格式不对' }
+  const key = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel'
+  try {
+    execFileSync(
+      'reg',
+      ['add', key, '/v', clsid, '/t', 'REG_DWORD', '/d', visible ? '0' : '1', '/f'],
+      { encoding: 'utf8', windowsHide: true, timeout: 5000 },
+    )
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, error: String(e) }
+  }
+}
+
+/** 从 shell: 虚拟路径里取出 CLSID */
+export function clsidFromPath(p: string): string {
+  return typeof p === 'string' && p.startsWith('shell:') ? p.slice('shell:'.length) : ''
+}

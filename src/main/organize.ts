@@ -1,3 +1,4 @@
+import { setShellIconVisible, clsidFromPath } from './shell-icons'
 import { readdir, lstat, rename, copyFile, unlink, mkdir, open, stat, cp, rm } from 'node:fs/promises'
 import type { Dirent } from 'node:fs'
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs'
@@ -257,7 +258,10 @@ export async function applyOrganizeTo(
  */
 export function writeRestorePlan(db: Db, dir: string, inboxPath?: string): void {
   try {
-    const rows = listMoves(db, 50000).filter((r) => !r.undoneAt)
+    // 系统图标不是文件，写进 NSIS 清单会让卸载器去 rename 一个不存在的路径
+  const rows = listMoves(db, 50000).filter(
+    (r) => !r.undoneAt && !r.srcPath.startsWith('shell:') && r.dstPath !== '__shell_hidden__',
+  )
     // 写成两个平行清单：一行一个路径，行号一一对应。
     // 不用 TAB 拼接是因为 NSIS 里拆字符串很容易出错，平行文件最稳。
     const clean = (s: string): string => (s.includes('\n') || s.includes('\r') ? '' : s)
@@ -321,7 +325,16 @@ export async function applyOrganizeInPlace(
  * 返回本次修正了多少条。
  */
 export async function reconcileMoves(db: Db): Promise<number> {
-  const rows = listMoves(db, 5000).filter((r) => !r.undoneAt)
+  /**
+   * 系统图标（dst = '__shell_hidden__'）不参与文件对账。
+   *
+   * 它们是靠注册表隐藏的，收纳箱里本来就没有对应文件；
+   * 如果不排除，对账会认为「文件不见了 = 用户自己搬回去了」，
+   * 直接把账本标记成已还原 —— 于是用户点了收纳却还原不了（实测踩到）。
+   */
+  const rows = listMoves(db, 5000).filter(
+    (r) => !r.undoneAt && !r.srcPath.startsWith('shell:') && r.dstPath !== '__shell_hidden__',
+  )
   let fixed = 0
   for (const r of rows) {
     let exists = false
@@ -376,6 +389,19 @@ export async function undoMove(
   const rec = rows.find((r) => r.id === id)
   if (!rec) return { ok: false, error: '找不到这条记录' }
   if (rec.undoneAt) return { ok: false, error: '这条已经还原过了' }
+
+  /*
+   * 系统图标（此电脑 / 回收站 / 网络 / 控制面板）的「收纳」不是搬文件，
+   * 而是从桌面隐藏。还原就是把注册表值改回 0 让它重新显示。
+   * dst 用的是占位符 '__shell_hidden__'，所以不能走下面的文件 rename 流程。
+   */
+  if (rec.srcPath.startsWith('shell:') || rec.dstPath === '__shell_hidden__') {
+    const clsid = clsidFromPath(rec.srcPath)
+    const r = setShellIconVisible(clsid, true)
+    if (!r.ok) return { ok: false, error: r.error ?? '恢复桌面图标失败' }
+    markMoveUndone(db, rec.id)
+    return { ok: true }
+  }
 
   try {
     await lstat(rec.dstPath)

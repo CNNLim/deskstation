@@ -264,7 +264,7 @@ export default function Organize({ onToast }: Props): JSX.Element {
     }
   }, [activeLoc])
 
-  const movable = cands.filter((c) => c.decision === 'move')
+  const movable = cands.filter((c) => (c.decision === 'move' || c.decision === 'hide'))
   const candIcons = useFileIcons(cands.slice(0, 120).map((c) => c.path), 'normal')
 
   const [apps, setApps] = useState<FileRow[]>([])
@@ -577,7 +577,7 @@ export default function Organize({ onToast }: Props): JSX.Element {
             <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
               <button
                 className="btn btn--sm"
-                onClick={() => setSelected(new Set(cands.filter((c) => c.decision === 'move').map((c) => c.path)))}
+                onClick={() => setSelected(new Set(cands.filter((c) => (c.decision === 'move' || c.decision === 'hide')).map((c) => c.path)))}
                 disabled={busy || loading}
                 title="勾选所有可整理的项目"
               >
@@ -657,7 +657,7 @@ export default function Organize({ onToast }: Props): JSX.Element {
                   <button
                     className="btn btn--sm btn--ghost"
                     onClick={() => {
-                      const movable = grp.items.filter((c) => c.decision === 'move').map((c) => c.path)
+                      const movable = grp.items.filter((c) => (c.decision === 'move' || c.decision === 'hide')).map((c) => c.path)
                       const allOn = movable.length > 0 && movable.every((p) => selected.has(p))
                       setSelected((prev) => {
                         const next = new Set(prev)
@@ -671,15 +671,15 @@ export default function Organize({ onToast }: Props): JSX.Element {
                     title={grp.label + ' 整组勾选/取消'}
                     style={{ fontSize: 10.5 }}
                   >
-                    {grp.items.filter((c) => c.decision === 'move').every((c) => selected.has(c.path)) &&
-                    grp.items.some((c) => c.decision === 'move')
+                    {grp.items.filter((c) => (c.decision === 'move' || c.decision === 'hide')).every((c) => selected.has(c.path)) &&
+                    grp.items.some((c) => (c.decision === 'move' || c.decision === 'hide'))
                       ? '整组取消'
                       : '整组勾选'}
                   </button>
                 </div>
 
                 {grp.items.map((c) => {
-                  const canMove = c.decision === 'move'
+                  const canMove = (c.decision === 'move' || c.decision === 'hide')
                   const on = selected.has(c.path)
                   return (
                     <div

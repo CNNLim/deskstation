@@ -30,7 +30,10 @@ export type OrganizeCandidate = {
   mtime: number
   /** 是否是文件夹（分组/排序要用） */
   isDir: boolean
-  decision: 'move' | 'skip'
+  /**
+   * move = 搬进收纳箱；skip = 保留不动；hide = 系统图标（从桌面隐藏，不搬文件）
+   */
+  decision: 'move' | 'skip' | 'hide'
   reason: string
 }
 
