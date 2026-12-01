@@ -408,7 +408,11 @@ export default function Mini(): JSX.Element {
   }
 
   const onShellPointerUp = (e: React.PointerEvent): void => {
+    // 拖动结束：如果松手时贴着屏幕某条边，就自动贴靠那条边并开启自动收起。
+    // 这是用户要的「移到最顶部就顶部自动收起，左右/底部也一样」。
+    const wasDragging = dragRef.current?.moved === true
     dragRef.current = null
+    if (wasDragging) void window.api.mini.snapEdge(key)
     try {
       ;(e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId)
     } catch {
@@ -555,7 +559,13 @@ export default function Mini(): JSX.Element {
       <div
         ref={todoShellRef}
         className="mini-shell"
-        style={{ height: 'auto' }}
+        /*
+          不要写 height:auto —— 那会让外壳只有内容那么高，
+          窗口剩下的部分是**透明的**，看起来像「下面一块空白还占着位置」，
+          而且那块透明区仍然会挡住鼠标，点不到后面的东西。
+          填满 100vh 之后，卡片背景覆盖整个窗口，既没有透明块也不误导。
+        */
+        style={{ height: '100vh' }}
         onPointerDown={onShellPointerDown}
         onPointerMove={onShellPointerMove}
         onPointerUp={onShellPointerUp}
@@ -609,7 +619,7 @@ export default function Mini(): JSX.Element {
                       })}
                       {menuItem('贴靠屏幕边缘 ›', () => setMenuPage('dock'), true)}
                       {edge !== 'none' &&
-                        menuItem((autoHide ? '✓ ' : '') + '悬停自动收起', () => {
+                        menuItem((autoHide ? '✓ ' : '') + '收纳（鼠标离开自动收起）', () => {
                           const next = !autoHide
                           setAutoHide(next)
                           setExpanded(!next)
@@ -627,8 +637,11 @@ export default function Mini(): JSX.Element {
                           () => {
                             setEdge(e)
                             setDock(true)
+                            // 贴靠即收纳：同时开启自动收起，鼠标离开就缩成一条边
+                            setAutoHide(true)
                             setMenuPage('root')
                             void window.api.mini.setDockEdge(key, e)
+                            void window.api.mini.setAutoHide(key, true)
                           },
                         ),
                       )}
@@ -638,6 +651,7 @@ export default function Mini(): JSX.Element {
                         setAutoHide(false)
                         setMenuPage('root')
                         void window.api.mini.setDockEdge(key, 'none')
+                        void window.api.mini.setAutoHide(key, false)
                       })}
                       {menuItem('‹ 返回', () => setMenuPage('root'), true)}
                     </>
@@ -1067,7 +1081,7 @@ export default function Mini(): JSX.Element {
                 })}
                 {menuItem('贴靠屏幕边缘 ›', () => setMenuPage('dock'), true)}
                 {edge !== 'none' &&
-                  menuItem((autoHide ? '✓ ' : '') + '悬停自动收起', () => {
+                  menuItem((autoHide ? '✓ ' : '') + '收纳（鼠标离开自动收起）', () => {
                     const next = !autoHide
                     setAutoHide(next)
                     setExpanded(!next)
@@ -1087,8 +1101,11 @@ export default function Mini(): JSX.Element {
                     () => {
                       setEdge(e)
                       setDock(true)
+                      // 贴靠即收纳：同时开启自动收起
+                      setAutoHide(true)
                       setMenuPage('root')
                       void window.api.mini.setDockEdge(key, e)
+                      void window.api.mini.setAutoHide(key, true)
                     },
                   ),
                 )}
@@ -1098,6 +1115,7 @@ export default function Mini(): JSX.Element {
                   setAutoHide(false)
                   setMenuPage('root')
                   void window.api.mini.setDockEdge(key, 'none')
+                  void window.api.mini.setAutoHide(key, false)
                 })}
                 {menuItem('‹ 返回', () => setMenuPage('root'), true)}
               </>

@@ -247,11 +247,22 @@ check(
 await mini.getByRole('menuitem', { name: /^右侧$/ }).click()
 await mini.waitForTimeout(900)
 const afterRight = await bounds()
+/**
+ * 设计变更：菜单里选边现在等于「贴靠 + 收纳」——
+ * 会同时开启自动收起，所以选完窗口立刻缩成一条边，只露 10px。
+ * 因此不能再要求「窗口右边缘贴着屏幕右边」（那是不收起时的位置），
+ * 正确的判据是：窗口左边缘贴在屏幕右边减去这条细边的位置。
+ */
+const rightDock = await mini.evaluate(() => window.api.mini.dock(''))
+const stripW = 10
+const expectLeft = workArea.x + workArea.width - stripW
+console.log('[右侧] dock=', JSON.stringify(rightDock), 'bounds=', JSON.stringify(afterRight), '期望左边', expectLeft)
 check(
-  '在菜单里点「右侧」能贴到右边',
-  Math.abs(afterRight.x + afterRight.width - (workArea.x + workArea.width)) <= 2,
-  `右=${afterRight.x + afterRight.width}`,
+  '在菜单里点「右侧」能贴到右边（收起态只露一条边）',
+  rightDock.edge === 'right' && Math.abs(afterRight.x - expectLeft) <= 2,
+  `左边=${afterRight.x} 期望 ${expectLeft}（edge=${rightDock.edge}）`,
 )
+check('点「右侧」后自动收起已开启（这就是「收纳」）', rightDock.autoHide === true, JSON.stringify(rightDock))
 const menusAfter = await mini.evaluate(() => document.querySelectorAll('[role="menu"]').length)
 check('选完方向后菜单自动关闭', menusAfter === 0, String(menusAfter))
 

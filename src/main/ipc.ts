@@ -12,7 +12,7 @@ import {
 import { detectHidden, forgetHidden } from './hidden'
 import { getIcons, forgetIconsIn } from './icons'
 import { listTodos, addTodo, setTodoDone, setTodoPriority, setTodoText, removeTodo, todoEnabled, setTodoEnabled } from './todo'
-import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop, pinFile, unpinFile, pinnedFiles, isDockTop, isAutoHide, setDockTop, setAutoHide, setExpanded, openTodoPanel, dockEdge, setDockEdge, isPinOpen, setPinOpen, userMoved, resizePanel, pinFiles, unpinFiles } from './mini'
+import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop, pinFile, unpinFile, pinnedFiles, isDockTop, isAutoHide, setDockTop, setAutoHide, setExpanded, openTodoPanel, dockEdge, setDockEdge, isPinOpen, setPinOpen, userMoved, resizePanel, pinFiles, unpinFiles, snapEdge } from './mini'
 import { trayInfo } from './tray'
 import { readPreview } from './preview'
 import { readDirLive } from './scanner'
@@ -1075,6 +1075,9 @@ export function registerIpc(ctx: Ctx): void {
    */
   /** 读窗口当前位置（自己实现拖动时要算偏移） */
   /** 用户拖边缘改小窗大小（夹在允许范围内，见 resizePanel） */
+  /** 拖动松手时吸附到最近的屏幕边（并开启自动收起） */
+  ipcMain.handle('mini:snapEdge', (_e, key: unknown) => snapEdge(typeof key === 'string' ? key : ''))
+
   ipcMain.handle('mini:resizeTo', (_e, key: unknown, rect: unknown) => {
     const k = typeof key === 'string' ? key : ''
     const r = rect as { x?: number; y?: number; width?: number; height?: number } | null

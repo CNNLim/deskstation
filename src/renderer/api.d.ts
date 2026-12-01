@@ -225,6 +225,7 @@ export type Api = {
     pinOpen: (key?: string) => Promise<boolean>
     moveTo: (key: string, x: number, y: number) => Promise<boolean>
     pos: (key?: string) => Promise<{ x: number; y: number; width: number; height: number } | null>
+    snapEdge: (key?: string) => Promise<{ edge: string }>
     resizeTo: (
       key: string,
       rect: { x: number; y: number; width: number; height: number },

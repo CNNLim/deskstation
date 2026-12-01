@@ -131,7 +131,7 @@ const programmatic = new Set<string>()
  * 这里按 16ms 一帧插值，缓动用 easeOutCubic：
  * 展开是从上往下平滑落下来，收起是往回滑上去，和用户预期一致。
  */
-function animateBounds(win: BrowserWindow, target: Electron.Rectangle, ms = 170): void {
+function animateBounds(win: BrowserWindow, target: Electron.Rectangle, ms = 220): void {
   const id = String(win.id)
   const old = animTimers.get(id)
   if (old) clearInterval(old)
@@ -149,7 +149,12 @@ function animateBounds(win: BrowserWindow, target: Electron.Rectangle, ms = 170)
       return
     }
     const p = Math.min(1, (Date.now() - t0) / ms)
-    const e = 1 - Math.pow(1 - p, 3)
+    /**
+     * easeInOutCubic：起步慢一点、中段快、收尾缓。
+     * 之前用的 easeOutCubic 是「一上来就冲」，收起时看着像被弹出去；
+     * 缓入缓出更接近桌面软件的手感，也不容易在首帧看到跳一下。
+     */
+    const e = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2
     try {
       win.setBounds({
         x: Math.round(from.x + (target.x - from.x) * e),
@@ -553,6 +558,52 @@ function avoidOverlap(
  * 所以写在 moved 里的解除贴靠永远不会执行（实测确认过）。
  * 这里由拖动通道直接调用，才真的生效。
  */
+/**
+ * 拖动松手时的「吸附」。
+ *
+ * 用户要求：「移到最顶部就能顶部自动收起，移动左右或者底部都可以自动收起」。
+ * 所以松手时看窗口离哪条边最近（阈值 24px）：
+ *   · 够近 → 贴靠那条边 + 开启自动收起（鼠标离开就缩成一条细边）
+ *   · 都不近 → 保持浮动，不动
+ * 阈值不能太大，否则用户想把窗口放在屏幕中间附近时会被"吸"走。
+ */
+export function snapEdge(key: string): { edge: DockEdge } {
+  if (!stateCtx) return { edge: 'none' }
+  const w = getMiniWindow(key)
+  if (!w || w.isDestroyed()) return { edge: 'none' }
+  const db = stateCtx.db
+  const b = w.getBounds()
+  const area = screen.getPrimaryDisplay().workArea
+  const SNAP = 24
+
+  const dTop = Math.abs(b.y - area.y)
+  const dBottom = Math.abs(area.y + area.height - (b.y + b.height))
+  const dLeft = Math.abs(b.x - area.x)
+  const dRight = Math.abs(area.x + area.width - (b.x + b.width))
+  const min = Math.min(dTop, dBottom, dLeft, dRight)
+
+  if (min > SNAP) {
+    // 离所有边都远 → 保持浮动。如果原来贴着边，解除贴靠，别让它继续缩。
+    if (dockEdge(db, key) !== 'none') {
+      setSetting(db, 'miniDock:' + key, 'none')
+      setSetting(db, 'miniAutoHide:' + key, '0')
+      expandedState.set(key, true)
+      stopHoverWatch(key)
+      notifyDockState(key)
+    }
+    return { edge: 'none' }
+  }
+
+  const edge: DockEdge =
+    min === dTop ? 'top' : min === dBottom ? 'bottom' : min === dLeft ? 'left' : 'right'
+  setSetting(db, 'miniDock:' + key, edge)
+  // 吸附即开启自动收起：鼠标离开就缩成一条边
+  setSetting(db, 'miniAutoHide:' + key, '1')
+  expandedState.set(key, true)
+  applyDock(key)
+  return { edge }
+}
+
 export function userMoved(db: Db, key: string, x: number, y: number): void {
   setSetting(db, 'miniPos:' + key, JSON.stringify({ x: Math.round(x), y: Math.round(y) }))
   if (dockEdge(db, key) === 'none') return

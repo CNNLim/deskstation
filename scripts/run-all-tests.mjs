@@ -203,6 +203,7 @@ const SUITES = [
   'e2e-mini-dock-edge.mjs',
   'e2e-mini-ux.mjs',
   'e2e-mini-resize-cat.mjs',
+  'e2e-mini-snap.mjs',
   'e2e-todo.mjs',
   'e2e-todo-header.mjs',
   'e2e-mini-appmenu.mjs',

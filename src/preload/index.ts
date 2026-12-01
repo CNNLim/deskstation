@@ -147,6 +147,7 @@ const api = {
     pinOpen: (key?: string) => ipcRenderer.invoke('mini:pinOpen', key ?? ''),
     moveTo: (key: string, x: number, y: number) => ipcRenderer.invoke('mini:moveTo', key, x, y),
     pos: (key?: string) => ipcRenderer.invoke('mini:pos', key ?? ''),
+    snapEdge: (key?: string) => ipcRenderer.invoke('mini:snapEdge', key ?? ''),
     resizeTo: (key: string, rect: { x: number; y: number; width: number; height: number }) =>
       ipcRenderer.invoke('mini:resizeTo', key, rect),
     setPinOpen: (key: string, on: boolean) => ipcRenderer.invoke('mini:setPinOpen', key, on),
