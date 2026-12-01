@@ -148,6 +148,23 @@ export default function Mini(): JSX.Element {
     rect: { x: number; y: number; width: number; height: number }
   } | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+
+  /**
+   * 菜单锚点：出现在鼠标位置，但不超出窗口边界。
+   *
+   * 与 .tour-bubble / 主界面菜单同一套规则：先贴着鼠标，再按菜单尺寸往里收。
+   * 之前这里把 X 硬夹到 120px，导致菜单永远跑到左上角（用户截图）。
+   */
+  const atCursor = (e: { clientX: number; clientY: number }): { x: number; y: number } => {
+    const MENU_W = 176
+    const MENU_H = 220
+    const vw = window.innerWidth
+    const vh = window.innerHeight
+    return {
+      x: Math.max(4, Math.min(e.clientX, Math.max(4, vw - MENU_W))),
+      y: Math.max(4, Math.min(e.clientY, Math.max(4, vh - MENU_H))),
+    }
+  }
   // 右键菜单的二级页：贴靠位置放进去，菜单才不会被小窗截断
   const [menuPage, setMenuPage] = useState<'root' | 'dock'>('root')
   // 菜单实测高度与最终位置：先渲染，再按真实高度把菜单夹进窗口
@@ -817,7 +834,7 @@ export default function Mini(): JSX.Element {
           onContextMenu={(e) => {
             e.preventDefault()
             e.stopPropagation()
-            setMenu({ x: Math.min(e.clientX, 120), y: e.clientY })
+            setMenu(atCursor(e))
           }}
         >
           <div
@@ -826,7 +843,7 @@ export default function Mini(): JSX.Element {
             onContextMenu={(e) => {
               e.preventDefault()
               e.stopPropagation()
-              setMenu({ x: Math.min(e.clientX, 120), y: e.clientY })
+              setMenu(atCursor(e))
             }}
           >
             <svg width="8" height="12" viewBox="0 0 8 12" aria-hidden>
@@ -1017,7 +1034,7 @@ export default function Mini(): JSX.Element {
         onContextMenu={(e) => {
           e.preventDefault()
           e.stopPropagation()
-          setMenu({ x: Math.min(e.clientX, 120), y: e.clientY })
+          setMenu(atCursor(e))
         }}
       >
         <ResizeHandles onStart={startResize} onMove={onResizeMove} onUp={onResizeUp} />
@@ -1130,7 +1147,7 @@ export default function Mini(): JSX.Element {
       onContextMenu={(e) => {
         e.preventDefault()
         e.stopPropagation()
-        setMenu({ x: Math.min(e.clientX, 120), y: e.clientY })
+        setMenu(atCursor(e))
       }}
     >
         <ResizeHandles onStart={startResize} onMove={onResizeMove} onUp={onResizeUp} />
@@ -1140,7 +1157,7 @@ export default function Mini(): JSX.Element {
         onContextMenu={(e) => {
           e.preventDefault()
           e.stopPropagation()
-          setMenu({ x: Math.min(e.clientX, 120), y: e.clientY })
+          setMenu(atCursor(e))
         }}
       >
         {/* 拖拽把手：只有这里能拖窗口，其余区域正常接收鼠标事件 */}
@@ -1150,7 +1167,7 @@ export default function Mini(): JSX.Element {
           onContextMenu={(e) => {
             e.preventDefault()
             e.stopPropagation()
-            setMenu({ x: Math.min(e.clientX, 120), y: e.clientY })
+            setMenu(atCursor(e))
           }}
         >
           <svg width="8" height="12" viewBox="0 0 8 12" aria-hidden>
@@ -1284,7 +1301,7 @@ export default function Mini(): JSX.Element {
         onContextMenu={(e) => {
           e.preventDefault()
           e.stopPropagation()
-          setMenu({ x: Math.min(e.clientX, 120), y: e.clientY })
+          setMenu(atCursor(e))
         }}
       >
         {!isFolderPanel && !query.trim() && list.length > 0 && <div className="mini-sub">最近动过</div>}
