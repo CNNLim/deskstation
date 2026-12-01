@@ -411,6 +411,23 @@ function startHoverWatch(key: string): void {
   const autoHide0 = isAutoHide(db, key)
   const pinned0 = isPinOpen(db, key)
   if (edge0 === 'none' || !autoHide0 || pinned0) return
+  /**
+   * 迟滞（hysteresis）+ 停留判定。
+   *
+   * 用户反馈「小窗会跟着鼠标走」：原来只要光标进出判定区就立刻展开/收起，
+   * 鼠标从屏幕边缘扫过时面板就一路抖着开合，看起来像在追鼠标。
+   *
+   * 现在：
+   *  · 展开：光标要在细条上**连续停留 180ms**（路过不算）
+   *  · 收起：光标要离开窗口 **24px 以外**并持续 260ms（擦边不收起）
+   * 这样面板只在「你真的想去点它」或「你真的走开了」时才动。
+   */
+  let pending: boolean | null = null
+  let dwell = 0
+  const DWELL_EXPAND = 180
+  const DWELL_COLLAPSE = 260
+  const LEAVE_MARGIN = 24
+
   const timer = setInterval(() => {
     const w = getMiniWindow(key)
     if (!w || w.isDestroyed()) {
@@ -432,11 +449,12 @@ function startHoverWatch(key: string): void {
     const pad = 2
     let inside: boolean
     if (expanded) {
+      // 展开后要真的走开一段距离才算「离开」，否则贴着边缘微小移动就收起
       inside =
-        cur.x >= b.x - pad &&
-        cur.x <= b.x + b.width + pad &&
-        cur.y >= b.y - pad &&
-        cur.y <= b.y + b.height + pad
+        cur.x >= b.x - LEAVE_MARGIN &&
+        cur.x <= b.x + b.width + LEAVE_MARGIN &&
+        cur.y >= b.y - LEAVE_MARGIN &&
+        cur.y <= b.y + b.height + LEAVE_MARGIN
     } else {
       // 收起时窗口大部分在屏幕外，只判断可见那条
       const strip = {
@@ -451,7 +469,22 @@ function startHoverWatch(key: string): void {
         cur.y >= strip.y - pad &&
         cur.y <= strip.y + strip.h + pad
     }
-    if (inside !== expanded) {
+    if (inside === expanded) {
+      // 已经处在想要的状态，清掉待定计时
+      pending = null
+      dwell = 0
+      return
+    }
+    if (pending === inside) {
+      dwell += 120
+    } else {
+      pending = inside
+      dwell = 0
+    }
+    const need = inside ? DWELL_EXPAND : DWELL_COLLAPSE
+    if (dwell >= need) {
+      pending = null
+      dwell = 0
       expandedState.set(key, inside)
       applyDock(key)
     }
