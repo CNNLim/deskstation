@@ -608,7 +608,6 @@ export default function Mini(): JSX.Element {
       setMenuPage('root')
     }, []),
   )
-  useDismissMenu(appMenu, useCallback(() => setAppMenu(null), []))
 
   // 每次打开菜单都重新读一次，保证显示的是真实状态
   useEffect(() => {

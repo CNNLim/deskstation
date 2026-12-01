@@ -113,6 +113,19 @@ export default function MiniMenu({
       role="menu"
       aria-label="小窗菜单"
       data-mini-menu="1"
+      /*
+       * 在面板上就吃掉 pointerdown / mousedown。
+       *
+       * 踩过的坑：外部还有基于 mousedown 的「点别处关闭菜单」逻辑，
+       * 一旦它在 click 之前把菜单卸载，按钮就从 DOM 消失 → 点了没有任何反应
+       * （用户反馈「点击没效果」）。这里在冒泡阶段拦住，保证 click 能正常触发。
+       */
+      onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+      }}
       style={{
         position: 'fixed',
         left: pos.left,
@@ -140,6 +153,8 @@ export default function MiniMenu({
             key={`${it.label}-${i}`}
             role="menuitem"
             disabled={it.disabled}
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
             onMouseEnter={() => setHover(i)}
             onMouseLeave={() => setHover(-1)}
             onClick={(e) => {
