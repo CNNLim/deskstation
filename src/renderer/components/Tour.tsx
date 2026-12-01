@@ -94,6 +94,16 @@ export default function Tour({
     let top = rect.y + rect.h + GAP
     if (top + bh > vh - 12) top = Math.max(12, rect.y - bh - GAP)
     if (top < 12) top = Math.max(12, (vh - bh) / 2)
+
+    /*
+     * 高亮在顶栏时，气泡落到下方会正好压住左侧的位置列表，
+     * 文字糊在一起很难看（截图里就是这样）。
+     * 这里把顶栏场景的气泡整体向右让开侧栏宽度（230px + 一点间距）。
+     */
+    const SIDEBAR_W = 244
+    if (rect.y < 60 && left < SIDEBAR_W && vw - BUBBLE_W - 12 > SIDEBAR_W) {
+      left = SIDEBAR_W
+    }
     setBubblePos({ left, top })
   }, [rect, ready, i])
 

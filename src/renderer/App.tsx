@@ -49,9 +49,19 @@ export default function App(): JSX.Element {
     }
   }, [])
 
+  /**
+   * 引导看完/跳过之后记两笔：
+   *  · tourDone      —— 以后不再自动播引导
+   *  · freshAskedAt  —— 别再问「要不要以全新状态开始」
+   *
+   * 第二个很容易漏：第一次打开时数据目录是空的，不会被判成「有旧数据」；
+   * 但用过一次之后目录里就有东西了，第二次打开会被当成「重装」而弹出欢迎框。
+   * 同一台机器同一次安装不该被问两遍，所以这里一并标记掉。
+   */
   const finishTour = useCallback((): void => {
     setTourOn(false)
     void window.api.settings.set('tourDone', '1')
+    void window.api.settings.set('freshAskedAt', new Date().toISOString())
   }, [])
 
   const replayTour = useCallback((): void => {
@@ -159,6 +169,7 @@ export default function App(): JSX.Element {
           这样无论左右两侧内容多宽，它都在窗口正中间。
         */}
         <input
+          data-tour="search"
           className="no-drag field"
           value={query}
           onChange={(e) => setQuery(e.target.value)}

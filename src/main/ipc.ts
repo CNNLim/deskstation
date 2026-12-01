@@ -1582,6 +1582,11 @@ export function registerIpc(ctx: Ctx): void {
       resetMiniPos(db)
       return { ok: true }
     }
+    if (key === 'freshAskedAt') {
+      // 「已经问过要不要全新开始」的标记，由引导结束时写入
+      setSetting(db, 'freshAskedAt', String(value ?? new Date().toISOString()))
+      return { ok: true }
+    }
     if (key === 'tourDone') {
       // 新手引导「看过了」的标记。必须进白名单：
       // 原来未知 key 一律 return { ok: false }，前端写了也存不下来，
