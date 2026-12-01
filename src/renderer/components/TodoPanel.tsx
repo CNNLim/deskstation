@@ -58,7 +58,7 @@ export default function TodoPanel({
 }: {
   panelKey?: string
   onToast?: (m: string) => void
-  onMenu?: (at: { x: number; y: number }) => void
+  onMenu?: (at: { x: number; y: number } | null) => void
 }): JSX.Element {
   const [todos, setTodos] = useState<Todo[]>([])
   const [text, setText] = useState('')
@@ -242,7 +242,8 @@ export default function TodoPanel({
         className="mini-drag"
         onContextMenu={(e) => {
           e.preventDefault()
-          onMenu?.({ x: Math.min(e.clientX, 120), y: e.clientY })
+          e.stopPropagation()
+          onMenu?.({ x: e.clientX, y: e.clientY })
         }}
       >
         <div
@@ -250,7 +251,8 @@ export default function TodoPanel({
           title="按住这里可拖动"
           onContextMenu={(e) => {
             e.preventDefault()
-            onMenu?.({ x: Math.min(e.clientX, 120), y: e.clientY })
+            e.stopPropagation()
+            onMenu?.({ x: e.clientX, y: e.clientY })
           }}
         >
           <svg width="8" height="12" viewBox="0 0 8 12" aria-hidden>
@@ -302,10 +304,13 @@ export default function TodoPanel({
         <button
           className="mini-nodrag todo-dot"
           onClick={() => setPriority((p) => ((p + 1) % 3) as 0 | 1 | 2)}
+          data-item-menu="1"
           onContextMenu={(e) => {
             e.preventDefault()
+            e.stopPropagation()
             // 新建时的颜色：右键直接选
             const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+            onMenu?.(null) // 先关掉窗口级菜单，避免两个菜单叠在一起
             setColorMenu({ id: -1, x: rect.left, y: rect.bottom + 2 })
           }}
           title={`优先级：${PRIORITY_HINT[priority]}（左键循环 / 右键选择）`}
@@ -440,8 +445,11 @@ export default function TodoPanel({
                       <button
                         className="mini-nodrag todo-dot"
                         onClick={() => void cyclePriority(t)}
+                        data-item-menu="1"
                         onContextMenu={(e) => {
                           e.preventDefault()
+                          e.stopPropagation()
+                          onMenu?.(null) // 同上：开颜色菜单前先关窗口菜单
                           setColorMenu({ id: t.id, x: e.clientX, y: e.clientY })
                         }}
                         title={`优先级：${PRIORITY_HINT[t.priority]}（左键循环 / 右键选择）`}

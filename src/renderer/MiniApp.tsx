@@ -857,7 +857,11 @@ export default function Mini(): JSX.Element {
         <TodoPanel
           panelKey={key}
           onToast={(m) => setErr(m)}
-          onMenu={(at) => setMenu(at)}
+          onMenu={(at) => {
+            // null = 面板内部要开自己的菜单，先把窗口级菜单关掉
+            setMenu(at)
+            if (!at) setMenuPage('root')
+          }}
         />
         {topMenu}
       </div>

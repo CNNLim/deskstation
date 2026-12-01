@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 
 /**
  * 桌面上的系统图标（Shell 命名空间）。
@@ -129,12 +129,20 @@ function refreshShell(): void {
     'Add-Type -TypeDefinition \'using System;using System.Runtime.InteropServices;' +
     'public class DS_ShellRefresh{[DllImport("shell32.dll")]public static extern void SHChangeNotify(int e,uint f,IntPtr a,IntPtr b);}\';' +
     '[DS_ShellRefresh]::SHChangeNotify(0x08000000,0,[IntPtr]::Zero,[IntPtr]::Zero)'
+  /*
+   * 必须**异步**发送，不能等它跑完。
+   *
+   * 之前用的是 execFileSync，PowerShell 起进程本身就要几百毫秒、慢机器上更久，
+   * 这段时间整个主进程被卡住 —— 表现就是「窗口没反应、连关都关不掉」。
+   * 刷新桌面图标这件事完全不紧急，发出去就行，不需要等结果。
+   */
   try {
-    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
       windowsHide: true,
-      timeout: 8000,
       stdio: 'ignore',
+      detached: true,
     })
+    child.unref()
   } catch {
     /* 刷新失败不影响注册表已写入的事实，下次登录也会生效 */
   }

@@ -28,7 +28,8 @@ export default function Organize({ onToast }: Props): JSX.Element {
   const [moves, setMoves] = useState<MoveRecord[]>([])
   const [undoAllArmed, setUndoAllArmed] = useState(false)
   const [undoAllBusy, setUndoAllBusy] = useState(false)
-  const pendingCount = moves.filter((m) => !m.undoneAt).length
+  const pendingMoves = moves.filter((m) => !m.undoneAt)
+  const pendingCount = pendingMoves.length
 
   // 二次确认：5 秒内不再点就自动撤销，避免误触
   useEffect(() => {
@@ -805,12 +806,20 @@ export default function Organize({ onToast }: Props): JSX.Element {
           点每条的「还原」就搬回原位置，或点右上「全部还原」
         </div>
         <div style={{ flex: 1, overflowY: 'auto', padding: 8 }}>
-          {moves.length === 0 && (
+          {/*
+            * 只列「还没还原」的记录。
+            *
+            * 之前把 undoneAt 有值的也渲染了（灰掉 + 按钮禁用），结果标题写着
+            * 「已收纳 0 个」而下面挂着一长串「已还原」的条目 ——
+            * 用户看到的就是「数字和列表对不上，而且删不掉、关不掉」。
+            * 已还原的记录没有任何可操作价值，直接从界面移除。
+            */}
+          {pendingMoves.length === 0 && (
             <div style={{ padding: 20, fontSize: 12.5, color: 'var(--text-2)', lineHeight: 1.7 }}>
               还没有搬过任何文件。左边的清单里，凡是标「将收纳」的都能搬，标「保留」的不会被碰。
             </div>
           )}
-          {moves.map((m) => (
+          {pendingMoves.map((m) => (
             <div
               key={m.id}
               style={{

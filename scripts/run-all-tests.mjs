@@ -265,7 +265,7 @@ function hasJudgment(file) {
 }
 
 function killApp() {
-  spawnSync('taskkill', ['/IM', 'DeskStation.exe', '/F'], { stdio: 'ignore' })
+  // 不动用户安装版的 DeskStation.exe（见上方注释）
   spawnSync('taskkill', ['/IM', 'electron.exe', '/F'], { stdio: 'ignore' })
 }
 
@@ -314,9 +314,8 @@ if (!spec && only.length === 0) {
     console.log(`\n──────── 第 ${i + 1}/${chunks.length} 组（${chunks[i].length} 套）────────`)
     // 上一组可能还有没退干净的 Electron，先清掉再起下一组
     try {
-      for (const n of ['electron.exe', 'DeskStation.exe']) {
-        spawnSync('taskkill', ['/F', '/IM', n, '/T'], { stdio: 'ignore', windowsHide: true })
-      }
+      // 只清测试用的 electron.exe；用户安装的 DeskStation.exe 必须留着
+      spawnSync('taskkill', ['/F', '/IM', 'electron.exe', '/T'], { stdio: 'ignore', windowsHide: true })
     } catch {
       /* 没有就没得杀 */
     }
