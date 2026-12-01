@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import MiniMenu, { type MiniMenuItem } from './components/MiniMenu'
 import type { FileRow } from '../shared/types'
 import { groupByCategory } from '../shared/types'
 import FileIcon from './components/FileIcon'
@@ -711,6 +712,14 @@ export default function Mini(): JSX.Element {
         */
         style={{ height: '100vh' }}
         onPointerDown={onShellPointerDown}
+      onContextMenu={(e) => {
+        // 空白处右键 = 窗口级菜单（和标题栏右键同一套）
+        const el = e.target as HTMLElement
+        if (el.closest('[data-item-menu]')) return
+        e.preventDefault()
+        e.stopPropagation()
+        setMenu(atCursor(e))
+      }}
         onPointerMove={onShellPointerMove}
         onPointerUp={onShellPointerUp}
         onPointerCancel={onShellPointerUp}
@@ -822,6 +831,14 @@ export default function Mini(): JSX.Element {
         data-expanding={expanding ? '1' : '0'}
         data-animating={expanding || resizing ? '1' : '0'}
         onPointerDown={onShellPointerDown}
+      onContextMenu={(e) => {
+        // 空白处右键 = 窗口级菜单（和标题栏右键同一套）
+        const el = e.target as HTMLElement
+        if (el.closest('[data-item-menu]')) return
+        e.preventDefault()
+        e.stopPropagation()
+        setMenu(atCursor(e))
+      }}
         onPointerMove={onShellPointerMove}
         onPointerUp={onShellPointerUp}
         onPointerCancel={onShellPointerUp}
@@ -1027,15 +1044,18 @@ export default function Mini(): JSX.Element {
         data-expanding={expanding ? '1' : '0'}
         data-animating={expanding || resizing ? '1' : '0'}
         onPointerDown={onShellPointerDown}
+      onContextMenu={(e) => {
+        // 空白处右键 = 窗口级菜单（和标题栏右键同一套）
+        const el = e.target as HTMLElement
+        if (el.closest('[data-item-menu]')) return
+        e.preventDefault()
+        e.stopPropagation()
+        setMenu(atCursor(e))
+      }}
         onPointerMove={onShellPointerMove}
         onPointerUp={onShellPointerUp}
         onPointerCancel={onShellPointerUp}
         onLostPointerCapture={() => endDrag(true)}
-        onContextMenu={(e) => {
-          e.preventDefault()
-          e.stopPropagation()
-          setMenu(atCursor(e))
-        }}
       >
         <ResizeHandles onStart={startResize} onMove={onResizeMove} onUp={onResizeUp} />
 
@@ -1138,17 +1158,18 @@ export default function Mini(): JSX.Element {
         data-expanding={expanding ? '1' : '0'}
         data-animating={expanding || resizing ? '1' : '0'}
       onPointerDown={onShellPointerDown}
-      onPointerMove={onShellPointerMove}
-      onPointerUp={onShellPointerUp}
-      onPointerCancel={onShellPointerUp}
-        onLostPointerCapture={() => endDrag(true)}
-      // 整个小窗任意位置右键都能出菜单（原来只挂在标题栏上，
-      // 用户在空白处右键没反应 —— 那是明显的交互缺陷）
       onContextMenu={(e) => {
+        // 空白处右键 = 窗口级菜单（和标题栏右键同一套）
+        const el = e.target as HTMLElement
+        if (el.closest('[data-item-menu]')) return
         e.preventDefault()
         e.stopPropagation()
         setMenu(atCursor(e))
       }}
+      onPointerMove={onShellPointerMove}
+      onPointerUp={onShellPointerUp}
+      onPointerCancel={onShellPointerUp}
+        onLostPointerCapture={() => endDrag(true)}
     >
         <ResizeHandles onStart={startResize} onMove={onResizeMove} onUp={onResizeUp} />
       <div
@@ -1376,47 +1397,37 @@ export default function Mini(): JSX.Element {
         </div>
       )}
 
-      {/* 底部软件图标的右键菜单：跳浏览页挑软件、或定位到它所在位置 */}
-      {appMenu &&
-        createPortal(
-          (() => {
-            const vh = window.innerHeight
-            const vw = window.innerWidth
-            return (
-              <div
-                ref={menuRef}
-                role="menu"
-                onClick={(e) => e.stopPropagation()}
-                onMouseDown={(e) => e.stopPropagation()}
-                onContextMenu={(e) => e.preventDefault()}
-                style={{
-                  position: 'fixed',
-                  left: menuPos?.left ?? Math.max(4, Math.min(appMenu.x, vw - 176)),
-                  top: menuPos?.top ?? Math.max(4, Math.min(appMenu.y, vh - 60)),
-                  zIndex: 9999,
-                  minWidth: 168,
-                  maxHeight: vh - 10,
-                  overflowY: 'auto',
-                  padding: 4,
-                  borderRadius: 8,
-                  border: '1px solid var(--mini-stroke)',
-                  background: 'var(--mini-bg)',
-                  backdropFilter: 'blur(24px)',
-                  boxShadow: '0 6px 24px rgba(0,0,0,0.35)',
-                }}
-              >
-                {menuItem('打开这个软件', () => void openItem(appMenu.app))}
-                {menuItem('在浏览中定位它', () =>
-                  void window.api.mini.openInMain(appMenu.app.parent ?? ''),
-                )}
-                {menuItem('去浏览页挑要显示的软件', () =>
-                  void window.api.mini.openInMain(''),
-                )}
-              </div>
-            )
-          })(),
-          document.body,
-        )}
+      {/* 底部软件图标的右键菜单：与其它小窗同一套（MiniMenu），只是项不同 */}
+      <MiniMenu
+        at={appMenu ? { x: appMenu.x, y: appMenu.y } : null}
+        onClose={() => setAppMenu(null)}
+        items={
+          appMenu
+            ? ([
+                { label: '打开这个软件', onClick: () => void openItem(appMenu.app) },
+                {
+                  label: '在资源管理器中显示',
+                  onClick: () => void window.api.mini.reveal(appMenu.app.path),
+                },
+                {
+                  label: '复制路径',
+                  onClick: () => {
+                    void window.api.copyText(appMenu.app.path)
+                    setErr('已复制路径')
+                  },
+                },
+                { label: '', onClick: () => {}, divider: true },
+                {
+                  label: '在浏览中定位它',
+                  onClick: () => void window.api.mini.openInMain(appMenu.app.parent ?? ''),
+                },
+                { label: '去浏览页挑要显示的软件', onClick: () => void window.api.mini.openInMain('') },
+                { label: '', onClick: () => {}, divider: true },
+                { label: '收起小窗', onClick: () => void window.api.mini.hide(key) },
+              ] as MiniMenuItem[])
+            : []
+        }
+      />
 
       {/* 底栏只给默认面板：文件夹小窗不需要「打开主界面」，调整项都在顶部右键菜单里 */}
       {!isFolderPanel && (
