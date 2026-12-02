@@ -190,7 +190,9 @@ export type AppSettings = {
 export const DEFAULT_INBOX_ID = 'default'
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  theme: 'system',
+  // 默认浅色：不跟随系统。Windows 深色主题下跟随系统会让首次打开变成一片黑，
+  // 用户预期「新装的软件是亮的」，深色交给自己去设置里选。
+  theme: 'light',
   organizeMode: 'shadow',
   reduceMotion: false,
   indexScope: 'common',
@@ -201,7 +203,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sidebarCollapsed: false,
   scanThrottle: 'auto',
   sidebarLocations: '',
-  miniEnabled: true,
+  // 新装桌面小窗默认关着：第一次打开界面应该是干净的，
+  // 想要就按 Ctrl+Shift+D 或从托盘叫出来，之后会记住。
+  miniEnabled: false,
   previewEnabled: false,
   inboxGroupOrder: '',
   inboxes: '',

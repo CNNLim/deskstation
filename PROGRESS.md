@@ -4,15 +4,15 @@
 > 代码不会丢（112 个 git 存档 + git bundle 备份），但「为什么这么做」「踩过什么坑」只在对话里。
 > 所以每次开工/收工都把状态写到这里。**新会话第一件事就是读这个文件，然后就能无缝接手。**
 
-最后更新：2026-12-02 · 版本 **0.1.83** · git `66fdb09`（存档 114）
+最后更新：2026-12-02 · 版本 **0.1.85** · git `m1-v0187`（存档 116）
 
 ---
 
 ## 零、新会话请先读这三条
 
-1. **已安装的是 0.1.83，但它不含最新的「防整理闸门」** —— 源码里已经加了
-   `userInitiated` 必填闸门（`src/main/organize.ts`），**下一步就是打包 0.1.84 装上去**。
-   在那之前，启动已安装版本理论上仍有「桌面文件被自动搬走」的风险。
+1. **已安装的是 0.1.85**（含 `userInitiated` 防整理闸门 + 「装一次即新机」重置）。
+   源码、安装包、已安装版本三者一致；桌面 37 项、收纳箱 0 项。
+   实测证据：`test-results/probe-0185-fresh/`、`test-results/probe-0185-reinstall/`（各 9 步引导全通过、0 报错）。
 2. **用户文件安全优先**。历史上多次出现「桌面文件被莫名搬进收纳箱」，
    每次都能用账本还原。**动真实数据前先快照桌面项数**。
 3. **不要用 PowerShell `-Encoding ASCII` 写 .bat**（项目路径含中文，会乱码，
@@ -43,19 +43,45 @@ Windows 桌面整理工具（Electron）。核心能力：
 
 | 项 | 值 |
 |---|---|
-| 版本 | `package.json` **0.1.83** |
-| git HEAD | `66fdb09 存档 114: 安装包改为按版本号命名` |
-| 最新 tag | `m1-v0185`（共 76 个 tag） |
+| 版本 | `package.json` **0.1.85** |
+| git HEAD | `m1-v0187 存档 116: 0.1.85 装一次即新机` |
+| 最新 tag | `m1-v0187` |
 | 未提交改动 | **0 项**（工作区干净） |
-| 已安装版本 | **0.1.83**（⚠️ 不含 userInitiated 闸门，见「零」） |
+| 已安装版本 | **0.1.85**（含 userInitiated 闸门与新装重置，见「二-1」） |
 | 桌面 | **37 项**（基线，用户已自行清理过几个文件） |
 | 收纳箱 | 0 项 |
-| 索引库 | 约 81 MB |
-| git bundle 存档 | 7 个（`%USERPROFILE%\DeskStation-backups`） |
-| `release` | 约 582 MB |
+| 索引库 | 约 102 MB（62017 条索引） |
+| git bundle 存档 | 10 个（`%USERPROFILE%\DeskStation-backups`） |
+| `release` | 约 700 MB |
 | e2e 测试脚本 | 74 个 |
-| 桌面安装包 | `桌面工作站-安装包-0.1.83.exe`（**按版本命名**） |
+| 桌面安装包 | `桌面工作站-安装包-0.1.85.exe`（**按版本命名**） |
 | 机器开机时长 | 长期不重启（>380 小时）会导致 Electron 启停异常，重启即恢复 |
+
+### 二-1、0.1.85「装一次即新机」（本轮新增，已实测）
+
+用户要求：**只要经过一次安装包，就要像新电脑一样重新走新手引导**，而且默认外观必须干净。
+
+实现（`src/main/first-run.ts` 的 `applyVersionReset`，在 `src/main/index.ts` 开库后、读主题前调用）：
+- 判据：settings 里 `lastRunVersion` 与 `app.getVersion()` 不同 → 判为新装。
+- 重置范围**只有外观与引导**：`theme='light'`、`miniEnabled='0'`、删除 `tourDone` /
+  `miniPanel` / `miniPinnedFolders` / `miniTodo` / `miniPinnedFiles`。
+- **刻意不清 `freshAskedAt`**：那是「保留旧数据还是全新开始」的答复。版本一变就重问，
+  容易被误点成备份重来。引导靠 `tourDone` 清空即可重播。
+- `DS_SKIP_FIRST_RUN=1`（测试跑批）只记 `lastRunVersion`，不做任何重置。
+- 新装时 `createMini()` 仍然建窗（保证 `Ctrl+Shift+D` 可用），但**不显示、不还原任何面板**。
+- 默认主题改 `light`（`src/shared/types.ts`）：Windows 深色系统下不再一打开就一片黑。
+- 引导第 4 步「文件可以右键」的 `data-tour="files"` 从每一行移到常驻容器 `.scroll-area`
+  （`src/renderer/pages/Browse.tsx`）——空文件夹时也有高亮框。
+
+实测（`scripts/probe-installed-0184.mjs`，Playwright 启动**已安装**的 exe）：
+- `fresh`（临时空数据目录）：主题 light、小窗可见数 0、9 步引导全通过、第 4 步高亮 1066×741、
+  0 pageError / 0 consoleError。
+- `reinstall`（真实数据）：桌面 37→37 不变、账本 215 条仍在、主题 light、小窗不弹、
+  9 步引导全通过（这正是 0.1.84 缺的那一环）。
+- 单测 `src/main/__tests__/version-reset.test.ts` 3 条，全套 41 条通过。
+
+⚠️ 坑：探针里 `window.api.settings.get()` 不返回 `freshAskedAt`（不在 AppSettings 白名单），
+判断「是否问过用户」要直接看库里 `settings` 表，别信前端返回值。
 
 **机器**：Win11 · i5-12600KF · 32 GB · 1920×1080 缩放 1 · workArea `{0,0,1920,1032}` · 用户**非管理员**
 

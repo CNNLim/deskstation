@@ -4,7 +4,7 @@ import { readdir, stat } from 'node:fs/promises'
 import { appendFileSync, mkdirSync, existsSync } from 'node:fs'
 import os from 'node:os'
 import { appPaths } from './paths'
-import { applyPendingFresh, captureLaunchState, markFreshStarted } from './first-run'
+import { applyPendingFresh, applyVersionReset, captureLaunchState, markFreshStarted } from './first-run'
 import {
   openDb,
   addBaseline,
@@ -109,6 +109,15 @@ const db = openDb(paths.dbPath)
 if (freshResult.applied) {
   markFreshStarted(db, freshResult.backup)
 }
+
+/**
+ * 这次启动是不是「装了新版本」（首次安装或重装都算）。
+ * 必须在读主题、建小窗之前算出来：它决定外观恢复出厂、小窗不弹也不还原。
+ */
+const freshInstall = applyVersionReset(db, app.getVersion(), {
+  skipOnboarding: process.env['DS_SKIP_FIRST_RUN'] === '1',
+})
+if (freshInstall) console.log('[首次启动] 版本变化，已恢复默认外观与小窗状态')
 
 const state: IndexState = {
   phase: 'idle',
@@ -682,6 +691,11 @@ function miniCtx(): { db: typeof db; preloadPath: string; rendererUrl?: string }
 
 function createMini(): void {
   const w = createMiniWindow(miniCtx())
+  /**
+   * 新装：只把窗建好（热键 / 托盘能唤出），但不显示、不还原任何面板。
+   * 第一次打开软件，桌面上不该凭空多出一个小窗 —— 用户按快捷键再看。
+   */
+  if (freshInstall) return
   if (getSetting(db, 'miniEnabled') !== '0') {
     w.once('ready-to-show', () => showPanel(''))
   }
@@ -815,7 +829,7 @@ async function startApp(): Promise<void> {
   })
 
   void app.whenReady().then(async () => {
-    const savedTheme = (getSetting(db, 'theme') as ThemeSource) ?? 'system'
+    const savedTheme = (getSetting(db, 'theme') as ThemeSource) ?? 'light'
     nativeTheme.themeSource = savedTheme
     watchNativeTheme()
 

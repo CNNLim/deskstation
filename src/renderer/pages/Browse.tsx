@@ -920,7 +920,10 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
           </span>
         </div>
 
-        <div className="scroll-area" style={{ flex: 1, padding: view === 'icon' ? 12 : 8 }}>
+        {/* 引导第 4 步指这里：必须挂在常驻容器上。挂到每一行的话，
+            文件夹为空时（新装第一次打开，桌面可能没东西）就找不到目标，
+            高亮框会直接不见。 */}
+        <div className="scroll-area" data-tour="files" style={{ flex: 1, padding: view === 'icon' ? 12 : 8 }}>
           {loading && <Skeleton grid={view === 'icon'} />}
 
           {!loading && error && (
@@ -1112,7 +1115,6 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                   <div
                     key={it.path}
                     className="list-row"
-                    data-tour="files"
                     onClick={() => void handleClick(it)}
                     onContextMenu={(e) => openMenu(e, it)}
                     onMouseEnter={() => {

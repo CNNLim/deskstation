@@ -192,6 +192,61 @@ function setSettingSafe(db: Db, key: string, value: string): void {
   }
 }
 
+function deleteSettingSafe(db: Db, key: string): void {
+  try {
+    db.prepare('DELETE FROM settings WHERE key = ?').run(key)
+  } catch {
+    /* 删不掉就当没有 */
+  }
+}
+
+/**
+ * 新装要恢复成出厂状态的设置项 —— 只有这些，**绝不碰用户数据**。
+ *
+ * 为什么要清：重装之后数据目录还在（数据永不删除），如果只靠 settings 里的
+ * 旧值，用户看到的就是「上次的深色主题、上次开着的小窗、上次看完的引导」，
+ * 体验上根本不像新装。
+ */
+const NEW_INSTALL_RESET_KEYS = [
+  'tourDone',
+  'miniPanel',
+  'miniPinnedFolders',
+  'miniTodo',
+  'miniPinnedFiles',
+]
+
+/**
+ * 「装了新版本 = 一台新电脑」的判定与执行。
+ *
+ * 判据只有一个：settings 里记的 lastRunVersion 与当前版本不同。
+ *   · 第一次跑（没有 lastRunVersion）→ 新装
+ *   · 升级/重装（版本号变了）→ 也按新装处理（用户明确要求「经过安装包就是全新的电脑」）
+ *
+ * 只重置外观与引导：theme 浅色、小窗关、引导重播、欢迎框重问。
+ * 桌面文件、收纳账本、索引库一律不动 —— 不删除、不移动。
+ *
+ * 注意 `freshAskedAt` 刻意**不清**：那是「要不要以全新状态开始」的答复。
+ * 用户早就答过了，版本一变又弹一次问数据，既吓人又容易被误点成备份重来。
+ * 引导（tourDone）清掉就够实现「装一次 = 新机」的观感。
+ *
+ * @returns true = 本次按新装处理（调用方据此决定不弹小窗、不还原面板）
+ */
+export function applyVersionReset(
+  db: Db,
+  version: string,
+  opts: { skipOnboarding?: boolean } = {},
+): boolean {
+  const last = getSettingSafe(db, 'lastRunVersion')
+  if (last === version) return false
+  setSettingSafe(db, 'lastRunVersion', version)
+  // 测试跑批：只记账，不重置 —— 否则会把套件依赖的主题/小窗状态打乱
+  if (opts.skipOnboarding) return false
+  setSettingSafe(db, 'theme', 'light')
+  setSettingSafe(db, 'miniEnabled', '0')
+  for (const key of NEW_INSTALL_RESET_KEYS) deleteSettingSafe(db, key)
+  return true
+}
+
 /**
  * 「以全新状态开始」不能当场执行 —— 因为应用此刻正握着索引库的句柄，
  * 把库文件改名之后，后续写入会写进备份里，数据就错乱了。
