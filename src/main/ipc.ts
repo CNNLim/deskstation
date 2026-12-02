@@ -15,7 +15,7 @@ import { listShellIcons, setShellIconVisible, clsidFromPath } from './shell-icon
 import { detectFirstRun, requestFresh, markKeptLegacy, collectStats } from './first-run'
 import { getIcons, forgetIconsIn } from './icons'
 import { listTodos, addTodo, setTodoDone, setTodoPriority, setTodoText, removeTodo, todoEnabled, setTodoEnabled } from './todo'
-import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop, pinFile, unpinFile, pinnedFiles, isDockTop, isAutoHide, setDockTop, setAutoHide, setExpanded, openTodoPanel, dockEdge, setDockEdge, isPinOpen, setPinOpen, userMoved, resizePanel, pinFiles, unpinFiles, snapEdge, openCategoryPanel, beginDrag, endDrag, enforceDragSize, dockStateOf } from './mini'
+import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop, pinFile, unpinFile, pinnedFiles, isDockTop, isAutoHide, setDockTop, setAutoHide, setExpanded, openTodoPanel, dockEdge, setDockEdge, isPinOpen, setPinOpen, userMoved, resizePanel, pinFiles, unpinFiles, snapEdge, openCategoryPanel, beginDrag, endDrag, enforceDragSize, dockStateOf, noteDragPos } from './mini'
 import { trayInfo } from './tray'
 import { readPreview } from './preview'
 import { readDirLive } from './scanner'
@@ -1339,8 +1339,10 @@ export function registerIpc(ctx: Ctx): void {
     // 拖动期间尺寸被别的路径（贴靠动画/自适应/悬停展开）改了？按回原尺寸
     enforceDragSize(k)
     w.setPosition(Math.round(x), Math.round(y))
-    // 记住位置 + 解除贴靠（程序化 setPosition 不触发 moved，只能在这里做）
-    userMoved(db, k, x, y)
+    // 拖动热路径：每帧只记内存。曾经的写法是每帧 userMoved() ——
+    // 同步 SQLite 写 + notifyDockState 广播，120Hz 鼠标就是每秒上百次写库 + IPC，
+    // 主线程被顶住，用户看到的就是「拖着拖着卡死」。
+    noteDragPos(k, x, y)
     return true
   })
 

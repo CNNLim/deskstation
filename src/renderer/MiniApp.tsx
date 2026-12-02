@@ -80,6 +80,7 @@ function ResizeHandles({
           onPointerMove={onMove}
           onPointerUp={onUp}
           onPointerCancel={onUp}
+          onLostPointerCapture={onUp}
         />
       ))}
     </>
@@ -507,13 +508,14 @@ export default function Mini(): JSX.Element {
   const startResize = (dir: string) => (e: React.PointerEvent): void => {
     if (e.button !== 0) return
     e.stopPropagation()
-    const host = (e.currentTarget as HTMLElement).parentElement
-    if (host) {
-      try {
-        host.setPointerCapture(e.pointerId)
-      } catch {
-        /* 不支持就算了 */
-      }
+    // 必须抓在**手柄自己**身上：抓到父级 shell 的话，指针事件会被重定向到 shell，
+    // 手柄上的 onPointerMove / onPointerUp 根本不会触发 ——
+    // 表现为「拉边缘窗口不动」，而且 resizing 卡在 true（毛玻璃被永久关掉）。
+    const host = e.currentTarget as HTMLElement
+    try {
+      host.setPointerCapture(e.pointerId)
+    } catch {
+      /* 不支持就算了 */
     }
     // 缩放期间关掉毛玻璃（否则每帧重算背景模糊，拖起来就是掉帧）
     setResizing(true)
@@ -531,7 +533,12 @@ export default function Mini(): JSX.Element {
   /** 缩放中：按方向改对应边（左边改 x+width，右边只改 width，角两个方向一起） */
   const onResizeMove = (e: React.PointerEvent): void => {
     const s = resizeRef.current
+    // 松手事件丢了（捕获被系统抢走）也不能一直拖：按键已经松开就自己收尾
     if (!s) return
+    if (e.buttons === 0) {
+      onResizeUp(e)
+      return
+    }
     const dx = e.screenX - s.sx
     const dy = e.screenY - s.sy
     const r = { ...s.rect }

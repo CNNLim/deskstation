@@ -207,6 +207,32 @@ function cancelAnimation(win: BrowserWindow): void {
   programmatic.delete(id)
 }
 
+/**
+ * 这一次 setBounds 是程序自己摆的（贴靠归位 / 内容自适应），不是用户拖的。
+ *
+ * 为什么要显式标记：Windows 上程序化 setBounds 一样会触发 resized / moved，
+ * 而这两个处理器会把几何当成「用户的选择」写进数据库 ——
+ * 于是贴靠动画的中间帧、悬停展开的高度全被记成用户尺寸，
+ * 下次任何一次归位都按那个尺寸重摆，用户看到的就是「拖一下就自己变大」。
+ */
+function applyBounds(win: BrowserWindow, rect: Electron.Rectangle): void {
+  if (win.isDestroyed()) return
+  const id = String(win.id)
+  programmatic.add(id)
+  try {
+    win.setBounds(rect)
+  } catch {
+    /* 窗口没了就算了 */
+  }
+  setTimeout(() => programmatic.delete(id), 160)
+}
+
+/** 正在被程序摆（或正在跑几何动画）——这期间的 resized / moved 一律不算用户操作 */
+function isProgrammaticWin(win: BrowserWindow): boolean {
+  const id = String(win.id)
+  return programmatic.has(id) || animTimers.has(id)
+}
+
 function animateBounds(
   win: BrowserWindow,
   target: Electron.Rectangle,
@@ -420,7 +446,7 @@ export function applyDock(key: string): void {
     } catch {
       /* 忽略 */
     }
-    w.setBounds({ x: pos.x, y: pos.y, width, height: full })
+    applyBounds(w, { x: pos.x, y: pos.y, width, height: full })
     notifyDockState(key)
     return
   }
@@ -553,7 +579,7 @@ function startHoverWatch(key: string): void {
      * 动画从当前位置重新开始，实测表现为「走到 y=-45 就停住」，很难查。
      * 让动画自己跑完，下一拍再判断状态。
      */
-    if (animTimers.has(key)) return
+    if (isDragActive(key) || animTimers.has(String(w.id))) return
     const edge = edge0
     let cur: { x: number; y: number }
     try {
@@ -895,6 +921,14 @@ const DRAG_MAX_MS = 10_000
  */
 const dragSize = new Map<string, { width: number; height: number }>()
 
+/** 拖动期间的最新位置（内存），松手时一次性落库 */
+const dragPos = new Map<string, { x: number; y: number }>()
+
+/** 拖动中记录位置：不写库。同步 SQLite 每帧写会把主线程顶住，表现为拖动发涩 / 卡死 */
+export function noteDragPos(key: string, x: number, y: number): void {
+  dragPos.set(keyOf(key), { x: Math.round(x), y: Math.round(y) })
+}
+
 /** 真正在拖？超时的脏标记顺手清掉 */
 function isDragActive(key: string): boolean {
   const at = draggingKeys.get(key)
@@ -938,8 +972,12 @@ export function enforceDragSize(key: string): void {
 export function endDrag(key: string): void {
   draggingKeys.delete(key)
   dragSize.delete(key)
+  const moved = dragPos.get(keyOf(key))
+  dragPos.delete(keyOf(key))
   if (!stateCtx) return
   const db = stateCtx.db
+  // 拖动期间没写库，松手在这里补一次：位置 + 拖走即解除贴靠
+  if (moved) userMoved(db, key, moved.x, moved.y)
   // 松手后按当前状态重建悬停监视（只有贴边 + 自动收起 + 未钉住 才需要）
   if (dockEdge(db, key) !== 'none' && isAutoHide(db, key) && !isPinOpen(db, key)) {
     startHoverWatch(key)
@@ -1031,6 +1069,9 @@ export function openCategoryPanel(
   void win.loadURL(url)
 
   win.on('resized', () => {
+    // 程序自己摆出来的尺寸（贴靠动画 / 内容自适应）不是「用户调过大小」，
+    // 记下来会让 userSized 被误置真，之后面板就再也不跟着内容长了。
+    if (programmatic.has(String(win.id))) return
     // 拖动期间窗口几何归拖动通道管，别把被动改出来的尺寸记成用户尺寸
     if (win.isDestroyed() || isDragActive(key)) return
     const b = win.getBounds()
@@ -1039,6 +1080,9 @@ export function openCategoryPanel(
     setUserSized(ctx.db, key, true)
   })
   win.on('moved', () => {
+    // 拖动中窗口每一步都在动，按「偏离贴边 24px」判定必然成立 ——
+    // 会在拖动中途把贴靠清成浮动并停掉悬停监视，松手后下一拍又把窗口拽回边上（瞬移）。
+    if (isDragActive(key) || isProgrammaticWin(win)) return
     if (win.isDestroyed()) return
     const b = win.getBounds()
     setSetting(ctx.db, 'miniPos:' + key, JSON.stringify({ x: b.x, y: b.y }))
@@ -1142,6 +1186,9 @@ export function openPanel(ctx: Ctx, folder?: string, file?: string, todo = false
   }
   // 用户拖边缘改过大小：记住尺寸，并停止自动贴合内容
   win.on('resized', () => {
+    // 程序自己摆出来的尺寸（贴靠动画 / 内容自适应）不是「用户调过大小」，
+    // 记下来会让 userSized 被误置真，之后面板就再也不跟着内容长了。
+    if (programmatic.has(String(win.id))) return
     // 拖动期间窗口几何归拖动通道管，别把被动改出来的尺寸记成用户尺寸
     if (win.isDestroyed() || isDragActive(key)) return
     // 贴顶 + 自动收起时，收起状态的高度只有 10px —— 那不是用户想要的窗口高度，
@@ -1157,6 +1204,9 @@ export function openPanel(ctx: Ctx, folder?: string, file?: string, todo = false
     setUserSized(ctx.db, key, true)
   })
   win.on('moved', () => {
+    // 拖动中窗口每一步都在动，按「偏离贴边 24px」判定必然成立 ——
+    // 会在拖动中途把贴靠清成浮动并停掉悬停监视，松手后下一拍又把窗口拽回边上（瞬移）。
+    if (isDragActive(key) || isProgrammaticWin(win)) return
     saveLater()
     /**
      * 用户把窗口拖走了 → 自动解除贴靠。
@@ -1323,13 +1373,15 @@ export function fitMiniHeight(key: string, h: number): { ok: boolean; height?: n
   // 用户手动拖过大小就不自动改，否则每刷新一次内容窗口就被强行改回去
   // 拖动中不改高度：否则拖一下内容就把它顶大/顶小
   if (isDragActive(key)) return { ok: true, skipped: true }
+  // 贴靠状态的高度由 applyDock 统一算，自适应再插手就会在贴边处上下跳
+  if (stateCtx && dockEdge(stateCtx.db, key) !== 'none') return { ok: true, skipped: true }
   if (stateCtx && userSized(stateCtx.db, keyOf(key))) return { ok: true, skipped: true }
   const next = clampH(h)
   const b = w.getBounds()
   if (b.height === next) return { ok: true, height: next }
   // 固定顶边：内容变高/变矮时窗口向下伸缩，y 保持不变。
   // 固定顶边：内容变高/变矮时窗口向下伸缩，y 保持不变。
-  w.setBounds({ x: b.x, y: b.y, width: b.width, height: next })
+  applyBounds(w, { x: b.x, y: b.y, width: b.width, height: next })
   lastFitHeight.set(keyOf(key), next)
   if (stateCtx) setSetting(stateCtx.db, `miniHeight:${keyOf(key)}`, String(next))
   return { ok: true, height: next }
@@ -1412,6 +1464,12 @@ export function resetMiniPos(db: Db, key = ''): void {
 }
 
 export function destroyMini(): void {
+  // 窗口销毁了 interval 还在跑、还去调已销毁窗口的方法 = 主线程上的空转
+  for (const k of [...hoverTimers.keys()]) stopHoverWatch(k)
+  for (const t of animTimers.values()) clearTimeout(t)
+  animTimers.clear()
+  animTargets.clear()
+  programmatic.clear()
   for (const [, w] of wins) if (!w.isDestroyed()) w.destroy()
   wins.clear()
 }
