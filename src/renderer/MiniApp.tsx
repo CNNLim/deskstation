@@ -1402,11 +1402,13 @@ export default function Mini(): JSX.Element {
                   },
                 },
                 { label: '', onClick: () => {}, divider: true },
-                {
-                  label: '在浏览中定位它',
-                  onClick: () => void window.api.mini.openInMain(appMenu.app.parent ?? ''),
-                },
-                { label: '去浏览页挑要显示的软件', onClick: () => void window.api.mini.openInMain('') },
+                { label: '在浏览中定位它', onClick: () => void window.api.mini.openInMain(appMenu.app.parent ?? '') },
+                /*
+                 * 这里原来还有一项「去浏览页挑要显示的软件」。
+                 * 用户指出它和「添加软件快捷方式…」是重复的 —— 两者目的完全一样
+                 * （往小窗加软件），只是入口不同：一个跳主界面挑，一个直接弹框挑。
+                 * 现在只保留更直接的那个（弹框），少一步跳转、也少一份困惑。
+                 */
                 { label: '', divider: true, onClick: () => {} },
                 {
                   label: '添加软件快捷方式…',
