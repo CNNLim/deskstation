@@ -201,6 +201,34 @@ function deleteSettingSafe(db: Db, key: string): void {
 }
 
 /**
+ * 安装器每次装完都会写这个标记（见 build/installer.nsh 的 customInstall）。
+ *
+ * 为什么要它：只靠版本号判断「是不是重装过」有漏洞 —— 同一个版本卸载重装、
+ * 或者拿同一个安装包再装一遍，版本号没变，用户就再也看不到那个
+ * 「沿用使用习惯 / 全新开始」的选择。而用户的要求是**每次重装都要问**。
+ * 所以让安装器直接留个记号，启动时读到就当作一次新装。
+ *
+ * 放在 dataRoot 根下（不是 data 里）：data 目录会被「全新开始」整体改名带走，
+ * 标记跟着走了反而丢掉。
+ */
+export function reinstallMarkerPath(paths: AppPaths): string {
+  return join(paths.dataRoot, 'reinstalled.flag')
+}
+
+/** 读一次就删：同一个标记只触发一次重置，不会每次启动都弹框 */
+export function consumeReinstallMarker(paths: AppPaths): boolean {
+  const p = reinstallMarkerPath(paths)
+  try {
+    if (!existsSync(p)) return false
+    rmSync(p, { force: true })
+    return true
+  } catch {
+    /* 删不掉也当它不存在，免得反复弹框 */
+    return false
+  }
+}
+
+/**
  * 新装要恢复成出厂状态的设置项 —— 只有这些，**绝不碰用户数据**。
  *
  * 为什么要清：重装之后数据目录还在（数据永不删除），如果只靠 settings 里的
@@ -245,10 +273,17 @@ const NEW_INSTALL_RESET_KEYS = [
 export function applyVersionReset(
   db: Db,
   version: string,
-  opts: { skipOnboarding?: boolean } = {},
+  opts: { skipOnboarding?: boolean; force?: boolean } = {},
 ): boolean {
   const last = getSettingSafe(db, 'lastRunVersion')
-  if (last === version) return false
+  /*
+   * force：安装器刚跑过（同一个版本号重装也算一次安装）。
+   * 用户原话：「我们电脑因为之前安装了，所以在测试版本重新安装的时候
+   * 也要询问是否保留软件使用数据或者以全新开始」——只比版本号是不够的，
+   * 同一个版本反复装卸也必须再问一次。所以安装器会留一个标记文件，
+   * 见到标记就走重置流程，不管版本号变没变。
+   */
+  if (last === version && !opts.force) return false
   setSettingSafe(db, 'lastRunVersion', version)
   // 测试跑批：只记账，不重置 —— 否则会把套件依赖的主题/小窗状态打乱
   if (opts.skipOnboarding) return false

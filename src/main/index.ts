@@ -4,7 +4,7 @@ import { readdir, stat } from 'node:fs/promises'
 import { appendFileSync, mkdirSync, existsSync } from 'node:fs'
 import os from 'node:os'
 import { appPaths } from './paths'
-import { applyPendingFresh, applyVersionReset, captureLaunchState, markFreshStarted } from './first-run'
+import { applyPendingFresh, applyVersionReset, captureLaunchState, consumeReinstallMarker, markFreshStarted } from './first-run'
 import {
   openDb,
   addBaseline,
@@ -113,6 +113,14 @@ if (freshResult.applied) {
   console.error(`[首次启动] 全新开始失败：${freshResult.error}`)
 }
 
+/**
+ * 安装器刚跑过？读到标记就当一次新装（读一次就删）。
+ *
+ * 必须放在 captureLaunchState **之前**：标记文件本身不该被算成「旧数据」，
+ * 否则一台从没用过的电脑装完第一次启动就会误弹「要不要沿用上次的数据」。
+ */
+const installedJustNow = consumeReinstallMarker(paths)
+
 // 抓一次「启动瞬间是否已有数据」——必须早于 openDb，也必须早于索引器
 captureLaunchState(paths)
 
@@ -133,8 +141,16 @@ if (freshResult.applied) {
  */
 const freshInstall = applyVersionReset(db, app.getVersion(), {
   skipOnboarding: process.env['DS_SKIP_FIRST_RUN'] === '1',
+  // 安装器跑过一次（哪怕版本号没变）也按新装处理
+  force: installedJustNow,
 })
-if (freshInstall) console.log('[首次启动] 版本变化，已恢复默认外观与小窗状态')
+if (freshInstall) {
+  console.log(
+    installedJustNow
+      ? '[首次启动] 检测到刚安装过（安装器标记），已恢复默认外观与小窗状态'
+      : '[首次启动] 版本变化，已恢复默认外观与小窗状态',
+  )
+}
 
 const state: IndexState = {
   phase: 'idle',
@@ -643,11 +659,14 @@ export function createMainWindow(): BrowserWindow {
   win.webContents.once('did-finish-load', () => setTimeout(showOnce, 200))
   setTimeout(showOnce, 4_000)
 
-  // 开发版在标题上留个记号，用户一眼能分清开的是安装版还是开发版
-  if (IS_DEV_BUILD) {
-    win.on('page-title-updated', (e) => e.preventDefault())
-    win.setTitle('桌面工作站（开发版）')
-  }
+  /*
+   * 标题上留个记号，用户一眼能分清开的是哪一个（用户要求「开发版与安装包
+   * 里的测试版要有区分」）：
+   *   · 开发版（npm start / 未打包）→ 桌面工作站（开发版）
+   *   · 安装包装出来的 → 桌面工作站（测试版）——发给用户的必然是测试版
+   */
+  win.on('page-title-updated', (e) => e.preventDefault())
+  win.setTitle(IS_DEV_BUILD ? '桌面工作站（开发版）' : '桌面工作站（测试版）')
 
   // 有托盘时，关掉主界面只是收起（常驻工具的正常行为），退出走托盘菜单
   win.on('close', (e) => {

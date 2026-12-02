@@ -10,7 +10,7 @@
  */
 import { chromium } from 'playwright'
 import { spawn } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const exe = process.env.LOCALAPPDATA + '\\Programs\\DeskStation\\DeskStation.exe'
@@ -165,9 +165,15 @@ async function main() {
   await killAll()
   rmSync(tmpRoot, { recursive: true, force: true })
 
-  // ── A. 升级路径：把用户真实数据复制一份当「上一版留下的数据」
+  // ── A. 升级/重装路径：把用户真实数据复制一份，再模拟「安装器刚跑过」
   check('A 前置：真实数据目录存在', existsSync(realData), realData)
   cpSync(realData, tmpRoot, { recursive: true })
+  /*
+   * 关键：写安装器标记。用户要的是「同一个测试版重装也要问」，
+   * 所以这里模拟的是「版本号没变、但安装器又装了一遍」的场景 ——
+   * 只有标记生效，欢迎框才会出现（单靠版本号比对会漏掉这种情况）。
+   */
+  writeFileSync(join(tmpRoot, 'reinstalled.flag'), 'installed by installer', 'utf8')
 
   launch(tmpRoot)
   let browser = await connect()

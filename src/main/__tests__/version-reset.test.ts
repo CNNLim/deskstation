@@ -1,9 +1,10 @@
 import { describe, it, expect, afterEach } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openDb, getSetting, setSetting } from '../db'
-import { applyVersionReset } from '../first-run'
+import { applyVersionReset, consumeReinstallMarker, reinstallMarkerPath } from '../first-run'
+import type { AppPaths } from '../paths'
 
 const dirs: string[] = []
 
@@ -63,5 +64,33 @@ describe('applyVersionReset：装了新版本就按新机处理', () => {
     expect(getSetting(db, 'tourDone')).toBe('1')
     expect(getSetting(db, 'freshAskedAt')).toBe('2026-01-01')
     expect(getSetting(db, 'lastRunVersion')).toBe('0.1.86')
+  })
+})
+
+describe('安装器标记：同一个版本重装也要再问一次', () => {
+  it('force=true 时即使版本号没变也重置', () => {
+    const db = freshDb()
+    // 先按同一版本正常跑过一次
+    applyVersionReset(db, '0.1.87')
+    setSetting(db, 'theme', 'dark')
+    setSetting(db, 'tourDone', '1')
+
+    // 用户又拿同一个安装包装了一遍 → 安装器写了标记 → force
+    expect(applyVersionReset(db, '0.1.87', { force: true })).toBe(true)
+    expect(getSetting(db, 'theme')).toBe('light')
+    expect(getSetting(db, 'tourDone')).toBeNull()
+  })
+
+  it('标记读一次就删，不会每次启动都弹框', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ds-marker-'))
+    dirs.push(dir)
+    const paths = { dataRoot: dir } as AppPaths
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(reinstallMarkerPath(paths), 'installed by installer', 'utf8')
+
+    expect(existsSync(reinstallMarkerPath(paths))).toBe(true)
+    expect(consumeReinstallMarker(paths)).toBe(true)
+    expect(existsSync(reinstallMarkerPath(paths))).toBe(false)
+    expect(consumeReinstallMarker(paths)).toBe(false)
   })
 })

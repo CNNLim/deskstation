@@ -183,6 +183,25 @@
 !macro customInstall
   DetailPrint "程序文件已写入: $INSTDIR"
   DetailPrint "你的数据目录不受卸载影响，保存在: $PROFILE\DeskStation"
+
+  ;
+  ; 每次安装都留一个记号，下次启动时应用读到就当作「刚装过」：
+  ;   · 外观恢复默认（浅色）、小窗不弹
+  ;   · 重新问一遍「沿用上次的使用习惯，还是像新电脑一样全新开始」
+  ;
+  ; 为什么不能只靠版本号：同一个版本卸载重装、或拿同一个安装包再装一遍，
+  ; 版本号没变，用户就永远看不到那个选择了 —— 而他要的是**每次重装都问**。
+  ;
+  ; 写在数据目录根下、不在 data 里：data 会被「全新开始」整体改名备份，
+  ; 标记跟着走了就丢了。应用读完会立刻删掉，不会重复弹。
+  ;
+  CreateDirectory "$PROFILE\DeskStation"
+  ClearErrors
+  FileOpen $0 "$PROFILE\DeskStation\reinstalled.flag" w
+  IfErrors markDone
+    FileWrite $0 "installed by installer"
+    FileClose $0
+  markDone:
 !macroend
 
 ;

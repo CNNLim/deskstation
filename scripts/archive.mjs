@@ -6,12 +6,12 @@
  *      （git bundle 是**完整仓库快照**：提交历史、所有分支、所有 tag 都在一个文件里，
  *        以后任何时候都能 git clone 回来，比单纯复制源码目录可靠得多）
  *   2 只保留最近 KEEP 个 bundle，避免无限膨胀
- *   3 把 release 里最新的安装包复制到桌面，**固定**文件名「桌面工作站-安装包.exe」
- *      → 用户始终能拿到最新版，而且桌面上永远只有一个、位置不变、不闪
+ *   3 把 release 里最新的安装包复制到桌面，文件名带版本号：「桌面工作站-测试版-<版本>.exe」
+ *      → 看得出迭代到了哪一版，桌面上同时只保留最新这一个
  *
  * 只写这两个位置，绝不碰用户的其他文件：
- *   %USERPROFILE%\DeskStation-backups\        （存档）
- *   桌面\桌面工作站-安装包.exe                 （最新安装包）
+ *   %USERPROFILE%\DeskStation-backups\             （存档）
+ *   桌面\桌面工作站-测试版-<版本>.exe               （发给用户的测试版安装包）
  */
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync } from 'node:fs'
@@ -96,20 +96,21 @@ try {
   /* 清理失败不影响存档本身 */
 }
 
-// ── 3) 桌面上的安装包（**固定文件名，原地覆盖**）──
+// ── 3) 桌面上的安装包（**文件名带版本号，按迭代走**）──
 //
-// 演变史：
-//   0.1.83 之前叫「桌面工作站-安装包-最新.exe」—— 看不出是哪个版本；
-//   0.1.83 ~ 0.1.85 改成「桌面工作站-安装包-<版本>.exe」—— 一眼知道版本，
-//     但每发一版桌面上就**换一个文件**（旧的删、新的建），图标位置乱跳、
-//     有时还残留两个，用户反馈「安装包不能时刻刷新，得连贯平滑」。
-//   现在：固定叫「桌面工作站-安装包.exe」，**内容原地覆盖**，
-//     版本信息在文件属性 → 详细信息里（electron-builder 已写入 ProductVersion）。
-//   同时：内容没变就不动文件（不刷新时间戳，桌面不闪），
-//        写入走「先写 .tmp 再 rename」，避免出现半截文件。
+// 演变史（每一版都是用户一句话逼出来的）：
+//   0.1.83 之前：「桌面工作站-安装包-最新.exe」—— 看不出是哪个版本。
+//   0.1.83~0.1.85：「桌面工作站-安装包-<版本>.exe」—— 一眼知道版本，但删旧建新，
+//     图标位置乱跳、偶尔残留两个，用户说「不能时刻刷新，得连贯平滑」。
+//   0.1.86：改成固定名「桌面工作站-安装包.exe」原地覆盖 —— 平滑了，但看不出迭代。
+//   0.1.87（当前）：用户要求「安装包命名得按版本号来命名，迭代！」+
+//     「给我的安装包必然是给用户的测试版本」，所以定成
+//       桌面工作站-测试版-<版本>.exe
+//     每发一版就是一个新文件；桌面同时只留最新的一个（旧版本名一起清掉），
+//     既不堆积，也能从文件名直接看出这一版是第几版、是测试版。
 const releaseDir = join(ROOT, 'release')
 const desktop = join(homedir(), 'Desktop')
-const targetName = '桌面工作站-安装包.exe'
+const targetName = `桌面工作站-测试版-${version}.exe`
 const target = join(desktop, targetName)
 try {
   const exes = existsSync(releaseDir)
@@ -123,35 +124,38 @@ try {
     let needCopy = true
     try {
       const cur = statSync(target)
-      // 大小一致且不比源文件旧 → 已经是这一版，不碰它
-      needCopy = !(cur.size === exes[0].s && cur.mtimeMs >= exes[0].t)
+      // 同名的这一版已经在了、大小也一样 → 不重复写
+      needCopy = cur.size !== exes[0].s
     } catch {
-      needCopy = true // 桌面上还没有
+      needCopy = true
     }
     if (needCopy) {
       const tmp = `${target}.tmp`
       copyFileSync(src, tmp)
-      renameSync(tmp, target) // 同盘 rename 是原子的：要么旧文件、要么新文件
+      renameSync(tmp, target) // 同盘 rename 是原子的：要么没有、要么是完整文件
       const mb = (statSync(target).size / 1024 / 1024).toFixed(0)
       console.log(`[安装包] ✓ 桌面「${targetName}」（${mb} MB，来自 ${exes[0].n}）`)
     } else {
-      console.log(`[安装包] = 桌面「${targetName}」已是这一版，跳过刷新`)
+      console.log(`[安装包] = 桌面「${targetName}」已存在且内容一致，跳过`)
     }
 
     /*
-     * 清掉历史命名（带版本号 / 带「最新」），它们和固定名不是同一个文件，
-     * 留着就是桌面上两个安装包。只匹配我们自己的命名格式，用户自建的 exe 不碰。
+     * 桌面上只留最新这一版：把历史命名（带版本的、固定名的、带「最新」的）
+     * 统统清掉。只匹配我们自己的命名格式，用户自建的 exe 一律不碰。
      */
     const ownPatterns = [
-      /^桌面工作站-安装包-\d+\.\d+\.\d+\.exe$/i,
+      /^桌面工作站-测试版-[\d.]+\.exe$/i,
+      /^桌面工作站-安装包-[\d.]+\.exe$/i,
       /^桌面工作站-安装包-最新\.exe$/i,
-      /^桌面工作站-安装包\.exe\.tmp$/i,
+      /^桌面工作站-安装包\.exe$/i,
+      /^桌面工作站-.*\.exe\.tmp$/i,
     ]
     for (const n of readdirSync(desktop)) {
+      if (n === targetName) continue
       if (!ownPatterns.some((p) => p.test(n))) continue
       try {
         unlinkSync(join(desktop, n))
-        console.log(`[安装包] 清理旧命名「${n}」`)
+        console.log(`[安装包] 清理旧安装包「${n}」`)
       } catch {
         /* 被占用就下次再说，不影响本次 */
       }
