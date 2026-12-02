@@ -147,8 +147,37 @@
 
 ; 顺序很重要：先备份（箱里东西最全），再复原
 !macro customUnInstall
-  !insertmacro doBackupInboxToDesktop
-  !insertmacro doRestoreFromPlan
+  ;
+  ; 卸载/升级时，「备份收纳箱 + 按计划还原」这两件重活只在**真有东西要处理**时才做。
+  ;
+  ; 出事经过：安装新版本时 NSIS 会先静默跑一遍旧卸载器，而这里原来无条件执行
+  ;   · 把整个收纳箱（可能几 GB）xcopy 到桌面
+  ;   · 再按 restore-plan 逐条搬回去
+  ; 实测表现就是「安装卡住十分钟以上」，用户以为安装器死了。
+  ;
+  ; 现在先探测收纳箱里有没有内容：空就整段跳过（绝大多数升级都是空箱），
+  ; 有内容才做备份 —— 用户文件「卸载不丢」的承诺不打折。
+  ;
+  ; 为什么不判断 --updated 参数：NSIS 里做子串判断需要 StrFunc 的 ${StrStr}，
+  ; 而 ${StrFunc} 放在 .nsh 里编译不过（line 6 报 include error），
+  ; 已验证走不通；用「有没有东西要搬」来判断更稳，也不依赖参数约定。
+  ;
+  StrCpy $R9 "$PROFILE\DeskStation\inbox"
+  IfFileExists "$PROFILE\DeskStation\data\inbox-path.txt" 0 uninstCheck
+    FileOpen $R8 "$PROFILE\DeskStation\data\inbox-path.txt" r
+    FileReadUTF16LE $R8 $R2
+    FileClose $R8
+    StrCmp $R2 "" uninstCheck
+      StrCpy $R9 $R2
+  uninstCheck:
+  IfFileExists "$R9\*.*" 0 uninstNothing
+    DetailPrint "收纳箱里有文件：先备份到桌面，再按还原计划处理"
+    !insertmacro doBackupInboxToDesktop
+    !insertmacro doRestoreFromPlan
+    Goto uninstDone
+  uninstNothing:
+    DetailPrint "收纳箱是空的：跳过备份与还原（数据目录本就不受影响）"
+  uninstDone:
 !macroend
 
 !macro customInstall
@@ -173,10 +202,20 @@
 ;    用户在目录页只要不改路径，装出来就一定是 ...\DeskStation。
 ; ══════════════════════════════════════════════════════════════
 !macro preInit
-  StrCpy $R0 "$INSTDIR" "" -13
-  ${If} $R0 != "\\DeskStation"
-    StrCpy $INSTDIR "$INSTDIR\\DeskStation"
-  ${EndIf}
+  ;
+  ; 【已移除】这里曾经把默认安装目录强制补成「...\DeskStation」：
+  ;     StrCpy $R0 "$INSTDIR" "" -13
+  ;     若 $R0 != "\DeskStation" 则 $INSTDIR 追加一层
+  ;
+  ; 两个问题（都实测踩到）：
+  ;   ① 取最后 13 个字符，而 "\DeskStation" 只有 12 个 —— 比较永远不相等，
+  ;      每次安装都会再追加一层（…\DeskStation\DeskStation）。
+  ;   ② 更关键：这里曾写成双反斜杠 "\\DeskStation"，NSIS 里会被解释成字面 \\，
+  ;      于是拼出的 $INSTDIR 是坏路径 —— 实测 0.1.81 的 /S 静默安装
+  ;      「什么都没装、也没有任何报错」（程序目录与注册表都空空）。
+  ;
+  ; 结论：这个「自动补一层目录」的便利不值得让安装不可靠，直接去掉。
+  ; 默认安装目录本来就在 ...\Programs\DeskStation；自定义路径时用户自己选。
 !macroend
 
 ;
