@@ -1,6 +1,7 @@
 import { BrowserWindow, screen, shell } from 'electron'
 import { join } from 'node:path'
 import { getSetting, setSetting, type Db } from './db'
+import { lockWindowZoom } from './zoom-lock'
 
 /**
  * 桌面小窗（设计 §8.1 / §11.6）+ 文件夹面板
@@ -189,13 +190,33 @@ const programmatic = new Set<string>()
  * 所以按实测耗时自适应 —— 如果一帧要 20ms，就把间隔放宽到 20ms，
  * 而不是硬塞 16ms 造成排队。
  */
+/**
+ * 掐掉这个窗口正在跑的几何动画。
+ *
+ * 被 beginDrag 调用：动画每帧都会 setBounds（含 width/height），
+ * 拖动开始时若还有残余帧，窗口就会在用户手里「自己变大 / 变矮」。
+ */
+function cancelAnimation(win: BrowserWindow): void {
+  const id = String(win.id)
+  const t = animTimers.get(id)
+  if (t) {
+    clearTimeout(t)
+    animTimers.delete(id)
+  }
+  animTargets.delete(id)
+  programmatic.delete(id)
+}
+
 function animateBounds(
   win: BrowserWindow,
   target: Electron.Rectangle,
   ms = 260,
   direction: 'expand' | 'collapse' = 'expand',
+  key = '',
 ): void {
   const id = String(win.id)
+  // 用户正在拖这个窗口：任何几何都不许改（位置和尺寸都归拖动通道管）
+  if (key && isDragActive(key)) return
   /**
    * 如果已经有动画在跑、而且目标完全一样，就不要再打断它。
    *
@@ -276,6 +297,13 @@ function animateBounds(
   }
 
   const step = (): void => {
+    // 跑到一半用户开始拖了：立刻收尾，剩下的帧一条 setBounds 都不许发
+    if (key && isDragActive(key)) {
+      animTimers.delete(id)
+      animTargets.delete(id)
+      programmatic.delete(id)
+      return
+    }
     if (win.isDestroyed()) {
       animTimers.delete(id)
       animTargets.delete(id)
@@ -431,7 +459,7 @@ export function applyDock(key: string): void {
   // 目标比当前大 = 展开（用 easeOutQuint），否则 = 收起（用 easeInOutQuint）
   const cur = w.getBounds()
   const dir: 'expand' | 'collapse' = full * width >= cur.height * cur.width ? 'expand' : 'collapse'
-  animateBounds(w, { x: Math.round(x), y: Math.round(y), width, height: full }, 260, dir)
+  animateBounds(w, { x: Math.round(x), y: Math.round(y), width, height: full }, 260, dir, key)
   if (!w.isVisible()) w.showInactive()
   // 摆放后确认一次置顶状态：实测出现过「设置是置顶、窗口实际没置顶」，会被主界面盖住
   w.setAlwaysOnTop(isPinnedTop(stateCtx.db, key), 'floating')
@@ -822,6 +850,15 @@ export function snapEdge(key: string): { edge: DockEdge } {
 
   const edge: DockEdge =
     min === dTop ? 'top' : min === dBottom ? 'bottom' : min === dLeft ? 'left' : 'right'
+  /**
+   * 吸附前先把**当前**尺寸记成这个面板的尺寸。
+   *
+   * 不记的话 applyDock 会拿存储里的旧宽高重新摆一遍 —— 用户把窗口调小过、
+   * 或者贴靠展开时用的是「上次的高度」，松手瞬间窗口就"变回"另一个大小，
+   * 看起来就是「拖一下它自己缩放了」。吸附只该改位置，不该改尺寸。
+   */
+  setSetting(db, 'miniWidth:' + key, String(clampW(b.width)))
+  setSetting(db, 'miniHeight:' + key, String(clampH(b.height)))
   setSetting(db, 'miniDock:' + key, edge)
   // 吸附即开启自动收起：鼠标离开就缩成一条边
   setSetting(db, 'miniAutoHide:' + key, '1')
@@ -844,6 +881,20 @@ const draggingKeys = new Map<string, number>()
 /** 单次拖动最长可信时间：超过就认为 endDrag 丢了，自动作废 */
 const DRAG_MAX_MS = 10_000
 
+/**
+ * 拖动开始那一刻的窗口尺寸，拖动期间强制沿用它。
+ *
+ * 尺寸本来只该由 setBounds 改，而拖动通道只调 setPosition —— 但还有几条
+ * 「会顺手改尺寸」的路径：贴靠动画 animateBounds、按内容自适应 fitMiniHeight、
+ * 悬停展开 applyDock。它们各自都有 isDragActive 闸门，问题是**已经在跑的
+ * 动画**不受闸门管：拖动开始的瞬间若还有一帧没跑完，它会继续把 width/height
+ * 插值到目标值，用户看到的就是「拖着拖着小窗自己变大」。
+ *
+ * 所以这里做两件事：拖动开始时掐掉在跑的动画，并把尺寸钉死；
+ * 之后每一次移动都核对一遍尺寸，被改了立刻按回去。
+ */
+const dragSize = new Map<string, { width: number; height: number }>()
+
 /** 真正在拖？超时的脏标记顺手清掉 */
 function isDragActive(key: string): boolean {
   const at = draggingKeys.get(key)
@@ -859,10 +910,34 @@ export function beginDrag(key: string): void {
   draggingKeys.set(key, Date.now())
   // 拖动时绝不能再有悬停展开/收起在抢窗口
   stopHoverWatch(key)
+  const w = getMiniWindow(keyOf(key))
+  if (w && !w.isDestroyed()) {
+    const b = w.getBounds()
+    // 钉住尺寸：拖动全程必须是这个宽高
+    dragSize.set(key, { width: b.width, height: b.height })
+    // 掐掉正在跑的贴靠动画，否则它每帧 setBounds 会把刚拖开的位置和尺寸拽回去
+    cancelAnimation(w)
+  }
+}
+
+/**
+ * 拖动移动时核对尺寸：被任何路径改了就按回拖动开始时的大小。
+ *
+ * 只改尺寸、不动位置 —— 位置由渲染进程按鼠标算好传进来。
+ */
+export function enforceDragSize(key: string): void {
+  const lock = dragSize.get(key)
+  if (!lock) return
+  const w = getMiniWindow(keyOf(key))
+  if (!w || w.isDestroyed()) return
+  const b = w.getBounds()
+  if (b.width === lock.width && b.height === lock.height) return
+  w.setBounds({ x: b.x, y: b.y, width: lock.width, height: lock.height })
 }
 
 export function endDrag(key: string): void {
   draggingKeys.delete(key)
+  dragSize.delete(key)
   if (!stateCtx) return
   const db = stateCtx.db
   // 松手后按当前状态重建悬停监视（只有贴边 + 自动收起 + 未钉住 才需要）
@@ -956,7 +1031,8 @@ export function openCategoryPanel(
   void win.loadURL(url)
 
   win.on('resized', () => {
-    if (win.isDestroyed()) return
+    // 拖动期间窗口几何归拖动通道管，别把被动改出来的尺寸记成用户尺寸
+    if (win.isDestroyed() || isDragActive(key)) return
     const b = win.getBounds()
     setSetting(ctx.db, 'miniHeight:' + key, String(clampH(b.height)))
     setSetting(ctx.db, 'miniWidth:' + key, String(clampW(b.width)))
@@ -971,6 +1047,7 @@ export function openCategoryPanel(
     wins.delete(key)
   })
 
+  lockWindowZoom(win)
   wins.set(key, win)
   const showIt = (): void => {
     if (!win.isDestroyed() && !win.isVisible()) win.showInactive()
@@ -1065,7 +1142,8 @@ export function openPanel(ctx: Ctx, folder?: string, file?: string, todo = false
   }
   // 用户拖边缘改过大小：记住尺寸，并停止自动贴合内容
   win.on('resized', () => {
-    if (win.isDestroyed()) return
+    // 拖动期间窗口几何归拖动通道管，别把被动改出来的尺寸记成用户尺寸
+    if (win.isDestroyed() || isDragActive(key)) return
     // 贴顶 + 自动收起时，收起状态的高度只有 10px —— 那不是用户想要的窗口高度，
     // 存下去会导致下次展开也只有 10px，所以跳过高度记录。
     if (isDockTop(ctx.db, key)) {
@@ -1116,6 +1194,7 @@ export function openPanel(ctx: Ctx, folder?: string, file?: string, todo = false
     wins.delete(key)
   })
 
+  lockWindowZoom(win)
   wins.set(key, win)
   /**
    * 页面加载完再补推一次贴靠状态。

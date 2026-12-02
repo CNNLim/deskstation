@@ -24,6 +24,7 @@ import {
   readRules,
 } from './db'
 import { registerIpc, watchNativeTheme, broadcastTheme } from './ipc'
+import { lockWindowZoom } from './zoom-lock'
 import { scanAll, readDirLive } from './scanner'
 import { applyOrganize, undoAllMoves, writeRestorePlan } from './organize'
 import {
@@ -644,6 +645,15 @@ export function createMainWindow(): BrowserWindow {
       plugins: true,
     },
   })
+
+  /**
+   * 关掉 Chromium 自己的缩放通道（触摸板捏合 / Ctrl+滚轮 / Ctrl+加减）。
+   *
+   * 用户反馈「笔记本上长按拖动小窗，小窗会自动缩放变大」——
+   * 小窗只是位置在变，尺寸由主进程 setBounds 控制，不可能自己变大；
+   * 看着变大是整页被捏合放大了。台式机用鼠标永远碰不到这条路径。
+   */
+  lockWindowZoom(win)
 
   /**
    * 兜底显示：正常路径是 ready-to-show 一响就 show()。
