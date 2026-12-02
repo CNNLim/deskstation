@@ -244,4 +244,34 @@
 !macro customInit
   DetailPrint "准备安装桌面工作站…"
   DetailPrint "如果这台电脑上装过旧版本，会先自动清理旧版本（那一段进度条属于卸载程序，属于正常现象）。"
+
+  ;
+  ; 安装目录兜底（0.1.88）。
+  ;
+  ; 用户反馈：自己卸载、再安装，卡在
+  ;   「不能打开要写入的文件: C:\Program Files\1\DeskStation\uninstallerIcon.ico」
+  ;
+  ; 原因链：
+  ;  · 安装器会把装过的目录记进 HKCU\Software\<APP_GUID> 的 InstallLocation，
+  ;    重装时先读回来，直接沿用（升级时保持原位，本来是对的）。
+  ;  · 这台电脑历史上装过「为所有用户」的版本，目录在 Program Files 下
+  ;    （现在 C:\Program Files\DeskStation 还留着一个空目录）；那个路径连同
+  ;    早期安装器「往路径后面追加层级」的 bug 一起被记了下来，于是变成
+  ;    一个又坏又没权限的路径。
+  ;  · 而现在的安装器是 perMachine:false（只装给当前用户，不申请管理员权限），
+  ;    照旧往 Program Files 写卸载图标 → 被系统拒绝，就弹出那个框。
+  ;
+  ; 修法不猜路径对不对，直接实地试写一次：写不进去就退回当前用户默认目录，
+  ; 并把那条坏记忆删掉，免得每次都踩。
+  ClearErrors
+  CreateDirectory "$INSTDIR"
+  FileOpen $9 "$INSTDIR\.write-test" w
+  ${If} ${Errors}
+    StrCpy $INSTDIR "$LOCALAPPDATA\Programs\DeskStation"
+    DeleteRegValue SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" "InstallLocation"
+    DetailPrint "原安装目录不可写，已改回当前用户目录: $INSTDIR"
+  ${Else}
+    FileClose $9
+    Delete "$INSTDIR\.write-test"
+  ${EndIf}
 !macroend
