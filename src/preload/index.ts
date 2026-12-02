@@ -177,6 +177,12 @@ const api = {
       ipcRenderer.on('mini:dockState', h)
       return () => ipcRenderer.removeListener('mini:dockState', h)
     },
+    /** 「钉住」被主进程改了（比如开收纳会自动取消钉住）→ 界面跟上，避免两个勾同时亮 */
+    onPinChanged: (cb: (s: { key: string; pinned: boolean }) => void) => {
+      const h = (_e: unknown, s: { key: string; pinned: boolean }): void => cb(s)
+      ipcRenderer.on('mini:pinChanged', h)
+      return () => ipcRenderer.removeListener('mini:pinChanged', h)
+    },
     setAutoHide: (key: string, on: boolean) => ipcRenderer.invoke('mini:setAutoHide', key, on),
     setExpanded: (key: string, expanded: boolean) =>
       ipcRenderer.invoke('mini:setExpanded', key, expanded),

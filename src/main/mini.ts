@@ -102,8 +102,20 @@ export function isPinOpen(db: Db, key: string): boolean {
 
 export function setPinOpen(db: Db, key: string, on: boolean): void {
   setSetting(db, 'miniPinOpen:' + key, on ? '1' : '0')
-  if (on) expandedState.set(key, true)
+  /**
+   * 语义保持「钉住优先，但收纳开关本身不动」：
+   *   · 钉住时不收起（applyDock / dockStateOf 里 pinned 直接压过 autoHide）
+   *   · 取消钉住后，如果「收纳」还开着，就恢复「鼠标移开自动收起」
+   * 反方向「开收纳 → 自动解除钉住」在 setAutoHide 里（最后一次操作赢）。
+   */
+  if (on) {
+    expandedState.set(key, true)
+    stopHoverWatch(key)
+  }
   applyDock(key)
+  // 界面上的「钉住 / 收纳」勾选跟着变（两边同步，别出现界面和主进程不一致）
+  const w = getMiniWindow(key)
+  if (w && !w.isDestroyed()) w.webContents.send('mini:pinChanged', { key, pinned: on })
 }
 
 /** 这个面板是否「悬停自动展开 / 离开自动收起」 */
@@ -113,6 +125,30 @@ export function isAutoHide(db: Db, key: string): boolean {
 
 /** 当前是否已展开（贴靠 + 自动收起时才需要区分） */
 const expandedState = new Map<string, boolean>()
+
+/**
+ * 「这个面板现在到底该是什么样」的**唯一事实来源**。
+ *
+ * 踩过的坑（用户反馈「待办小窗缩小显示有问题、不靠近屏幕边缘也缩小了、
+ * 鼠标移到那边也展开不了」）：
+ *   主进程认为「钉住 = 永远展开」→ 窗口留在屏幕里、完整高度；
+ *   而渲染进程自己用 `dock && autoHide` 猜展开状态 → 以为该收起，
+ *   于是在窗口**底部**画了一条 10px 细条（离屏幕边缘 142px），内容全不渲染。
+ *   因为钉住时主进程不盯鼠标，这条细条永远展不开 —— 面板彻底点不动。
+ *
+ * 修法：展开/钉住一律由这里算，界面只负责照做，不再自己推导。
+ */
+export function dockStateOf(
+  db: Db,
+  key: string,
+): { dock: boolean; edge: DockEdge; autoHide: boolean; expanded: boolean; pinned: boolean } {
+  const edge = dockEdge(db, key)
+  const autoHide = isAutoHide(db, key)
+  const pinned = isPinOpen(db, key)
+  // 贴靠 + 收纳 才会收；钉住永远展开（钉住优先，但不动收纳开关）；不贴靠永远展开
+  const expanded = edge === 'none' || pinned || !autoHide ? true : (expandedState.get(key) ?? false)
+  return { dock: edge !== 'none', edge, autoHide, expanded, pinned }
+}
 /** 每个面板的悬停监听定时器 */
 const hoverTimers = new Map<string, NodeJS.Timeout>()
 /** 几何过渡的定时器 */
@@ -338,8 +374,9 @@ export function applyDock(key: string): void {
   // 拖动中一律不自动改几何：否则贴边面板一拖就被「悬停展开」顶回存储高度
   if (isDragActive(key)) return
   const area = screen.getPrimaryDisplay().workArea
-  const edge = dockEdge(stateCtx.db, key)
-  const autoHide = isAutoHide(stateCtx.db, key)
+  const st = dockStateOf(stateCtx.db, key)
+  const edge = st.edge
+  const autoHide = st.autoHide
   const full = clampH(
     Number(getSetting(stateCtx.db, 'miniHeight:' + key) ?? getSetting(stateCtx.db, 'miniHeight') ?? 320),
   )
@@ -365,8 +402,9 @@ export function applyDock(key: string): void {
    * 注意这里用的是 miniPinOpen，不是 miniOnTop：
    * 置顶只影响层级，默认就是开的，不能拿来当「钉住」用。
    */
-  const pinned = isPinOpen(stateCtx.db, key)
-  const expanded = pinned ? true : autoHide ? (expandedState.get(key) ?? false) : true
+  const pinned = st.pinned
+  // 展开判定已经收敛到 dockStateOf，界面不再自己猜（见那里的注释）
+  const expanded = st.expanded
   expandedState.set(key, expanded)
 
   // 沿边方向保留用户自己的位置（只是夹回工作区内），不强行居中
@@ -409,11 +447,14 @@ export function applyDock(key: string): void {
 function notifyDockState(key: string): void {
   const w = getMiniWindow(key)
   if (!w || w.isDestroyed() || !stateCtx) return
-  const edge = dockEdge(stateCtx.db, key)
-  const autoHide = isAutoHide(stateCtx.db, key)
-  const expanded = expandedState.get(key) ?? true
+  const st = dockStateOf(stateCtx.db, key)
   try {
-    w.webContents.send('mini:dockState', { edge, autoHide, expanded, pinned: isPinOpen(stateCtx.db, key) })
+    w.webContents.send('mini:dockState', {
+      edge: st.edge,
+      autoHide: st.autoHide,
+      expanded: st.expanded,
+      pinned: st.pinned,
+    })
   } catch {
     /* 页面还没加载好，忽略 */
   }
@@ -428,7 +469,16 @@ function notifyDockState(key: string): void {
  * 现在由主进程按固定节拍读光标位置，进/出都有明确的滞回，绝不抖。
  */
 function startHoverWatch(key: string): void {
-  if (hoverTimers.has(key)) return
+  /**
+   * 先拆掉旧监听再建新的。
+   *
+   * 踩过的坑：监听把「贴在哪条边」在启动时捕获成 edge0，而 startHoverWatch 原来
+   * 一看到已有定时器就直接 return —— 于是用户在菜单里把「顶部」换成「底部/左侧/右侧」后，
+   * 鼠标判定还在按**旧边**那条细条算，表现为「换了个边以后鼠标移过去再也展不开」。
+   * 现在每次都重建：设置一变（setDockEdge / setAutoHide / setPinOpen 都会走 applyDock），
+   * 监听就跟着换成最新状态。
+   */
+  stopHoverWatch(key)
   /**
    * 设置只在启动监听时读一次。
    *
@@ -561,6 +611,8 @@ export function setDockTop(db: Db, key: string, on: boolean): void {
 
 /** 设置/取消自动收起（只有贴靠时有意义） */
 export function setAutoHide(db: Db, key: string, on: boolean): void {
+  // 没有贴靠就没有「鼠标离开收起」这回事，直接忽略，避免留下矛盾状态
+  if (on && dockEdge(db, key) === 'none') return
   setSetting(db, 'miniAutoHide:' + key, on ? '1' : '0')
   if (on) {
     // 收纳和钉住互斥：开收纳就解除钉住（否则永远不会收起，用户会以为坏了）
@@ -1065,6 +1117,17 @@ export function openPanel(ctx: Ctx, folder?: string, file?: string, todo = false
   })
 
   wins.set(key, win)
+  /**
+   * 页面加载完再补推一次贴靠状态。
+   *
+   * openPanel 里的 applyDock 发生在 loadURL 之后、页面还没跑起来的时候，
+   * 那一次 send 会丢掉 —— 界面只能靠猜（这正是「缩成一条又展不开」的入口）。
+   * 这里在页面真正就绪后补一次，保证界面拿到的是主进程的事实。
+   */
+  win.webContents.once('did-finish-load', () => {
+    if (win.isDestroyed()) return
+    notifyDockState(key)
+  })
   // 按「贴顶 / 自动收起」设置摆好几何；没有这些设置就保持原来的浮动位置
   try {
     applyDock(key)

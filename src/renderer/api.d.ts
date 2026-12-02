@@ -258,10 +258,18 @@ export type Api = {
     unpinMany: (files: string[]) => Promise<{ closed: number }>
     unpinFile: (file: string) => Promise<{ ok: boolean }>
     files: () => Promise<string[]>
-    dock: (key?: string) => Promise<{ dock: boolean; edge: string; autoHide: boolean }>
+    dock: (key?: string) => Promise<{
+      dock: boolean
+      edge: string
+      autoHide: boolean
+      /** 主进程算好的展开状态：界面照做，不要自己推导 */
+      expanded: boolean
+      pinned: boolean
+    }>
     setDock: (key: string, on: boolean) => Promise<boolean>
     setDockEdge: (key: string, edge: 'top' | 'bottom' | 'left' | 'right' | 'none') => Promise<boolean>
     onDockState: (cb: (s: { edge: string; autoHide: boolean; expanded: boolean; pinned?: boolean }) => void) => () => void
+    onPinChanged: (cb: (s: { key: string; pinned: boolean }) => void) => () => void
     setAutoHide: (key: string, on: boolean) => Promise<boolean>
     setExpanded: (key: string, expanded: boolean) => Promise<boolean>
     show: (key?: string) => Promise<{ ok: boolean }>

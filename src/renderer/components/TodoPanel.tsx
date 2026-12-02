@@ -91,9 +91,14 @@ export default function TodoPanel({
     return () => window.clearInterval(t)
   }, [load])
 
-  // 读「钉住」的真实状态
+  // 读「钉住」的真实状态；主进程改过（开收纳会自动取消钉住）也要跟上
   useEffect(() => {
     void window.api.mini.pinOpen(panelKey).then((v) => setPinned(!!v))
+    const off = window.api.mini.onPinChanged((p) => {
+      if (p && typeof p.key === 'string' && p.key !== panelKey) return
+      setPinned(!!p?.pinned)
+    })
+    return off
   }, [panelKey])
 
   // 内容一变就报高度：待办面板是常驻小窗，条数会增减，

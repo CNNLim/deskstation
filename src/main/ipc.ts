@@ -15,7 +15,7 @@ import { listShellIcons, setShellIconVisible, clsidFromPath } from './shell-icon
 import { detectFirstRun, requestFresh, markKeptLegacy, collectStats } from './first-run'
 import { getIcons, forgetIconsIn } from './icons'
 import { listTodos, addTodo, setTodoDone, setTodoPriority, setTodoText, removeTodo, todoEnabled, setTodoEnabled } from './todo'
-import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop, pinFile, unpinFile, pinnedFiles, isDockTop, isAutoHide, setDockTop, setAutoHide, setExpanded, openTodoPanel, dockEdge, setDockEdge, isPinOpen, setPinOpen, userMoved, resizePanel, pinFiles, unpinFiles, snapEdge, openCategoryPanel, beginDrag, endDrag } from './mini'
+import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop, pinFile, unpinFile, pinnedFiles, isDockTop, isAutoHide, setDockTop, setAutoHide, setExpanded, openTodoPanel, dockEdge, setDockEdge, isPinOpen, setPinOpen, userMoved, resizePanel, pinFiles, unpinFiles, snapEdge, openCategoryPanel, beginDrag, endDrag, dockStateOf } from './mini'
 import { trayInfo } from './tray'
 import { readPreview } from './preview'
 import { readDirLive } from './scanner'
@@ -1033,6 +1033,11 @@ export function registerIpc(ctx: Ctx): void {
     const todayMoved = countMovesToday(db)
     // 用户手动调过大小就不再自动贴合内容
     const userSized = getSetting(db, `miniUserSized:${k.toLowerCase()}`) === '1'
+    /**
+     * 待办面板的 key 就是 'todo'（固定值，不是路径）。
+     * 不单独处理的话会掉进下面的「文件夹面板」分支，去 existsSync('todo') 找一个不存在的目录。
+     */
+    if (k === 'todo') return { mode: 'todo', todayMoved, userSized }
     if (k) {
       // 文件夹面板：只给这个文件夹的内容，图标一并带回，避免面板里图标一块块补
       const files = existsSync(k) ? await readDirLive(k) : []
@@ -1221,8 +1226,9 @@ export function registerIpc(ctx: Ctx): void {
   /** 贴顶 / 自动收起 */
   ipcMain.handle('mini:dock', (_e, key: unknown) => {
     const k = typeof key === 'string' ? key : ''
-    const edge = dockEdge(db, k)
-    return { dock: edge !== 'none', edge, autoHide: isAutoHide(db, k) }
+    // 一次性给全：edge / 收纳 / **展开** / 钉住。
+    // 界面以前只拿前三个，然后自己推导展开状态 —— 和主进程不一致就会「缩成一条还展不开」。
+    return dockStateOf(db, k)
   })
   /** 贴靠到任意一条边（top/bottom/left/right/none） */
   ipcMain.handle('mini:setDockEdge', (_e, key: unknown, edge: unknown) => {

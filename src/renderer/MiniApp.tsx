@@ -221,12 +221,23 @@ export default function Mini(): JSX.Element {
 
   // 读贴顶 / 自动收起设置
   useEffect(() => {
+    /**
+     * **展开状态必须听主进程的。**
+     *
+     * 之前这里是自己推导：`setExpanded(!(edge !== 'none' && autoHide))`，
+     * 完全没考虑「钉住」。而主进程的规则是「钉住 = 永远展开」——
+     * 于是两边打架：窗口明明完整地留在屏幕里，界面却只画一条 10px 细条，
+     * 而且因为钉住时主进程不盯鼠标，这条细条永远展不开（用户报的那个 bug）。
+     *
+     * 现在 mini.dock() 直接返回主进程算好的 expanded / pinned，照着用就行。
+     */
     void window.api.mini.dock(key).then((d) => {
       const e = (d?.edge ?? 'none') as 'none' | 'top' | 'bottom' | 'left' | 'right'
       setEdge(e)
       setDock(e !== 'none')
       setAutoHide(!!d?.autoHide)
-      setExpanded(!(e !== 'none' && d?.autoHide))
+      setExpanded(typeof d?.expanded === 'boolean' ? d.expanded : true)
+      if (typeof d?.pinned === 'boolean') setPinOpen(d.pinned)
     })
     void window.api.mini.pinOpen(key).then((v) => setPinOpen(!!v))
     // 展开/收起由**主进程**按光标位置判定后推过来。
@@ -244,7 +255,16 @@ export default function Mini(): JSX.Element {
       }
       if (typeof s?.pinned === 'boolean') setPinOpen(s.pinned)
     })
-    return off
+    // 「钉住 / 收纳」是互斥的：主进程改了哪个都要让界面跟上，否则菜单会同时打两个勾
+    const offPin = window.api.mini.onPinChanged((p) => {
+      if (p?.key !== undefined && p.key !== key) return
+      setPinOpen(!!p?.pinned)
+      if (p?.pinned) setAutoHide(false)
+    })
+    return () => {
+      off()
+      offPin()
+    }
   }, [key])
 
   // 文件小窗：读出这个文件的名称/图标
@@ -806,11 +826,15 @@ export default function Mini(): JSX.Element {
    * 窗口只有 10px 高，这里画一条贴顶细条，鼠标移上去就展开。
    * 用 onMouseEnter 通知主进程把窗口变高（窗口一变高，下面完整界面就出来了）。
    */
-  if (dock && autoHide && !expanded) {
+  if (dock && autoHide && !expanded && !pinOpen) {
     /**
      * 收起态：窗口已经被主进程挪到屏幕外，只露出靠边的一条。
      * 这里只负责把那条画出来（位置跟着 edge 走），**不监听鼠标**——
      * 展开与否完全由主进程按光标位置判定，避免来回抖动。
+     *
+     * 条件里必须带 `!pinOpen`：钉住时主进程不会收起，界面如果还画这条，
+     * 就会在**窗口内部**（离屏幕边缘一截的地方）出现一条假的收起条，
+     * 而真正的面板内容根本没渲染 —— 用户看到的就是「缩小了、鼠标移过去还展不开」。
      */
     const vertical = edge === 'left' || edge === 'right'
     return (
