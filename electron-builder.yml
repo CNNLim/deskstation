@@ -17,6 +17,14 @@ files:
 asar: true
 npmRebuild: false
 
+# 安装包体积：LZMA 最高压缩（打包慢十几秒，安装包小一截）
+compression: maximum
+# 只保留中英两种 Chromium 语言包。默认会塞 50 多个语言包，
+# 光 locales 目录就 49MB，而我们只用中文界面 + 英文兜底。
+electronLanguages:
+  - zh-CN
+  - en-US
+
 # Office 预览用的 PowerShell 转换脚本必须放在 asar 外面（无法从 asar 里执行），
 # 装到 resources/scripts/ 下，运行时代码按这个相对位置找
 extraResources:

@@ -12,6 +12,10 @@ PRAGMA synchronous = NORMAL;
 PRAGMA cache_size = -64000;
 PRAGMA mmap_size = 268435456;
 PRAGMA temp_store = MEMORY;
+-- WAL 自动检查点调大：默认每 1000 页（约 4MB）就 checkpoint 一次，
+-- 大批量索引时会产生大量细碎写盘；2000 页能明显减少写盘次数，
+-- 崩溃安全性不变（WAL 里的记录照样在事务提交时落盘）。
+PRAGMA wal_autocheckpoint = 2000;
 
 CREATE TABLE IF NOT EXISTS files (
   id      INTEGER PRIMARY KEY,
