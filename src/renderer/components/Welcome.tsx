@@ -87,14 +87,9 @@ function Option(props: {
   )
 }
 
-export default function Welcome({
-  info,
-  onClose,
-  onStartTour,
-}: {
+export default function Welcome({ info, onClose }: {
   info: FirstRunInfo
   onClose: () => void
-  onStartTour: () => void
 }): JSX.Element {
   const [busy, setBusy] = useState<'' | 'keep' | 'fresh'>('')
   const [err, setErr] = useState('')
@@ -104,8 +99,12 @@ export default function Welcome({
     setErr('')
     try {
       await window.api.app.keepLegacy()
+      /*
+       * 沿用旧数据 = 这台机器他熟，直接进主界面，不要再播一遍新手引导。
+       * 用户原话：「我点了保护数据就不用显示新手数据了」。
+       * 想重看：设置 → 关于与致谢 → 重看新手引导。
+       */
       onClose()
-      onStartTour()
     } catch (e) {
       setErr(String(e))
       setBusy('')

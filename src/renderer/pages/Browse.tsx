@@ -365,6 +365,25 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
   const isDesktop = !!paths && parent === paths.desktop
   const isInbox = !!paths && parent === paths.inbox
 
+  /**
+   * 被「收纳」掉的桌面系统图标。
+   *
+   * 此电脑 / 回收站 / 网络 / 控制面板不是文件，是 Explorer 按注册表渲染的命名空间对象，
+   * 收纳它们等于把它们从桌面隐藏 —— 所以在收纳箱目录里翻不到，
+   * 用户会以为东西丢了。这里把「已隐藏、还没还原」的列出来，给一条恢复入口。
+   */
+  const [hiddenShell, setHiddenShell] = useState<{ path: string; name: string }[]>([])
+  useEffect(() => {
+    if (!isInbox) {
+      setHiddenShell([])
+      return
+    }
+    void window.api.organize
+      .hiddenShell()
+      .then((r) => setHiddenShell(r))
+      .catch(() => setHiddenShell([]))
+  }, [isInbox, parent])
+
   // 收纳箱按文档类型分组：PDF / Word / Excel / PPT / 图片 / 压缩包 / 其他
   // 三种视图都要分类：以前图标视图被排除在外，一换图标分类就没了
   const rawGroups = isInbox && !query.trim() ? groupByCategory(shown) : []
@@ -895,10 +914,18 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                   setFolderBusy(true)
                   try {
                     const r = await window.api.loc.organize('desktop')
+                    const nBlocked = (r as { blocked?: number }).blocked ?? 0
+                    const why = ((r as { reasons?: { reason: string; hint: string }[] }).reasons ?? [])[0]
                     onToast(
                       r.moved > 0
-                        ? `已把 ${r.moved} 个收进收纳箱（可一键撤销）`
-                        : '没有可收纳的文件',
+                        ? `已把 ${r.moved} 个收进收纳箱（可一键撤销）${
+                            nBlocked + r.failed > 0
+                              ? `，${nBlocked + r.failed} 个没搬${why ? `（${why.reason}）` : ''}`
+                              : ''
+                          }`
+                        : nBlocked + r.failed > 0
+                          ? `${nBlocked + r.failed} 个没能搬走${why ? `：${why.reason}，${why.hint}` : ''}`
+                          : '没有可收纳的文件',
                     )
                     await refresh()
                   } finally {
@@ -919,6 +946,46 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
             {items.length} 项
           </span>
         </div>
+
+        {isInbox && hiddenShell.length > 0 ? (
+          <div
+            style={{
+              margin: '0 8px 6px',
+              padding: '7px 10px',
+              borderRadius: 10,
+              border: '1px solid var(--line)',
+              background: 'var(--surface-2)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              flexWrap: 'wrap',
+              fontSize: 12,
+            }}
+          >
+            <span style={{ color: 'var(--text-2)' }}>
+              桌面上这些系统图标被收起来了（它们不是文件，不在这个文件夹里）：
+            </span>
+            {hiddenShell.map((s) => (
+              <button
+                key={s.path}
+                className="btn btn--sm"
+                title="恢复显示到桌面"
+                onClick={() => {
+                  void window.api.organize.showShell(s.path).then((r) => {
+                    if (r.ok) {
+                      setHiddenShell((prev) => prev.filter((x) => x.path !== s.path))
+                      onToast(`${s.name} 已恢复到桌面`)
+                    } else {
+                      onToast(r.error ?? '恢复失败')
+                    }
+                  })
+                }}
+              >
+                {s.name} · 恢复
+              </button>
+            ))}
+          </div>
+        ) : null}
 
         {/* 引导第 4 步指这里：必须挂在常驻容器上。挂到每一行的话，
             文件夹为空时（新装第一次打开，桌面可能没东西）就找不到目标，

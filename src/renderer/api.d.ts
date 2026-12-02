@@ -70,9 +70,15 @@ export type Api = {
       moved: number
       failed: number
       skipped: number
+      blocked?: number
+      reasons?: { reason: string; hint: string; count: number }[]
       details: { path: string; ok: boolean; dst?: string; error?: string }[]
     }>
     list: () => Promise<MoveRecord[]>
+    /** 已被收纳（= 从桌面隐藏）的系统图标：它们不是文件，不在收纳箱目录里 */
+    hiddenShell: () => Promise<{ path: string; name: string }[]>
+    /** 把某个系统图标恢复显示到桌面 */
+    showShell: (path: string) => Promise<{ ok: boolean; error?: string }>
     undo: (id: number) => Promise<{ ok: boolean; error?: string }>
     restoreByPath: (path: string) => Promise<{
       ok: boolean
@@ -89,6 +95,8 @@ export type Api = {
       moved: number
       failed: number
       skipped: number
+      blocked?: number
+      reasons?: { reason: string; hint: string; count: number }[]
       details: { path: string; ok: boolean; dst?: string; error?: string }[]
     }>
     getRules: () => Promise<{
@@ -159,6 +167,8 @@ export type Api = {
       moved: number
       failed: number
       skipped: number
+      blocked?: number
+      reasons?: { reason: string; hint: string; count: number }[]
       details: { path: string; ok: boolean; dst?: string; error?: string }[]
     }>
   }

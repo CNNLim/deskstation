@@ -17,6 +17,32 @@ const HASH_LIMIT = 64 * 1024 * 1024 // 超过 64MB 不算哈希，避免拖慢
 /** 本程序自己的文件名片段：无论规则怎么配都不收纳，否则用户会把自己装的东西收进箱里 */
 const SELF_HINTS = ['桌面工作站', 'deskstation']
 
+/**
+ * 系统目录黑名单：绝对不收纳。
+ *
+ * 为什么不能只靠 detectHidden：那个探测走 PowerShell，超时/失败就返回空数组
+ * （见 hidden.ts 的注释），一旦失灵，盘符根目录上的 $RECYCLE.BIN、
+ * System Volume Information 会变成「可整理」候选，被整包搬走。
+ * 安全边界不能建在一个会静默失败的外部进程上。
+ */
+const PROTECTED_NAMES = new Set(
+  [
+    '$RECYCLE.BIN',
+    'System Volume Information',
+    'pagefile.sys',
+    'hiberfil.sys',
+    'swapfile.sys',
+    'Config.Msi',
+    'Recovery',
+    'Windows',
+    'ProgramData',
+    'Program Files',
+    'Program Files (x86)',
+    'PerfLogs',
+    'System32',
+  ].map((s) => s.toUpperCase()),
+)
+
 async function sha256Of(path: string, size: number): Promise<string> {
   if (size > HASH_LIMIT) return ''
   try {
@@ -67,6 +93,8 @@ export async function listCandidates(
     const full = join(dir, e.name)
     // 隐藏 / 系统文件一律不列、不搬
     if (hidden.has(full.toLowerCase()) || isHiddenPath(db, full)) continue
+    // 系统目录：黑名单直接挡掉，不依赖上面那个会静默失败的外部探测
+    if (PROTECTED_NAMES.has(e.name.toUpperCase())) continue
     let size = 0
     let mtime = 0
     try {
@@ -126,7 +154,103 @@ export type ApplyResult = {
   moved: number
   failed: number
   skipped: number
+  /** 因为「程序正在用它 / 没有权限」而没能搬的。不算错误，关掉程序再整理就能搬走 */
+  blocked?: number
+  /** 这一批到上限了，还剩多少个没搬（提示用户再点一次） */
+  deferred?: number
+  /** 失败/被挡的原因分组，给界面直接显示，别再只报一个数字 */
+  reasons?: { reason: string; hint: string; count: number }[]
   details: { path: string; ok: boolean; dst?: string; error?: string }[]
+}
+
+/** 长路径加 \\?\ 前缀：不加的话 Windows 上超过 260 字符的路径必然失败 */
+function longPath(p: string): string {
+  if (process.platform !== 'win32') return p
+  if (p.startsWith('\\\\?\\')) return p
+  const abs = path.resolve(p)
+  return abs.length > 240 ? '\\\\?\\' + abs : p
+}
+
+/**
+ * 把底层错误翻译成用户能看懂的一句话。
+ *
+ * 为什么必须有：装在别人电脑上，桌面往往有几百个东西，
+ * 其中一些正被程序占用（微信、Office、正在下载的安装包），
+ * 以前一律算「失败」，用户只看到一个失败数字，既不知道是哪个文件，
+ * 也不知道其实关掉程序就能搬。
+ */
+function explainError(err: unknown): { reason: string; hint: string; blocked: boolean } {
+  const e = err as NodeJS.ErrnoException
+  const code = e?.code ?? ''
+  const msg = String(e?.message ?? e)
+  if (code === 'EBUSY' || code === 'ETXTBSY' || /being used by another process|另一个程序正在使用/i.test(msg)) {
+    return { reason: '正在被使用', hint: '关掉对应的程序后重新整理即可', blocked: true }
+  }
+  if (code === 'EACCES' || code === 'EPERM') {
+    return { reason: '没有权限', hint: '这个位置受系统保护，或需要管理员权限', blocked: true }
+  }
+  if (code === 'ENAMETOOLONG') {
+    return { reason: '路径太长', hint: '文件所在的目录层级过深，挪到更浅的位置再试', blocked: false }
+  }
+  if (code === 'ENOENT') {
+    return { reason: '文件已不在原处', hint: '可能刚被别的程序移动或删除', blocked: false }
+  }
+  if (code === 'ENOSPC') {
+    return { reason: '磁盘空间不足', hint: '清理一些空间后再整理', blocked: false }
+  }
+  if (code === 'EEXIST') {
+    return { reason: '目标位置重名', hint: '收纳箱里已有同名文件且重命名失败', blocked: false }
+  }
+  return { reason: '未知原因', hint: msg.slice(0, 80), blocked: false }
+}
+
+/** 记录一条「没搬成」，同时累加到分组统计里 */
+function noteFailure(res: ApplyResult, p: string, err: unknown): void {
+  const info = explainError(err)
+  if (info.blocked) res.blocked = (res.blocked ?? 0) + 1
+  else res.failed++
+  res.details.push({ path: p, ok: false, error: `${info.reason}：${info.hint}` })
+  const list = (res.reasons ??= [])
+  const hit = list.find((x) => x.reason === info.reason)
+  if (hit) hit.count++
+  else list.push({ reason: info.reason, hint: info.hint, count: 1 })
+}
+
+/**
+ * 把一项从 a 挪到 b。目录和文件分开处理。
+ *
+ * 为什么不能只用 copyFile 兜底：copyFile 作用在目录上会直接 EISDIR，
+ * 所以「跨盘的文件夹」在旧实现里 100% 失败——这正是别人电脑上
+ * 一整理就一片失败的主因（桌面上的文件夹通常不少）。
+ */
+async function movePath(src: string, dst: string, isDir: boolean): Promise<void> {
+  const s = longPath(src)
+  const d = longPath(dst)
+  try {
+    await rename(s, d)
+    return
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code
+    // 只有跨卷（EXDEV）才值得改用复制；占用/权限再复制也是白搭，直接抛出
+    if (code !== 'EXDEV' && code !== 'EPERM' && code !== 'EACCES') throw e
+    if (isDir) {
+      await cp(s, d, { recursive: true, force: true, errorOnExist: false })
+      await rm(s, { recursive: true, force: true })
+    } else {
+      await copyFile(s, d)
+      await unlink(s)
+    }
+  }
+}
+
+/** 回滚：复制到一半/删除原文件失败时，别把半截副本留在收纳箱里 */
+async function rollback(dst: string, isDir: boolean): Promise<void> {
+  try {
+    if (isDir) await rm(longPath(dst), { recursive: true, force: true })
+    else await unlink(longPath(dst))
+  } catch {
+    /* ignore */
+  }
 }
 
 /**
@@ -153,6 +277,14 @@ export async function applyOrganizeTo(
     scope?: string
     /** 是否在目标里再按类别分子夹（收纳位置用；桌面沿用平铺，保持原样） */
     categorize?: boolean
+    /**
+     * 一次最多搬多少（默认 500）。
+     *
+     * 用户会点「全选」搬几千个。跨卷时每个文件都要复制，
+     * 界面几十秒没反应，用户会以为卡死并强杀进程，留下「收纳箱一份、原位一份」的孤儿。
+     * 与其这样，不如先搬一批、明说还剩多少、让他再点一次。
+     */
+    maxItems?: number
     /**
      * 这一次整理是不是**用户主动发起的**。
      *
@@ -184,6 +316,8 @@ export async function applyOrganizeTo(
   const now = Date.now()
 
   const res: ApplyResult = { moved: 0, failed: 0, skipped: 0, details: [] }
+  const maxItems = opts.maxItems ?? 500
+  let moving = 0
 
   for (const c of candidates) {
     if (allow && !allow.has(c.path.toLowerCase())) {
@@ -204,6 +338,11 @@ export async function applyOrganizeTo(
       res.skipped++
       continue
     }
+    // 一次搬不完就留到下一次，不要闷头搬几千个
+    if (moving >= maxItems) {
+      res.deferred = (res.deferred ?? 0) + 1
+      continue
+    }
 
     // 目标目录：收纳箱根目录（可选按类别分子夹），或同目录下按类别建的子文件夹
     let targetDir = inboxDir
@@ -218,47 +357,56 @@ export async function applyOrganizeTo(
     }
 
     const dst = await freeName(targetDir, c.name)
-    const before = await sha256Of(c.path, c.size)
-    let movedOk = false
+    // 目标落在它自己内部（例如把收纳箱设成桌面的子文件夹，再搬桌面上的文件夹）：
+    // 这种组合 rename 会返回 EINVAL，旧实现会报「未知原因」，这里直接跳过
+    if (dst.toLowerCase().startsWith(c.path.toLowerCase() + '\\')) {
+      res.skipped++
+      continue
+    }
+    // 目录不做哈希（逐字节读整棵树太慢），只对文件校验
+    const before = c.isDir ? '' : await sha256Of(c.path, c.size)
     try {
-      await rename(c.path, dst)
-      movedOk = true
-    } catch {
-      // 跨卷或占用：退化为复制+删除
-      try {
-        await copyFile(c.path, dst)
-        await unlink(c.path)
-        movedOk = true
-      } catch (err) {
-        // 回滚：复制成功但删除失败时，清理目标副本
-        try {
-          await lstat(dst)
-          await unlink(dst)
-        } catch {
-          /* ignore */
-        }
-        res.failed++
-        res.details.push({ path: c.path, ok: false, error: String(err) })
-        continue
-      }
+      await movePath(c.path, dst, c.isDir)
+    } catch (err) {
+      await rollback(dst, c.isDir)
+      noteFailure(res, c.path, err)
+      continue
     }
 
-    if (movedOk && before) {
+    if (before) {
       const after = await sha256Of(dst, c.size)
       if (after && after !== before) {
         // 哈希不一致：搬回原处并报错
         try {
-          await rename(dst, c.path)
+          await rename(longPath(dst), longPath(c.path))
         } catch {
           /* ignore */
         }
         res.failed++
-        res.details.push({ path: c.path, ok: false, error: '哈希校验失败，已回滚' })
+        res.details.push({ path: c.path, ok: false, error: '内容校验没通过，已放回原处' })
         continue
       }
     }
 
-    insertMove(db, { src: c.path, dst, name: c.name, size: c.size, sha256: before, scope: opts.scope })
+    try {
+      insertMove(db, { src: c.path, dst, name: c.name, size: c.size, sha256: before, scope: opts.scope })
+    } catch (err) {
+      /*
+       * 记账失败就不能算搬成功。
+       *
+       * 旧实现把 insertMove 放在 try 外面：文件已经进收纳箱，写库却抛错，
+       * 循环随之中断 —— 文件搬走了但没有还原凭据，「一键还原」永远找不回来。
+       * 宁可当场搬回去，也不要留下这种无声的丢失。
+       */
+      try {
+        await movePath(dst, c.path, c.isDir)
+      } catch {
+        /* 搬不回去也没别的办法，至少下面的提示要如实说 */
+      }
+      noteFailure(res, c.path, err)
+      continue
+    }
+    moving++
     res.moved++
     res.details.push({ path: c.path, ok: true, dst })
   }

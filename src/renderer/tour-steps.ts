@@ -19,7 +19,7 @@ export const TOUR_STEPS: TourStep[] = [
   {
     target: 'search',
     title: '想找东西，直接搜',
-    body: '打三个字以上就开始搜，会把整台电脑里索引过的文件都翻一遍。支持文件名和路径，比在资源管理器里一层层点快得多。',
+    body: '打三个字以上就开始搜。默认只在桌面、下载、文档、图片这些常用位置里找（想找更多，去「设置 → 索引」加范围）。支持文件名和路径，比在资源管理器里一层层点快得多。',
   },
   {
     target: 'sidebar',
@@ -61,7 +61,7 @@ export const TOUR_STEPS: TourStep[] = [
   {
     target: 'nav',
     title: '设置里还能改这些',
-    body: '外观、面板、索引、收纳规则、存储位置都在「设置」。不放心随时可以点右上角「?」重新看这个引导。',
+    body: '外观、面板、索引、收纳规则、存储位置都在「设置」。想重看这段引导：设置 → 关于与致谢 → 重看新手引导。',
     before: () => {
       const b = Array.from(document.querySelectorAll('button')).find(
         (x) => (x.textContent ?? '').trim() === '设置',

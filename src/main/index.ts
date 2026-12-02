@@ -143,6 +143,7 @@ const freshInstall = applyVersionReset(db, app.getVersion(), {
   skipOnboarding: process.env['DS_SKIP_FIRST_RUN'] === '1',
   // 安装器跑过一次（哪怕版本号没变）也按新装处理
   force: installedJustNow,
+  paths,
 })
 if (freshInstall) {
   console.log(

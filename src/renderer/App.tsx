@@ -21,7 +21,7 @@ export default function App(): JSX.Element {
    * 首启 / 重装检测 + 新手引导。
    *
    * 重装后如果发现旧数据，先问用户「继续用还是全新开始」（数据一条不删）；
-   * 全新安装则直接跑一次新手引导。用户也可以点右上角「?」重看。
+   * 全新安装则直接跑一次新手引导。用户也可以从「设置 → 关于与致谢 → 重看新手引导」重看。
    */
   const [firstRun, setFirstRun] = useState<FirstRunInfo | null>(null)
   const [tourOn, setTourOn] = useState(false)
@@ -208,16 +208,7 @@ export default function App(): JSX.Element {
       </main>
 
       {node}
-      {firstRun && (
-        <Welcome
-          info={firstRun}
-          onClose={() => setFirstRun(null)}
-          onStartTour={() => {
-            setFirstRun(null)
-            setTourOn(true)
-          }}
-        />
-      )}
+      {firstRun && <Welcome info={firstRun} onClose={() => setFirstRun(null)} />}
       {tourOn && <Tour steps={TOUR_STEPS} onDone={finishTour} />}
     </div>
   )

@@ -9,7 +9,7 @@ import { stat, cp, mkdir, readdir, rmdir } from 'node:fs/promises'
 import type { Db } from './db'
 import {
   insertMove,
-  getSetting, setSetting, listMoves, countFiles, countDirs, ftsCount, upsertFiles, removeMissingIn, clearIndex, markHidden, isHiddenPath, recentFiles, listDir, countMovesToday, readRules, writeRules, } from './db'
+  getSetting, setSetting, listMoves, countFiles, countDirs, ftsCount, upsertFiles, removeMissingIn, clearIndex, markHidden, isHiddenPath, recentFiles, listDir, countMovesToday, readRules, writeRules, markMoveUndone, } from './db'
 import { detectHidden, forgetHidden } from './hidden'
 import { listShellIcons, setShellIconVisible, clsidFromPath } from './shell-icons'
 import { detectFirstRun, requestFresh, markKeptLegacy, collectStats } from './first-run'
@@ -950,8 +950,36 @@ export function registerIpc(ctx: Ctx): void {
     return r
   })
 
-  ipcMain.handle('organize:list', async () => {
-    // 先对账：收纳箱里已经没有的文件，标记为已还原，界面就不会再提示要还原
+  /**
+   * 桌面系统图标（此电脑 / 回收站 / 网络 / 控制面板）被「收纳」之后在收纳箱里是看不见的，
+   * 因为它们不是文件。用户在收纳箱里翻不到，会以为东西丢了。
+   * 这个接口把「被我隐藏掉、现在还没还原」的系统图标列出来，界面据此给一条恢复入口。
+   */
+  ipcMain.handle('organize:hiddenShell', async () => {
+    try {
+      return listShellIcons()
+        .filter((i) => !i.visible)
+        .map((i) => ({ path: i.path, name: i.name }))
+    } catch {
+      return []
+    }
+  })
+
+  /** 把某个系统图标恢复显示到桌面（等价于还原那条搬运记录） */
+  ipcMain.handle('organize:showShell', async (_e, target: unknown) => {
+    if (typeof target !== 'string' || !target.startsWith('shell:')) {
+      return { ok: false, error: '不是系统图标' }
+    }
+    const clsid = clsidFromPath(target)
+    const r = setShellIconVisible(clsid, true)
+    if (!r.ok) return { ok: false, error: r.error ?? '恢复桌面图标失败' }
+    const rec = listMoves(db, 5000).find((m) => !m.undoneAt && m.srcPath === target)
+    if (rec) markMoveUndone(db, rec.id)
+    writeRestorePlan(db, paths.dataDir, paths.inbox)
+    return { ok: true }
+  })
+
+  ipcMain.handle('organize:list', async () => {    // 先对账：收纳箱里已经没有的文件，标记为已还原，界面就不会再提示要还原
     await reconcileMoves(db)
     return listMoves(db)
   })

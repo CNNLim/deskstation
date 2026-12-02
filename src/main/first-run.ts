@@ -56,6 +56,16 @@ export function captureLaunchState(paths: AppPaths): void {
   launchSnapshot = { dbExisted, dataDirHadContent, inboxHadFiles }
 }
 
+/**
+ * 「已经在欢迎框里选了全新开始」的标记文件。
+ *
+ * 放在 dataRoot 而不是 data 子目录：startFresh 只挪 data/inbox/logs 三个子目录，
+ * 这个文件留下来，重启后才记得住「别再问一遍、直接播引导」。
+ */
+export function freshMarkerPath(paths: AppPaths): string {
+  return join(paths.dataRoot, 'fresh-started')
+}
+
 export type FirstRunStats = {
   /** 账本总条数（含已还原） */
   moves: number
@@ -162,9 +172,20 @@ export function detectFirstRun(db: Db, paths: AppPaths): FirstRunState {
    * 索引器一跑起来行数就有了，拿行数判断会把全新安装误判成重装。
    */
   const snap = launchSnapshot
-  const hasLegacy = snap
-    ? snap.dbExisted || snap.inboxHadFiles || snap.dataDirHadContent
-    : false
+  /**
+   * 用户上一轮已经点了「以全新状态开始」—— 标记文件还在，就别再把欢迎框弹一遍。
+   *
+   * 为什么必须靠文件而不是设置项：startFresh 会把整个 data 目录（连同设置库里的
+   * freshStartedAt）改名备份，重启后新库读不到它；而 dataRoot 里还躺着 backup-*，
+   * 于是一台刚被清空的机器又被判成「有旧数据」，欢迎框第二次弹出来，新手引导
+   * 永远轮不到。用户实测撞上的就是这个。
+   */
+  const freshMarked = existsSync(freshMarkerPath(paths))
+  const hasLegacy = freshMarked
+    ? false
+    : snap
+      ? snap.dbExisted || snap.inboxHadFiles || snap.dataDirHadContent
+      : false
   const freshStarted = getSettingSafe(db, 'freshStartedAt') !== ''
   // 用户已经选过「继续使用原有数据」就不再追问
   const alreadyAsked = getSettingSafe(db, 'freshAskedAt') !== ''
@@ -273,7 +294,7 @@ const NEW_INSTALL_RESET_KEYS = [
 export function applyVersionReset(
   db: Db,
   version: string,
-  opts: { skipOnboarding?: boolean; force?: boolean } = {},
+  opts: { skipOnboarding?: boolean; force?: boolean; paths?: AppPaths } = {},
 ): boolean {
   const last = getSettingSafe(db, 'lastRunVersion')
   /*
@@ -290,6 +311,17 @@ export function applyVersionReset(
   setSettingSafe(db, 'theme', 'light')
   setSettingSafe(db, 'miniEnabled', '0')
   for (const key of NEW_INSTALL_RESET_KEYS) deleteSettingSafe(db, key)
+  /*
+   * 上一次装完留下的「全新状态」标记也要删掉：留着的话这次安装就再也不会问
+   * 「沿用还是全新」。用户要的是每次重装都问一遍。
+   */
+  if (opts.paths) {
+    try {
+      rmSync(freshMarkerPath(opts.paths), { force: true })
+    } catch {
+      /* 删不掉最多少问一次，不影响数据 */
+    }
+  }
   return true
 }
 
@@ -338,6 +370,15 @@ export function applyPendingFresh(paths: AppPaths): { applied: boolean; backup: 
     rmSync(marker, { force: true })
   } catch {
     /* 标记删不掉也不影响：下次启动会再备份一次，但那时数据已经是新的了 */
+  }
+  /*
+   * 再补一个「已经是全新状态」的标记，告诉下一次启动别再弹欢迎框、直接播引导。
+   * 必须在这里写而不是在 startFresh 里 —— 那时 data 目录还是旧的，写进去会被一起挪到备份。
+   */
+  try {
+    writeFileSync(freshMarkerPath(paths), new Date().toISOString(), 'utf8')
+  } catch {
+    /* 写不进去顶多再问一次，不影响数据安全 */
   }
   return { applied: true, backup: r.backup ?? '' }
 }
@@ -398,4 +439,10 @@ export function markFreshStarted(db: Db, backup: string): void {
 /** 记录「用户选择继续使用原有数据」（以后不再追问） */
 export function markKeptLegacy(db: Db): void {
   setSettingSafe(db, 'freshAskedAt', new Date().toISOString())
+  /*
+   * 选「沿用上次使用习惯」= 这台机器他熟，不要再播一遍新手引导。
+   * 用户原话：「我点了保护数据就不用显示新手数据了」。
+   * 想重看随时去 设置 → 关于与致谢 → 重看新手引导。
+   */
+  setSettingSafe(db, 'tourDone', '1')
 }

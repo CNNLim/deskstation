@@ -233,9 +233,56 @@
   ;      于是拼出的 $INSTDIR 是坏路径 —— 实测 0.1.81 的 /S 静默安装
   ;      「什么都没装、也没有任何报错」（程序目录与注册表都空空）。
   ;
-  ; 结论：这个「自动补一层目录」的便利不值得让安装不可靠，直接去掉。
-  ; 默认安装目录本来就在 ...\Programs\DeskStation；自定义路径时用户自己选。
+  ; 结论：在 preInit 里改默认路径不可靠，改到真正生效的两个时机去做：
+  ;   · customInit —— 静默安装 /S、以及沿用上次目录的情况；
+  ;   · .onVerifyInstDir —— 用户在目录页点了「浏览」选完文件夹之后。
+  ; 函数见下面的 dsEnsureProductDir。
 !macroend
+
+;
+; ══════════════════════════════════════════════════════════════
+; 把安装目录补成「用户选的文件夹\DeskStation」
+;
+; 用户反馈：装到自定义文件夹时不会自己建 DeskStation 子目录，
+; 还得自己先建好文件夹才能选。
+;
+; 做法：取末 10 个字符判断是否已以 DeskStation 结尾（正好 10 个字母，
+; 老代码写 -13 所以永远不相等，才会一层层追加）。用 GetFullPathName
+; 规范化，避免 "D:\" + "\DeskStation" 拼出双反斜杠。
+; ══════════════════════════════════════════════════════════════
+Function dsEnsureProductDir
+  ${If} $INSTDIR == ""
+    Return
+  ${EndIf}
+
+  ; 末尾多出来的反斜杠先去掉（"D:\Apps\" -> "D:\Apps"），最多剥三层防死循环
+  StrCpy $R4 0
+  ${Do}
+    StrCpy $R5 "$INSTDIR" "" -1
+    ${If} $R5 != "\"
+      ${ExitDo}
+    ${EndIf}
+    StrCpy $INSTDIR "$INSTDIR" -1
+    IntOp $R4 $R4 + 1
+  ${LoopUntil} $R4 >= 3
+  ${If} $INSTDIR == ""
+    Return
+  ${EndIf}
+
+  ; 已经以 DeskStation 结尾就不再套一层。
+  ; 用纯字符串判断，**不用 GetFullPathName**：实测那个 API 在这套脚本里返回空，
+  ; 会把 $INSTDIR 清成 ""（scripts/test-installer-dir.nsi 六个用例全是空值）。
+  StrCpy $R2 "$INSTDIR" "" -11
+  ${If} $R2 == "DeskStation"
+    StrCpy $R3 "$INSTDIR" 1 -12
+    ${If} $R3 == "\"
+    ${OrIf} $R3 == ":"
+      Return
+    ${EndIf}
+  ${EndIf}
+
+  StrCpy $INSTDIR "$INSTDIR\DeskStation"
+FunctionEnd
 
 ;
 ; 安装开始时把话说清楚：装过一次之后再装，会先跑旧版本的卸载程序，
@@ -244,6 +291,9 @@
 !macro customInit
   DetailPrint "准备安装桌面工作站…"
   DetailPrint "如果这台电脑上装过旧版本，会先自动清理旧版本（那一段进度条属于卸载程序，属于正常现象）。"
+
+  ; 先把目录补成 ...\DeskStation（静默安装走这里；有界面的走 .onVerifyInstDir）
+  Call dsEnsureProductDir
 
   ;
   ; 安装目录兜底（0.1.88）。
@@ -275,3 +325,16 @@
     Delete "$INSTDIR\.write-test"
   ${EndIf}
 !macroend
+
+;
+; ══════════════════════════════════════════════════════════════
+; 目录页的钩子：用户点「浏览」选了 D:\\Apps，离开页面时这里会把它
+; 规范成 D:\\Apps\\DeskStation（只补一层，已经以 DeskStation 结尾就不动）。
+;
+; 为什么不是 customPageAfterChangeDir：那个宏的插入点不是函数体，
+; 里面不能执行任何语句（StrCpy 都会报 "not valid outside Section or Function"）。
+; .onVerifyInstDir 是 NSIS 官方给目录页留的回调，正好能执行语句。
+; ══════════════════════════════════════════════════════════════
+Function .onVerifyInstDir
+  Call dsEnsureProductDir
+FunctionEnd

@@ -71,6 +71,18 @@ export default function Organize({ onToast }: Props): JSX.Element {
   }
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  /**
+   * 上一次整理的结果，专为「哪些没搬成、为什么」留一条可回看的结果条。
+   *
+   * 只弹一个 toast 的问题：用户关掉之后，失败项在列表里跟没试过的一模一样，
+   * 再也找不到是哪些文件。所以把 details 留在界面上。
+   */
+  const [lastResult, setLastResult] = useState<{
+    blocked: number
+    failed: number
+    deferred: number
+    items: { path: string; error?: string }[]
+  } | null>(null)
   // 用户勾选要整理的条目（默认全选可整理的）：先选再整理，而不是整理完再还原
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [inbox, setInbox] = useState('')
@@ -310,22 +322,41 @@ export default function Organize({ onToast }: Props): JSX.Element {
 
   const picked = cands.filter((c) => selected.has(c.path))
 
-  const doApply = async (): Promise<void> => {
-    if (picked.length === 0) {
+  const doApply = async (retryPaths?: string[]): Promise<void> => {
+    // retryPaths：结果条上的「只重试这些」按钮直接指定要搬的文件
+    const targets = retryPaths ?? picked.map((c) => c.path)
+    if (targets.length === 0) {
       onToast('还没有勾选任何要整理的项目')
       return
     }
     setBusy(true)
     try {
-      const r = await window.api.loc.organize(activeLoc, picked.map((c) => c.path))
+      const r = await window.api.loc.organize(activeLoc, targets)
       const blocked = (r as { blockedReason?: string }).blockedReason
+      // 失败要说清「几个、为什么」，只报一个数字用户没法自己解决
+      const nBlocked = (r as { blocked?: number }).blocked ?? 0
+      const nDeferred = (r as { deferred?: number }).deferred ?? 0
+      const reasons = (r as { reasons?: { reason: string; hint: string }[] }).reasons ?? []
+      const top = reasons[0]
+      const why = top ? `${top.reason}${top.hint ? `，${top.hint}` : ''}` : ''
+      const parts: string[] = []
+      if (r.moved > 0) parts.push(`收纳了 ${r.moved} 个`)
+      if (nBlocked > 0) parts.push(`${nBlocked} 个正在使用或没权限，先跳过了`)
+      if (r.failed > 0) parts.push(`${r.failed} 个没成功`)
+      if (nDeferred > 0) parts.push(`还有 ${nDeferred} 个下次再搬`)
       onToast(
         blocked
           ? blocked
-          : r.moved > 0
-            ? `收纳了 ${r.moved} 个${r.failed ? `，${r.failed} 个失败` : ''}`
-            : `一个都没搬动${r.failed ? `（${r.failed} 个失败）` : ''}`,
+          : parts.length > 0
+            ? parts.join('，') + (why && (nBlocked > 0 || r.failed > 0) ? `（${why}）` : '')
+            : '一个都没搬动',
       )
+      setLastResult({
+        blocked: nBlocked,
+        failed: r.failed,
+        deferred: nDeferred,
+        items: (r.details ?? []).filter((d) => !d.ok),
+      })
       await load()
     } finally {
       setBusy(false)
@@ -627,6 +658,59 @@ export default function Organize({ onToast }: Props): JSX.Element {
             </button>
           </div>
         </header>
+
+        {lastResult && (lastResult.items.length > 0 || lastResult.deferred > 0) ? (
+          <div
+            style={{
+              margin: '0 8px 8px',
+              padding: '8px 10px',
+              borderRadius: 10,
+              border: '1px solid var(--line)',
+              background: 'var(--surface-2)',
+              flexShrink: 0,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 12.5, fontWeight: 600 }}>
+                上次整理：{lastResult.blocked + lastResult.failed} 个没搬走
+                {lastResult.deferred > 0 ? `，还有 ${lastResult.deferred} 个下次再搬` : ''}
+              </span>
+              {lastResult.items.length > 0 ? (
+                <button
+                  className="btn btn--sm"
+                  onClick={() => void doApply(lastResult.items.map((x) => x.path))}
+                  disabled={busy}
+                  title="关掉占用的程序之后再点这里"
+                >
+                  只重试这些
+                </button>
+              ) : null}
+              <button className="btn btn--sm" onClick={() => setLastResult(null)}>
+                知道了
+              </button>
+            </div>
+            {lastResult.items.length > 0 ? (
+              <div style={{ marginTop: 6, display: 'grid', gap: 2 }}>
+                {lastResult.items.slice(0, 6).map((it) => (
+                  <div
+                    key={it.path}
+                    style={{ fontSize: 11.5, color: 'var(--text-2)', display: 'flex', gap: 6 }}
+                  >
+                    <span style={{ flexShrink: 0, maxWidth: '55%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {it.path.split(/[\\/]/).pop()}
+                    </span>
+                    <span style={{ color: 'var(--text-3)' }}>{it.error}</span>
+                  </div>
+                ))}
+                {lastResult.items.length > 6 ? (
+                  <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>
+                    另有 {lastResult.items.length - 6} 个，原因相同
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         <div style={{ flex: 1, overflowY: 'auto', padding: 8 }}>
           {loading && <div style={{ padding: 24, color: 'var(--text-2)', fontSize: 12.5 }}>正在读取…</div>}
