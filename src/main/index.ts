@@ -58,7 +58,24 @@ import type { IndexState, IndexScope, ThemeSource } from '../shared/types'
 import { profileForCores, normalizeScope, parseInboxes, DEFAULT_INBOX_ID } from '../shared/types'
 
 let mainWindow: BrowserWindow | null = null
-const paths = appPaths(app.getPath('home'), process.env['DESKSTATION_DATA'] || undefined, app.getPath('desktop'))
+
+/**
+ * 开发版与安装版必须分得清（用户要求：「我电脑环境为什么还有开发版，你要做好区分」）。
+ *
+ * 区分方式：
+ *   · 数据分开：开发版用 %USERPROFILE%\DeskStation-dev，安装版用 %USERPROFILE%\DeskStation
+ *     —— 开发调试永远不会污染用户真实的账本、待办和设置
+ *   · 桌面不隔离：开发版看的是真实桌面（isolateDesktop=false），否则没法试用整理功能
+ *   · 标题带后缀：窗口标题写「桌面工作站（开发版）」，一眼知道开的是哪个
+ */
+const IS_DEV_BUILD = !app.isPackaged
+const DEV_DATA_ROOT = join(app.getPath('home'), 'DeskStation-dev')
+const paths = appPaths(
+  app.getPath('home'),
+  process.env['DESKSTATION_DATA'] || (IS_DEV_BUILD ? DEV_DATA_ROOT : undefined),
+  app.getPath('desktop'),
+  !IS_DEV_BUILD,
+)
 
 /**
  * 隔离运行时（测试）把 Chromium 的 userData 也指到隔离目录。
@@ -611,7 +628,26 @@ export function createMainWindow(): BrowserWindow {
     },
   })
 
-  win.once('ready-to-show', () => win.show())
+  /**
+   * 兜底显示：正常路径是 ready-to-show 一响就 show()。
+   * 但实测出现过「进程在、主窗口 hidden」——双击图标像没反应（用户报「打不开软件」）。
+   * 所以再加两道保险：页面加载完就显示；4 秒后不管怎样都显示出来。
+   */
+  let shown = false
+  const showOnce = (): void => {
+    if (shown || win.isDestroyed()) return
+    shown = true
+    win.show()
+  }
+  win.once('ready-to-show', showOnce)
+  win.webContents.once('did-finish-load', () => setTimeout(showOnce, 200))
+  setTimeout(showOnce, 4_000)
+
+  // 开发版在标题上留个记号，用户一眼能分清开的是安装版还是开发版
+  if (IS_DEV_BUILD) {
+    win.on('page-title-updated', (e) => e.preventDefault())
+    win.setTitle('桌面工作站（开发版）')
+  }
 
   // 有托盘时，关掉主界面只是收起（常驻工具的正常行为），退出走托盘菜单
   win.on('close', (e) => {

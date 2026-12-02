@@ -24,27 +24,32 @@ afterEach(() => {
 })
 
 describe('applyVersionReset：装了新版本就按新机处理', () => {
-  it('首次运行判为新装，外观恢复出厂、引导重播', () => {
+  it('首次运行判为新装，外观恢复出厂、引导重播、并重新问一次数据去留', () => {
     const db = freshDb()
     setSetting(db, 'theme', 'dark')
     setSetting(db, 'miniEnabled', '1')
     setSetting(db, 'tourDone', '1')
+    setSetting(db, 'miniTodo', '[]')
     setSetting(db, 'freshAskedAt', '2026-01-01')
+    setSetting(db, 'freshStartedAt', '2026-01-02')
 
-    expect(applyVersionReset(db, '0.1.85')).toBe(true)
+    expect(applyVersionReset(db, '0.1.86')).toBe(true)
     expect(getSetting(db, 'theme')).toBe('light')
     expect(getSetting(db, 'miniEnabled')).toBe('0')
     expect(getSetting(db, 'tourDone')).toBeNull()
-    // 数据去向的答复要保留：升级时不能再弹「保留还是全新开始」
-    expect(getSetting(db, 'freshAskedAt')).toBe('2026-01-01')
-    expect(getSetting(db, 'lastRunVersion')).toBe('0.1.85')
+    expect(getSetting(db, 'miniTodo')).toBeNull()
+    // 用户要求：每次重装都要重新问他「沿用习惯」还是「全新开始」
+    expect(getSetting(db, 'freshAskedAt')).toBeNull()
+    // 上一次的「全新开始」标记必须清掉，否则 App 的 hasLegacy && !freshStarted 会短路欢迎框
+    expect(getSetting(db, 'freshStartedAt')).toBeNull()
+    expect(getSetting(db, 'lastRunVersion')).toBe('0.1.86')
   })
 
   it('同一版本再启动不再重置（否则每次开都弹引导）', () => {
     const db = freshDb()
-    applyVersionReset(db, '0.1.85')
+    applyVersionReset(db, '0.1.86')
     setSetting(db, 'theme', 'dark')
-    expect(applyVersionReset(db, '0.1.85')).toBe(false)
+    expect(applyVersionReset(db, '0.1.86')).toBe(false)
     expect(getSetting(db, 'theme')).toBe('dark')
   })
 
@@ -52,9 +57,11 @@ describe('applyVersionReset：装了新版本就按新机处理', () => {
     const db = freshDb()
     setSetting(db, 'theme', 'dark')
     setSetting(db, 'tourDone', '1')
-    expect(applyVersionReset(db, '0.1.85', { skipOnboarding: true })).toBe(false)
+    setSetting(db, 'freshAskedAt', '2026-01-01')
+    expect(applyVersionReset(db, '0.1.86', { skipOnboarding: true })).toBe(false)
     expect(getSetting(db, 'theme')).toBe('dark')
     expect(getSetting(db, 'tourDone')).toBe('1')
-    expect(getSetting(db, 'lastRunVersion')).toBe('0.1.85')
+    expect(getSetting(db, 'freshAskedAt')).toBe('2026-01-01')
+    expect(getSetting(db, 'lastRunVersion')).toBe('0.1.86')
   })
 })

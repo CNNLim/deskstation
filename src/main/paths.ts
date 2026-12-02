@@ -35,20 +35,25 @@ export function appPaths(
   dataRootOverride?: string,
   /** 系统解析出的真实桌面目录（app.getPath('desktop')）。不传就退回 <home>\Desktop */
   desktopOverride?: string,
+  /**
+   * 隔离运行时要不要把「桌面」也放进沙盒。默认 true（测试必须安全）。
+   * 开发版为了能真实试用整理功能，传 false：数据独立、但看到的是真实桌面。
+   */
+  isolateDesktop = true,
 ): AppPaths {
   const dataRoot = dataRootOverride ?? path.join(home, 'DeskStation')
   const dataDir = path.join(dataRoot, 'data')
   // 隔离运行时，桌面 = 沙盒里的 Desktop，绝不碰真实桌面
   // 桌面必须用系统给的路径：桌面可能被 OneDrive 重定向到别的盘，
   // 拼 <home>\Desktop 在那种机器上根本不存在，整个功能会失效。
-  const desktop = dataRootOverride
+  const desktop = dataRootOverride && isolateDesktop
     ? path.join(dataRoot, 'Desktop')
     : (desktopOverride ?? path.join(home, 'Desktop'))
   return {
     home,
     desktop,
     // 隔离运行时公共桌面也指向沙盒，绝不碰真实公共桌面
-    publicDesktop: dataRootOverride
+    publicDesktop: dataRootOverride && isolateDesktop
       ? path.join(dataRoot, 'PublicDesktop')
       : path.join(process.env['PUBLIC'] ?? path.join(home, '..', 'Public'), 'Desktop'),
     dataRoot,
