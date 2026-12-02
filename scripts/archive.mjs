@@ -96,10 +96,15 @@ try {
   /* 清理失败不影响存档本身 */
 }
 
-// ── 3) 桌面上的「最新安装包」 ──
+// ── 3) 桌面上的安装包（**按版本号命名**）──
+//
+// 原来叫「桌面工作站-安装包-最新.exe」。用户指出这样容易搞混：
+// 文件名看不出是哪个版本，装完就忘了自己装的是几。改成把版本号写进文件名，
+// 一眼就知道是 0.1.83 还是 0.1.84。
 const releaseDir = join(ROOT, 'release')
 const desktop = join(homedir(), 'Desktop')
-const latest = join(desktop, '桌面工作站-安装包-最新.exe')
+const targetName = `桌面工作站-安装包-${version}.exe`
+const target = join(desktop, targetName)
 try {
   const exes = existsSync(releaseDir)
     ? readdirSync(releaseDir)
@@ -108,9 +113,28 @@ try {
         .sort((a, b) => b.t - a.t)
     : []
   if (exes.length > 0 && existsSync(desktop)) {
-    copyFileSync(join(releaseDir, exes[0].n), latest)
-    const mb = (statSync(latest).size / 1024 / 1024).toFixed(0)
-    console.log(`[安装包] ✓ 已更新桌面「桌面工作站-安装包-最新.exe」（${mb} MB，来自 ${exes[0].n}）`)
+    copyFileSync(join(releaseDir, exes[0].n), target)
+    const mb = (statSync(target).size / 1024 / 1024).toFixed(0)
+    console.log(`[安装包] ✓ 桌面「${targetName}」（${mb} MB，来自 ${exes[0].n}）`)
+
+    /*
+     * 清掉桌面上**旧版本**的安装包，避免越堆越多。
+     * 只匹配我们这个固定命名格式（桌面工作站-安装包-<数字.数字.数字>.exe），
+     * 用户自己的「桌面工作站-安装包（测试版）.exe」之类一律不碰。
+     */
+    const ownPattern = /^桌面工作站-安装包-\d+\.\d+\.\d+\.exe$/i
+    // 旧命名（固定叫「最新」）也要清掉，它不匹配上面的版本号正则
+    const LEGACY_NAME = '桌面工作站-安装包-最新.exe'
+    for (const n of readdirSync(desktop)) {
+      if (n === targetName) continue
+      if (n !== LEGACY_NAME && !ownPattern.test(n)) continue
+      try {
+        unlinkSync(join(desktop, n))
+        console.log(`[安装包] 清理旧版「${n}」`)
+      } catch {
+        /* 被占用就下次再说，不影响本次 */
+      }
+    }
   } else {
     console.log('[安装包] 跳过：release 里还没有安装包')
   }

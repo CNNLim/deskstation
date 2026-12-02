@@ -153,9 +153,28 @@ export async function applyOrganizeTo(
     scope?: string
     /** 是否在目标里再按类别分子夹（收纳位置用；桌面沿用平铺，保持原样） */
     categorize?: boolean
+    /**
+     * 这一次整理是不是**用户主动发起的**。
+     *
+     * 【硬闸门，故意设成必填】用户桌面文件曾被反复莫名搬进收纳箱（41 项 → 4 项），
+     * 每次靠账本还原了，但根因没抓死。已查明：设置键 organizeMode 根本不存在，
+     * 所以「自动整理」那条链路其实不会跑；能搬文件的只剩 IPC 那几条。
+     *
+     * 与其继续猜是谁调的，不如让代码在结构上只允许用户操作触发：
+     * 只有明确传 true 的调用才执行，其余一律拒绝并打印调用栈 ——
+     * 下次万一还有东西乱搬，日志里直接就有调用来源。
+     */
+    userInitiated: boolean
   },
 ): Promise<ApplyResult> {
   const { mode, inboxDir, rules } = opts
+  if (!opts.userInitiated) {
+    console.error(
+      '[organize] 已拒绝：这次整理不是用户主动发起的（缺少 userInitiated）。调用栈：\n' +
+        String(new Error().stack ?? ''),
+    )
+    return { moved: 0, failed: 0, skipped: 0, details: [] }
+  }
   if (mode === 'inbox') await mkdir(inboxDir, { recursive: true })
 
   const candidates = await listCandidates(db, srcDir, { inboxDir, rules })
@@ -287,7 +306,7 @@ export async function applyOrganize(
   inboxDir: string,
   rules: OrganizeRules,
   onlyPaths?: string[],
-  opts?: { minAgeMs?: number; exclude?: Set<string>; scope?: string },
+  opts?: { minAgeMs?: number; exclude?: Set<string>; scope?: string; userInitiated?: boolean },
 ): Promise<ApplyResult> {
   return applyOrganizeTo(db, desktopDir, {
     mode: 'inbox',
@@ -297,6 +316,7 @@ export async function applyOrganize(
     minAgeMs: opts?.minAgeMs,
     exclude: opts?.exclude,
     scope: opts?.scope,
+    userInitiated: opts?.userInitiated === true,
   })
 }
 
@@ -308,8 +328,16 @@ export async function applyOrganizeInPlace(
   rules: OrganizeRules,
   onlyPaths?: string[],
   scope?: string,
+  userInitiated: boolean = false,
 ): Promise<ApplyResult> {
-  return applyOrganizeTo(db, folder, { mode: 'inplace', inboxDir, rules, onlyPaths, scope })
+  return applyOrganizeTo(db, folder, {
+    mode: 'inplace',
+    inboxDir,
+    rules,
+    onlyPaths,
+    scope,
+    userInitiated,
+  })
 }
 /**
  * 一键还原全部：把账本里所有「未还原」的记录逐条还原。

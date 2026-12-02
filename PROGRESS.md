@@ -176,7 +176,7 @@ git tag m1-v0XXX
 1. `git bundle --all` → `%USERPROFILE%\DeskStation-backups\source-<版本>-<时间戳>.bundle`
    并立刻 `git bundle verify` 自检
 2. 只保留最近 10 个存档
-3. 把最新安装包复制到桌面 **`桌面工作站-安装包-最新.exe`**（固定名字，实时更新）
+3. 把最新安装包复制到桌面 **`桌面工作站-安装包-<版本号>.exe`**（**按版本命名**，如 `桌面工作站-安装包-0.1.83.exe`；同时清掉桌面上旧版本的同类文件，但绝不碰用户自己命名的「测试版」等）
 
 **git 提交注意**：
 - `git` 在 `C:\Program Files\Git\cmd\git.exe`，**不在 PATH**（子进程 `spawn('git')` 会 ENOENT）

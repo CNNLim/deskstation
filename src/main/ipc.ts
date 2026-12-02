@@ -379,6 +379,7 @@ export function registerIpc(ctx: Ctx): void {
     assertSandboxOnly(paths.inbox, paths.dataRoot)
     const r = await applyOrganize(db, paths.desktop, paths.inbox, readRules(db), onlyPaths, {
       scope: DEFAULT_LOCATION_ID,
+      userInitiated: true,
     })
     // 刷新「卸载复原清单」：卸载器照着它把文件搬回原处
     writeRestorePlan(db, paths.dataDir, paths.inbox)
@@ -394,7 +395,7 @@ export function registerIpc(ctx: Ctx): void {
   ipcMain.handle('organize:folderApply', async (_e, dir: unknown, only: unknown) => {
     if (typeof dir !== 'string' || !dir) return { ok: false, error: '目录无效' }
     const onlyPaths = Array.isArray(only) ? only.filter((x): x is string => typeof x === 'string') : undefined
-    const r = await applyOrganizeInPlace(db, dir, paths.inbox, readRules(db), onlyPaths)
+    const r = await applyOrganizeInPlace(db, dir, paths.inbox, readRules(db), onlyPaths, undefined, true)
     writeRestorePlan(db, paths.dataDir, paths.inbox)
     for (const w of BrowserWindow.getAllWindows()) w.webContents.send('fs:changed', { dir })
     return { ok: true, ...r }
@@ -527,8 +528,9 @@ export function registerIpc(ctx: Ctx): void {
     const r = isDesktop
       ? await applyOrganize(db, paths.desktop, paths.inbox, readRules(db), onlyPaths, {
           scope: DEFAULT_LOCATION_ID,
+          userInitiated: true,
         })
-      : await applyOrganizeInPlace(db, d, paths.inbox, readRules(db), onlyPaths)
+      : await applyOrganizeInPlace(db, d, paths.inbox, readRules(db), onlyPaths, undefined, true)
     writeRestorePlan(db, paths.dataDir, paths.inbox)
     for (const w of BrowserWindow.getAllWindows()) w.webContents.send('fs:changed', { dir: d })
     return { ok: true, ...r }
@@ -872,7 +874,10 @@ export function registerIpc(ctx: Ctx): void {
       const blocked = chosen ? chosen.filter((x) => x.toLowerCase().startsWith(pubPrefix)) : []
       const fromUser = chosen ? chosen.filter((x) => !x.toLowerCase().startsWith(pubPrefix)) : undefined
 
-      const rUser = await applyOrganize(db, loc.source, loc.inbox, rules, fromUser, { scope: loc.id })
+      const rUser = await applyOrganize(db, loc.source, loc.inbox, rules, fromUser, {
+        scope: loc.id,
+        userInitiated: true,
+      })
 
       writeRestorePlan(db, paths.dataDir, paths.inbox)
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send('fs:changed', { dir: loc.source })
@@ -898,6 +903,7 @@ export function registerIpc(ctx: Ctx): void {
       mode: 'inbox',
       inboxDir: loc.inbox,
       rules,
+      userInitiated: true,
       onlyPaths,
       scope: loc.id,
       categorize: true,

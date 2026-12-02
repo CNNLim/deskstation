@@ -511,6 +511,8 @@ async function runAutoOrganize(): Promise<void> {
     const r = await applyOrganize(db, paths.desktop, paths.inbox, readRules(db), undefined, {
       minAgeMs: 4000,
       exclude: autoSnapshot,
+      // 自动模式是用户在设置里主动开的，算用户授权；但 organizeMode 必须是 auto
+      userInitiated: true,
     })
     logOrganize(`执行完毕 mode=${modeNow} 快照=${autoSnapshot.size} 搬走=${r.moved} 跳过=${r.skipped} 失败=${r.failed}`)
     writeRestorePlan(db, paths.dataDir, paths.inbox)
