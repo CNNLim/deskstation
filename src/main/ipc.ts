@@ -15,7 +15,7 @@ import { listShellIcons, setShellIconVisible, clsidFromPath } from './shell-icon
 import { detectFirstRun, requestFresh, markKeptLegacy, collectStats } from './first-run'
 import { getIcons, forgetIconsIn } from './icons'
 import { listTodos, addTodo, setTodoDone, setTodoPriority, setTodoText, removeTodo, todoEnabled, setTodoEnabled } from './todo'
-import { checkForUpdate, downloadUpdate, lastCheck, openUpdatesDir, runInstaller, updatesDirOf } from './updater'
+import { checkForUpdate, downloadUpdate, effectiveUpdateUrl, lastCheck, openUpdatesDir, runInstaller, updatesDirOf } from './updater'
 import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop, pinFile, unpinFile, pinnedFiles, isDockTop, isAutoHide, setDockTop, setAutoHide, setExpanded, openTodoPanel, dockEdge, setDockEdge, isPinOpen, setPinOpen, userMoved, resizePanel, pinFiles, unpinFiles, snapEdge, openCategoryPanel, beginDrag, endDrag, enforceDragSize, dockStateOf, noteDragPos } from './mini'
 import { trayInfo } from './tray'
 import { readPreview } from './preview'
@@ -241,7 +241,7 @@ export function registerIpc(ctx: Ctx): void {
   ipcMain.handle('update:info', () => ({
     current: app.getVersion(),
     dir: updatesDirOf(paths.dataDir),
-    url: getSetting(db, 'updateUrl') ?? '',
+    url: effectiveUpdateUrl(db),
     last: lastCheck(db),
   }))
 

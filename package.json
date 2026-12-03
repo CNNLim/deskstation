@@ -1,6 +1,6 @@
 {
   "name": "deskstation",
-  "version": "0.2.0",
+  "version": "0.2.3",
   "private": true,
   "description": "桌面管理工作站 — 只归置桌面、只读全盘的 Windows 桌面工具",
   "author": {
@@ -17,7 +17,8 @@
     "e2e": "playwright test",
     "icon": "node scripts/make-icon.mjs",
     "archive": "node scripts/archive.mjs",
-    "dist": "electron-vite build && electron-builder --win nsis && node scripts/archive.mjs"
+    "dist": "electron-vite build && electron-builder --win nsis && node scripts/archive.mjs",
+    "publish:update": "node scripts/publish-update.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",

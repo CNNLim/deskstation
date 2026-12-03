@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Brand } from './Brand'
 import { useDismissMenu } from './useDismissMenu'
 import { useMenuPosition } from './useMenuPosition'
@@ -68,11 +69,21 @@ export function BrandMenu({
         <Brand />
       </button>
 
-      {at && (
+      {at &&
+        createPortal(
+
         <div
           ref={pos.ref}
           role="menu"
-          className="menu"
+          /*
+           * 用 portal 挂到 body，而不是留在顶栏里。
+           *
+           * 原因：顶栏是 -webkit-app-region: drag 的拖动区，鼠标在里面按下会被 Chromium
+           * 当成「拖窗口」，按下事件根本不会交给 React —— 菜单项点了毫无反应。
+           * 实测连 Page.captureScreenshot 都会被这个原生拖动循环卡住。
+           * 挪到 body 之后彻底脱离拖动区；no-drag 只是第二层保险。
+           */
+          className="menu no-drag"
           style={{ ...pos.style, minWidth: 208 }}
           onClick={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
@@ -86,8 +97,10 @@ export function BrandMenu({
           {item('关于 DeskStation', onAbout)}
           <div className="menu-sep" />
           {item('退出', onQuit, { danger: true })}
-        </div>
-      )}
+        </div>,
+          document.body,
+        )}
+
     </>
   )
 }

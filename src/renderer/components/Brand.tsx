@@ -1,14 +1,12 @@
 /**
  * 品牌标识。
  *
- * 原来左上角就是一行 12.5px 的灰字「桌面工作站」，在顶栏里和搜索框、页签抢注意力，
- * 看着像临时凑上去的。现在换成一个图形标记 + 收紧字距的 DeskStation 字标：
+ * 图形对齐产品图标本身：蓝色圆角方块 + 三条等宽白色横条。
+ * 之前这里是「四格一点」的抽象标记，和桌面上的 App 图标不是同一个东西，
+ * 用户会认不出来 —— 品牌标识必须和 exe 图标是同一套。
  *
- *  · 圆角方块 = 「格子」，四个点 = 桌面上的东西各归其位
- *  · 右下角那一点用主色，是整套界面唯一的彩色，克制但有记忆点
- *
- * 颜色全部走 CSS 变量（--text / --bg / --accent），深色主题下自动反过来，
- * 不需要再写一套深色图。
+ * 颜色写死成图标那套蓝色（不跟主题反色）：图标在系统里也是这个颜色，
+ * 界面上跟着反色会让人以为是两个不同的应用。
  */
 export function BrandMark({ size = 20 }: { size?: number }): JSX.Element {
   return (
@@ -19,11 +17,16 @@ export function BrandMark({ size = 20 }: { size?: number }): JSX.Element {
       aria-hidden="true"
       style={{ display: 'block', flexShrink: 0 }}
     >
-      <rect x="0" y="0" width="20" height="20" rx="6" fill="var(--text)" />
-      <circle cx="6.6" cy="6.6" r="1.7" fill="var(--bg)" />
-      <circle cx="13.4" cy="6.6" r="1.7" fill="var(--bg)" />
-      <circle cx="6.6" cy="13.4" r="1.7" fill="var(--bg)" />
-      <circle cx="13.4" cy="13.4" r="1.7" fill="var(--accent)" />
+      <defs>
+        <linearGradient id="ds-brand-grad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#568de6" />
+          <stop offset="100%" stopColor="#3468c8" />
+        </linearGradient>
+      </defs>
+      <rect x="0" y="0" width="20" height="20" rx="5" fill="url(#ds-brand-grad)" />
+      <rect x="4.6" y="6.1" width="10.8" height="2.1" rx="1.05" fill="#ffffff" />
+      <rect x="4.6" y="8.95" width="10.8" height="2.1" rx="1.05" fill="#ffffff" />
+      <rect x="4.6" y="11.8" width="10.8" height="2.1" rx="1.05" fill="#ffffff" />
     </svg>
   )
 }

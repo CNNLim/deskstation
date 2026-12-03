@@ -164,6 +164,21 @@ async function fetchJson(url: string, timeoutMs = 8000): Promise<unknown> {
   })
 }
 
+/**
+ * 远程清单只写 file（不写 url）时推导下载地址：
+ * 默认「安装包和 latest.json 放在同一个目录」，这是最省心的发布方式。
+ */
+export function derivedUrl(remoteUrl: string, file?: string): string | null {
+  if (!file) return null
+  if (/^https?:\/\//i.test(file)) return file
+  if (!remoteUrl) return null
+  try {
+    return new URL(encodeURIComponent(file), remoteUrl).toString()
+  } catch {
+    return null
+  }
+}
+
 export interface CheckOpts {
   db: Db
   dataDir: string
@@ -185,6 +200,30 @@ export function lastCheck(db: Db): UpdateCheck | null {
   }
 }
 
+/**
+ * 打包时内置的更新源地址（package.json 的 updateUrl 字段）。
+ *
+ * 为什么需要：把程序发给别人后，用户不会去设置里填地址，
+ * 所以「联网就能更新」必须由我们打包时就把地址烧进去。
+ * publish-update.mjs 会写这个字段，然后重新打包即可。
+ * 设置里手填的地址优先级更高，方便临时切换。
+ */
+export function bakedUpdateUrl(): string {
+  try {
+    const p = join(app.getAppPath(), 'package.json')
+    const j = JSON.parse(readFileSync(p, 'utf8')) as { updateUrl?: string }
+    return String(j.updateUrl ?? '').trim()
+  } catch {
+    return ''
+  }
+}
+
+/** 实际生效的远程更新源：设置里的优先，其次打包内置，最后空着走本地目录 */
+export function effectiveUpdateUrl(db: Db): string {
+  const fromSetting = (getSetting(db, 'updateUrl') ?? '').trim()
+  return fromSetting || bakedUpdateUrl()
+}
+
 export async function checkForUpdate(opts: CheckOpts): Promise<UpdateCheck> {
   const { db, dataDir, force } = opts
   const dir = ensureUpdatesDir(dataDir)
@@ -195,7 +234,7 @@ export async function checkForUpdate(opts: CheckOpts): Promise<UpdateCheck> {
     if (prev && Date.now() - prev.checkedAt < THROTTLE_MS) return prev
   }
 
-  const remoteUrl = (getSetting(db, 'updateUrl') ?? '').trim()
+  const remoteUrl = effectiveUpdateUrl(db)
   let manifest: UpdateManifest | null = null
   let source = ''
   let remoteError = ''
@@ -262,7 +301,7 @@ export async function checkForUpdate(opts: CheckOpts): Promise<UpdateCheck> {
     latest,
     notes: (manifest.notes ?? '').trim(),
     file,
-    url: manifest.url ?? null,
+    url: manifest.url ?? derivedUrl(remoteUrl, manifest.file),
     source,
     checkedAt,
     dir,
@@ -279,7 +318,8 @@ export async function downloadUpdate(dataDir: string, url: string, version: stri
   const guess = (() => {
     try {
       const u = new URL(url)
-      const name = basename(u.pathname)
+      // 服务器返回的路径是 percent-encoded（中文名），必须解码后再当文件名
+      const name = basename(decodeURIComponent(u.pathname))
       if (/\.exe$/i.test(name)) return name
     } catch {
       /* 地址不规范就退回默认名 */

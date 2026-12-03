@@ -81,9 +81,9 @@ function draw(size) {
   const box = S - pad * 2
   const radius = Math.round(S * 0.22)
 
-  // 渐变端点：左上夜空深靛 → 右下天蓝
-  const c0 = [28, 42, 77]
-  const c1 = [74, 159, 224]
+  // 对齐用户提供的 App 图标：蓝色圆角方块 + 三条等宽白色横条
+  const c0 = [86, 141, 230]
+  const c1 = [52, 104, 200]
 
   for (let y = 0; y < S; y++) {
     for (let x = 0; x < S; x++) {
@@ -99,14 +99,17 @@ function draw(size) {
     }
   }
 
-  // 三层卡片条：从下往上递缩，透明度递减，形成"层叠可见"的暗示
-  const bars = [
-    { wRatio: 0.56, yRatio: 0.66, alpha: 0.98 },
-    { wRatio: 0.44, yRatio: 0.52, alpha: 0.72 },
-    { wRatio: 0.32, yRatio: 0.38, alpha: 0.48 },
-  ]
-  const barH = Math.max(Math.round(S * 0.085), S >= 32 ? 3 : 1)
+  // 三条等宽白条，垂直居中均分（对齐用户提供的 App 图标）
+  const barH = Math.max(Math.round(S * 0.095), S >= 24 ? 3 : 1)
   const barR = barH / 2
+  const gap = Math.max(Math.round(S * 0.075), 2)
+  const groupH = barH * 3 + gap * 2
+  const firstY = Math.round((S - groupH) / 2)
+  const bars = [0, 1, 2].map((i) => ({
+    wRatio: 0.54,
+    yRatio: (firstY + i * (barH + gap)) / S,
+    alpha: 0.97,
+  }))
 
   for (const bar of bars) {
     const bw = Math.round(S * bar.wRatio)
