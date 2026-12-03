@@ -3,6 +3,7 @@ import type { ArchiveLocation } from '../api'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { PromptDialog } from '../components/PromptDialog'
 import { useDismissMenu } from '../components/useDismissMenu'
+import { useMenuPosition } from '../components/useMenuPosition'
 import { NewLocationDialog } from '../components/NewLocationDialog'
 import { IconFolder, IconInbox, IconPencil, IconPlus, IconTrash, IconUndo } from '../components/icons'
 import type { FileRow, SearchHit, ViewMode, IconSize, SidebarLocation } from '../../shared/types'
@@ -135,6 +136,11 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
 
   // 文件右键菜单：点别处关闭（统一走 useDismissMenu，菜单内的点击不受影响）
   useDismissMenu(menu, useCallback(() => setMenu(null), []))
+
+  // 三个右键菜单都按真实尺寸夹进视口，不再用写死的高度估算（那样菜单一长就被裁掉）
+  const fileMenuPos = useMenuPosition(menu?.x ?? null, menu?.y ?? null)
+  const locMenuPos = useMenuPosition(locMenu?.x ?? null, locMenu?.y ?? null)
+  const catMenuPos = useMenuPosition(catMenu?.x ?? null, catMenu?.y ?? null)
 
   const loadDesktopEntries = useCallback(async (): Promise<void> => {
     try {
@@ -1275,8 +1281,9 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
           className="menu"
           onClick={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
+          ref={locMenuPos.ref}
           onContextMenu={(e) => e.preventDefault()}
-          style={{ left: Math.min(locMenu.x, window.innerWidth - 260), top: locMenu.y }}
+          style={locMenuPos.style}
         >
           <div className="menu-head">
             <div className="menu-title">{locMenu.loc.name}</div>
@@ -1584,18 +1591,8 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
           className="menu"
           onClick={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
-          style={{
-            position: 'fixed',
-            left: Math.min(catMenu.x, window.innerWidth - 260),
-            top: Math.min(catMenu.y, window.innerHeight - 150),
-            zIndex: 200,
-            minWidth: 236,
-            padding: 4,
-            borderRadius: 9,
-            border: '1px solid var(--stroke)',
-            background: 'var(--bg-card)',
-            boxShadow: 'var(--shadow-md)',
-          }}
+          ref={catMenuPos.ref}
+          style={{ ...catMenuPos.style, minWidth: 236 }}
         >
           <div style={{ padding: '5px 10px 3px', fontSize: 11, color: 'var(--text-3)' }}>
             {catMenu.label} · {catMenu.items.length} 个
@@ -1632,18 +1629,8 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
           className="menu"
           onClick={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
-          style={{
-            position: 'fixed',
-            left: Math.min(menu.x, window.innerWidth - 220),
-            top: Math.min(menu.y, window.innerHeight - 190),
-            zIndex: 200,
-            minWidth: 196,
-            padding: 4,
-            borderRadius: 9,
-            border: '1px solid var(--stroke)',
-            background: 'var(--bg-card)',
-            boxShadow: 'var(--shadow-md)',
-          }}
+          ref={fileMenuPos.ref}
+          style={{ ...fileMenuPos.style, minWidth: 196 }}
         >
           <MenuItem
             label="打开"

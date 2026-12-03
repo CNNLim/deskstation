@@ -330,6 +330,10 @@ input {
   z-index: 200;
   min-width: 224px;
   max-width: 320px;
+  /* 菜单再长也不许被窗口边缘切掉：超出就在菜单内部滚动 */
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overflow-x: hidden;
   padding: 5px;
   border-radius: var(--radius-panel);
   border: 1px solid var(--stroke);

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMenuPosition } from './useMenuPosition'
 
 /** 只要有路径和名字就够了（候选 Cand 也满足） */
 type CatItem = { path: string; name: string }
@@ -29,6 +30,8 @@ export default function CategoryPanel({
   const gridRef = useRef<HTMLDivElement | null>(null)
   const fittedRef = useRef(false)
   const [menu, setMenu] = useState<{ x: number; y: number; it: CatItem } | null>(null)
+  // 菜单按真实高度夹进视口（原来减 110 的估算值，项一多就被窗口裁掉）
+  const menuPos = useMenuPosition(menu?.x ?? null, menu?.y ?? null)
 
   // 取图标：一类最多 30 个，一次就够
   useEffect(() => {
@@ -186,11 +189,9 @@ export default function CategoryPanel({
           onClick={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}
+          ref={menuPos.ref}
           style={{
-            position: 'fixed',
-            left: Math.max(4, Math.min(menu.x, window.innerWidth - 190)),
-            top: Math.max(4, Math.min(menu.y, window.innerHeight - 110)),
-            zIndex: 200,
+            ...menuPos.style,
             minWidth: 176,
             padding: 4,
             borderRadius: 9,
