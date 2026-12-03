@@ -319,6 +319,13 @@ export type Api = {
     onChange: (cb: (s: { resolved: 'light' | 'dark' }) => void) => () => void
   }
 
+  /** 官网 */
+  site: {
+    open: () => Promise<{ ok: boolean; mode: 'url' | 'local'; target?: string; error?: string }>
+    info: () => Promise<{ url: string }>
+    setUrl: (url: string) => Promise<{ ok: boolean; error?: string }>
+  }
+
   /** 真正退出（主界面关掉只是收进托盘） */
   quit: () => Promise<boolean>
 

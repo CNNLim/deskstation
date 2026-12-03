@@ -16,6 +16,7 @@ import { detectFirstRun, requestFresh, markKeptLegacy, collectStats } from './fi
 import { getIcons, forgetIconsIn } from './icons'
 import { listTodos, addTodo, setTodoDone, setTodoPriority, setTodoText, removeTodo, todoEnabled, setTodoEnabled } from './todo'
 import { checkForUpdate, downloadUpdate, effectiveUpdateUrl, lastCheck, openUpdatesDir, runInstaller, updatesDirOf } from './updater'
+import { effectiveSiteUrl, openSite } from './site'
 import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop, pinFile, unpinFile, pinnedFiles, isDockTop, isAutoHide, setDockTop, setAutoHide, setExpanded, openTodoPanel, dockEdge, setDockEdge, isPinOpen, setPinOpen, userMoved, resizePanel, pinFiles, unpinFiles, snapEdge, openCategoryPanel, beginDrag, endDrag, enforceDragSize, dockStateOf, noteDragPos } from './mini'
 import { trayInfo } from './tray'
 import { readPreview } from './preview'
@@ -225,6 +226,16 @@ export function registerIpc(ctx: Ctx): void {
    * 主界面关掉只是收进托盘（常驻工具的正常行为），所以「退出」必须单独一条通道，
    * 而且要和托盘菜单走同一套收尾（先把小窗位置落盘，再 app.quit）。
    */
+  /** 打开官网：设置里的 siteUrl → 打包内置 → 安装包自带静态站 */
+  ipcMain.handle('site:open', () => openSite(db))
+  ipcMain.handle('site:info', () => ({ url: effectiveSiteUrl(db) }))
+  ipcMain.handle('site:setUrl', (_e, url: unknown) => {
+    const u = typeof url === 'string' ? url.trim() : ''
+    if (u && !/^https?:\/\//i.test(u)) return { ok: false, error: '官网地址要以 http(s):// 开头' }
+    setSetting(db, 'siteUrl', u)
+    return { ok: true }
+  })
+
   ipcMain.handle('app:quit', () => {
     if (ctx.quit) {
       ctx.quit()

@@ -90,10 +90,10 @@ export default function App(): JSX.Element {
 
   /**
    * 更新相关状态。
-   *  - updateMode：null=关，'update'=检查更新面板，'about'=关于面板
+   *  - updateOpen：更新面板开合（关于已改为打开官网，不再复用这个面板）
    *  - updateResult：主进程返回的真实检查结果（available / latest / error）
    */
-  const [updateMode, setUpdateMode] = useState<'update' | 'about' | null>(null)
+  const [updateOpen, setUpdateOpen] = useState(false)
   const [updateBusy, setUpdateBusy] = useState(false)
   const [updateResult, setUpdateResult] = useState<UpdateCheck | null>(null)
   const [updateInfo, setUpdateInfo] = useState<{ current: string; dir: string; url: string } | null>(null)
@@ -118,7 +118,7 @@ export default function App(): JSX.Element {
   }, [loadUpdateInfo])
 
   const checkUpdate = useCallback(async (): Promise<void> => {
-    setUpdateMode('update')
+    setUpdateOpen(true)
     setUpdateBusy(true)
     try {
       const r = (await window.api.update.check(true)) as UpdateCheck
@@ -233,8 +233,10 @@ export default function App(): JSX.Element {
           version={updateInfo?.current ?? ''}
           onCheck={() => void checkUpdate()}
           onAbout={() => {
-            setUpdateMode('about')
-            void loadUpdateInfo()
+            // 「关于」不再弹更新面板（那是「检查更新」的职责），直接打开官网
+            void window.api.site.open().then((r) => {
+              if (!r.ok) show(r.error ?? '打不开官网')
+            })
           }}
           onQuit={() => void window.api.quit()}
         />
@@ -333,12 +335,12 @@ export default function App(): JSX.Element {
 
       {node}
       <UpdateDialog
-        open={updateMode !== null}
-        mode={updateMode ?? 'update'}
+        open={updateOpen}
+        mode="update"
         busy={updateBusy}
         result={updateResult}
         info={updateInfo}
-        onClose={() => setUpdateMode(null)}
+        onClose={() => setUpdateOpen(false)}
         onCheck={() => void checkUpdate()}
         onInstall={(f) => void runInstaller(f)}
         onDownload={(u, v) => void downloadUpdate(u, v)}

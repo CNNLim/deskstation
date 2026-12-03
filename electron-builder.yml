@@ -31,6 +31,9 @@ extraResources:
   # 快捷方式图标：运行时复制成 icon-<hash>.ico 并指向它，绕开 Windows 图标缓存
   - from: build/icon.ico
     to: icon.ico
+  # 打包自带静态官网：没配置正式地址时，「关于」也能打开
+  - from: site
+    to: site
   - from: scripts
     to: scripts
     filter:

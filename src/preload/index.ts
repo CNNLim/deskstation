@@ -218,6 +218,13 @@ const api = {
     },
   },
 
+  /** 官网：没有配置地址时打开安装包自带的静态站 */
+  site: {
+    open: () => ipcRenderer.invoke('site:open'),
+    info: () => ipcRenderer.invoke('site:info'),
+    setUrl: (url: string) => ipcRenderer.invoke('site:setUrl', url),
+  },
+
   /** 退出应用（主界面关掉只是收进托盘，真退出走这里） */
   quit: () => ipcRenderer.invoke('app:quit'),
 
