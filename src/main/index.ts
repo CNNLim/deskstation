@@ -1,5 +1,5 @@
 import { app, BrowserWindow, shell, nativeTheme, globalShortcut } from 'electron'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { readdir, stat } from 'node:fs/promises'
 import { appendFileSync, mkdirSync, existsSync } from 'node:fs'
 import os from 'node:os'
@@ -43,6 +43,7 @@ import {
   hidePanel,
 } from './mini'
 import { createTray, refreshTray, destroyTray, hasTray, type TrayCtx } from './tray'
+import { ensureShortcutIcon } from './shortcut-icon'
 import { registerPreviewScheme, handlePreviewProtocol } from './preview'
 import { initOfficeCache, pruneOfficeCache } from './office-preview'
 import { todoEnabled } from './todo'
@@ -948,7 +949,11 @@ async function startApp(): Promise<void> {
     // 主窗口就绪后再建小窗 / 托盘 / 热键（这三样都只建一次）
     createMini()
     createTrayWithApi()
-    registerHotkeys()
+    // 让桌面/开始菜单快捷方式指向「内容哈希命名」的图标文件，绕开 Windows 图标缓存
+    {
+      const r = ensureShortcutIcon(dirname(process.execPath), join(process.resourcesPath, 'icon.ico'))
+      if (r.note) console.log(`[图标] ${r.note}`)
+    }    registerHotkeys()
 
     setTimeout(() => {
       startIndex('auto')
