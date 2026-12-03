@@ -108,18 +108,47 @@ input {
   box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.15);
 }
 
+/*
+ * 顶栏搜索框：平时安静（凹槽色、无描边），聚焦才变亮。
+ * 之前它一直是「白底 + 1px 描边 + 340px 宽」，在整个顶栏里最抢眼，
+ * 把页签和状态徽章都压下去了。
+ */
+[data-tour="search"] {
+  background: var(--bg-trough);
+  border-color: transparent;
+}
+[data-tour="search"]:hover {
+  background: var(--bg-card-hover);
+  border-color: transparent;
+}
+[data-tour="search"]:focus {
+  background: var(--bg-card);
+  border-color: var(--accent);
+}
+
+/* 次要按钮：不画描边，只在悬停时给一点底色，避免工具栏变成一排方框 */
+.btn--ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-2);
+}
+.btn--ghost:hover:not(:disabled) {
+  background: var(--bg-card-hover);
+  color: var(--text);
+}
+
 .mono {
   font-family: var(--font-mono);
 }
 
-/* 滚动条 */
+/* 滚动条：更细、更淡，避免在浅色界面上抢视线 */
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-thumb {
   background: var(--stroke-strong);
-  border-radius: 5px;
+  border-radius: 4px;
   border: 2px solid transparent;
   background-clip: content-box;
 }

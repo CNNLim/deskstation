@@ -818,9 +818,8 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
               display: 'inline-flex',
               padding: 2,
               gap: 1,
-              borderRadius: 7,
-              background: 'var(--bg-sub)',
-              border: '1px solid var(--stroke)',
+              borderRadius: 8,
+              background: 'var(--bg-trough)',
             }}
           >
             {VIEWS.map((v) => {
@@ -854,9 +853,8 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
                 display: 'inline-flex',
                 gap: 1,
                 padding: 2,
-                borderRadius: 7,
-                background: 'var(--bg-sub)',
-                border: '1px solid var(--stroke)',
+                borderRadius: 8,
+                background: 'var(--bg-trough)',
                 flexShrink: 0,
                 whiteSpace: 'nowrap',
               }}
@@ -887,11 +885,11 @@ export default function Browse({ query, onOpen, onToast, goto }: Props): JSX.Ele
             </div>
           )}
 
-          <button className="btn" onClick={refresh}>
+          <button className="btn btn--ghost" onClick={refresh}>
             刷新
           </button>
           <button
-            className="btn"
+            className="btn btn--ghost"
             onClick={async () => {
               const next = !previewOn
               setPreviewOn(next)

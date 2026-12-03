@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import Tour from './components/Tour'
+import { Brand } from './components/Brand'
 import Welcome, { type FirstRunInfo } from './components/Welcome'
 import { TOUR_STEPS } from './tour-steps'
 import Browse from './pages/Browse'
@@ -134,11 +135,14 @@ export default function App(): JSX.Element {
           position: 'relative',
         }}
       >
-        <span style={{ fontSize: 12.5, fontWeight: 600, letterSpacing: 0.2, flexShrink: 0 }}>
-          桌面工作站
-        </span>
+        <Brand />
+        <span style={{ width: 1, height: 16, background: 'var(--stroke)', flexShrink: 0 }} />
 
-        <nav data-tour="nav" className="no-drag" style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
+        <nav
+          data-tour="nav"
+          className="no-drag"
+          style={{ display: 'flex', height: '100%', flexShrink: 0 }}
+        >
           {TABS.map((t) => {
             const active = tab === t.id
             return (
@@ -147,15 +151,33 @@ export default function App(): JSX.Element {
                 onClick={() => setTab(t.id)}
                 aria-current={active ? 'page' : undefined}
                 style={{
+                  position: 'relative',
+                  height: '100%',
                   fontSize: 12.5,
-                  padding: '5px 11px',
-                  borderRadius: 6,
+                  fontWeight: active ? 560 : 400,
+                  padding: '0 12px',
+                  borderRadius: 0,
                   color: active ? 'var(--text)' : 'var(--text-2)',
-                  background: active ? 'var(--bg-active)' : 'transparent',
-                  transition: 'background-color var(--dur-fast) var(--ease)',
+                  background: 'transparent',
+                  transition: 'color var(--dur-fast) var(--ease)',
                 }}
               >
                 {t.label}
+                {/* 选中态：压在下边框上的一条 2px 主色细线，比灰底块安静 */}
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      position: 'absolute',
+                      left: 10,
+                      right: 10,
+                      bottom: 0,
+                      height: 2,
+                      borderRadius: '2px 2px 0 0',
+                      background: 'var(--accent)',
+                    }}
+                  />
+                )}
               </button>
             )
           })}
