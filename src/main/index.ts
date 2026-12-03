@@ -914,6 +914,11 @@ async function startApp(): Promise<void> {
       restartWatcher: startWatcher,
       showMainWindow,
       refreshTray: () => refreshTrayWithApi(),
+      // 品牌菜单里的「退出」走这里：和托盘菜单一样先置退出标志，再 app.quit()
+      quit: () => {
+        isQuitting = true
+        app.quit()
+      },
     })
 
     mainWindow = createMainWindow()

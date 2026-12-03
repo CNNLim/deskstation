@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import Tour from './components/Tour'
-import { Brand } from './components/Brand'
+import { BrandMenu } from './components/BrandMenu'
+import { UpdateDialog, type UpdateCheck } from './components/UpdateDialog'
 import Welcome, { type FirstRunInfo } from './components/Welcome'
 import { TOUR_STEPS } from './tour-steps'
 import Browse from './pages/Browse'
@@ -87,6 +88,99 @@ export default function App(): JSX.Element {
   const { show, node } = useToast()
   useThemeSync()
 
+  /**
+   * 更新相关状态。
+   *  - updateMode：null=关，'update'=检查更新面板，'about'=关于面板
+   *  - updateResult：主进程返回的真实检查结果（available / latest / error）
+   */
+  const [updateMode, setUpdateMode] = useState<'update' | 'about' | null>(null)
+  const [updateBusy, setUpdateBusy] = useState(false)
+  const [updateResult, setUpdateResult] = useState<UpdateCheck | null>(null)
+  const [updateInfo, setUpdateInfo] = useState<{ current: string; dir: string; url: string } | null>(null)
+
+  const loadUpdateInfo = useCallback(async (): Promise<void> => {
+    try {
+      const r = (await window.api.update.info()) as {
+        current: string
+        dir: string
+        url: string
+        last: UpdateCheck | null
+      }
+      setUpdateInfo({ current: r.current, dir: r.dir, url: r.url })
+      if (r.last) setUpdateResult(r.last)
+    } catch {
+      /* 读不到就显示占位，不影响主功能 */
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadUpdateInfo()
+  }, [loadUpdateInfo])
+
+  const checkUpdate = useCallback(async (): Promise<void> => {
+    setUpdateMode('update')
+    setUpdateBusy(true)
+    try {
+      const r = (await window.api.update.check(true)) as UpdateCheck
+      setUpdateResult(r)
+    } finally {
+      setUpdateBusy(false)
+    }
+  }, [])
+
+  /**
+   * 启动后静默查一次（主进程 6 小时内不重复）。
+   * 只有真的发现新版本才提示，查不到/连不上不打扰用户。
+   */
+  useEffect(() => {
+    let alive = true
+    const t = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const r = (await window.api.update.check(false)) as UpdateCheck
+          if (alive && r.status === 'available') {
+            setUpdateResult(r)
+            show(`发现新版本 ${r.latest}，点左上角 DeskStation 查看`)
+          }
+        } catch {
+          /* 静默失败：没网、没清单都算正常 */
+        }
+      })()
+    }, 6000)
+    return () => {
+      alive = false
+      window.clearTimeout(t)
+    }
+  }, [show])
+
+  const runInstaller = useCallback(
+    async (file: string): Promise<void> => {
+      const r = (await window.api.update.install(file)) as { ok: boolean; error?: string }
+      if (!r.ok) show(r.error ?? '打不开安装包')
+      else show('已启动安装程序，按提示完成后重新打开即可')
+    },
+    [show],
+  )
+
+  const downloadUpdate = useCallback(
+    async (url: string, version: string): Promise<void> => {
+      show(`开始下载 ${version}…`)
+      const r = (await window.api.update.download(url, version)) as { ok: boolean; file?: string; error?: string }
+      if (r.ok && r.file) {
+        setUpdateResult((prev) => (prev && prev.status === 'available' ? { ...prev, file: r.file as string } : prev))
+        show('下载完成，可以点「运行安装包」')
+      } else {
+        show(r.error ?? '下载失败')
+      }
+    },
+    [show],
+  )
+
+  const openUpdatesDir = useCallback(async (): Promise<void> => {
+    const r = (await window.api.update.openDir()) as { ok: boolean; error?: string }
+    if (!r.ok) show(r.error ?? '打不开文件夹')
+  }, [show])
+
   useEffect(() => {
     if (query.trim()) setTab('browse')
   }, [query])
@@ -135,7 +229,15 @@ export default function App(): JSX.Element {
           position: 'relative',
         }}
       >
-        <Brand />
+        <BrandMenu
+          version={updateInfo?.current ?? ''}
+          onCheck={() => void checkUpdate()}
+          onAbout={() => {
+            setUpdateMode('about')
+            void loadUpdateInfo()
+          }}
+          onQuit={() => void window.api.quit()}
+        />
         <span style={{ width: 1, height: 16, background: 'var(--stroke)', flexShrink: 0 }} />
 
         <nav
@@ -230,6 +332,18 @@ export default function App(): JSX.Element {
       </main>
 
       {node}
+      <UpdateDialog
+        open={updateMode !== null}
+        mode={updateMode ?? 'update'}
+        busy={updateBusy}
+        result={updateResult}
+        info={updateInfo}
+        onClose={() => setUpdateMode(null)}
+        onCheck={() => void checkUpdate()}
+        onInstall={(f) => void runInstaller(f)}
+        onDownload={(u, v) => void downloadUpdate(u, v)}
+        onOpenDir={() => void openUpdatesDir()}
+      />
       {firstRun && <Welcome info={firstRun} onClose={() => setFirstRun(null)} />}
       {tourOn && <Tour steps={TOUR_STEPS} onDone={finishTour} />}
     </div>

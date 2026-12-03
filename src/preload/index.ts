@@ -217,6 +217,22 @@ const api = {
       return () => ipcRenderer.removeListener('theme:changed', h)
     },
   },
+
+  /** 退出应用（主界面关掉只是收进托盘，真退出走这里） */
+  quit: () => ipcRenderer.invoke('app:quit'),
+
+  /**
+   * 检查更新。
+   * 更新源优先级：设置里的 updateUrl → 数据目录下的 updates 文件夹 → 里面的安装包文件名。
+   */
+  update: {
+    info: () => ipcRenderer.invoke('update:info'),
+    check: (force?: boolean) => ipcRenderer.invoke('update:check', force !== false),
+    download: (url: string, version: string) => ipcRenderer.invoke('update:download', url, version),
+    install: (file: string) => ipcRenderer.invoke('update:install', file),
+    openDir: () => ipcRenderer.invoke('update:openDir'),
+    setUrl: (url: string) => ipcRenderer.invoke('update:setUrl', url),
+  },
 }
 
 contextBridge.exposeInMainWorld('api', api)

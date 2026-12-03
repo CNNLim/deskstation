@@ -15,6 +15,7 @@ import { listShellIcons, setShellIconVisible, clsidFromPath } from './shell-icon
 import { detectFirstRun, requestFresh, markKeptLegacy, collectStats } from './first-run'
 import { getIcons, forgetIconsIn } from './icons'
 import { listTodos, addTodo, setTodoDone, setTodoPriority, setTodoText, removeTodo, todoEnabled, setTodoEnabled } from './todo'
+import { checkForUpdate, downloadUpdate, lastCheck, openUpdatesDir, runInstaller, updatesDirOf } from './updater'
 import { hidePanel, showPanel, fitMiniHeight, getMiniWindow, resetMiniPos, openPanel, closePanel, pinnedFolders, listPanels, resetMiniSizing, isPinnedTop, setPinnedTop, pinFile, unpinFile, pinnedFiles, isDockTop, isAutoHide, setDockTop, setAutoHide, setExpanded, openTodoPanel, dockEdge, setDockEdge, isPinOpen, setPinOpen, userMoved, resizePanel, pinFiles, unpinFiles, snapEdge, openCategoryPanel, beginDrag, endDrag, enforceDragSize, dockStateOf, noteDragPos } from './mini'
 import { trayInfo } from './tray'
 import { readPreview } from './preview'
@@ -49,6 +50,8 @@ export type Ctx = {
   restartWatcher?: () => void
   showMainWindow?: () => void
   refreshTray?: () => void
+  /** 真正退出（和托盘菜单里那条走同一套收尾逻辑） */
+  quit?: () => void
 }
 
 /** 列出注册表某个键下的子键名（用 reg.exe，避免引入原生模块） */
@@ -214,6 +217,58 @@ export function registerIpc(ctx: Ctx): void {
     } catch (e) {
       return { ok: false, error: String(e) }
     }
+  })
+
+  /**
+   * 退出应用。
+   *
+   * 主界面关掉只是收进托盘（常驻工具的正常行为），所以「退出」必须单独一条通道，
+   * 而且要和托盘菜单走同一套收尾（先把小窗位置落盘，再 app.quit）。
+   */
+  ipcMain.handle('app:quit', () => {
+    if (ctx.quit) {
+      ctx.quit()
+      return true
+    }
+    app.quit()
+    return true
+  })
+
+  /**
+   * 更新：界面先拿 info 渲染（当前版本 / 更新源目录 / 上次检查结果），
+   * 用户点「检查更新」再走 update:check 真去比对。
+   */
+  ipcMain.handle('update:info', () => ({
+    current: app.getVersion(),
+    dir: updatesDirOf(paths.dataDir),
+    url: getSetting(db, 'updateUrl') ?? '',
+    last: lastCheck(db),
+  }))
+
+  ipcMain.handle('update:check', (_e, force: unknown) =>
+    checkForUpdate({ db, dataDir: paths.dataDir, force: force !== false }),
+  )
+
+  ipcMain.handle('update:download', (_e, url: unknown, version: unknown) => {
+    const u = typeof url === 'string' ? url.trim() : ''
+    const v = typeof version === 'string' ? version : app.getVersion()
+    if (!/^https?:\/\//i.test(u)) return { ok: false, error: '下载地址必须以 http(s):// 开头' }
+    return downloadUpdate(paths.dataDir, u, v)
+  })
+
+  ipcMain.handle('update:install', (_e, file: unknown) => runInstaller(typeof file === 'string' ? file : ''))
+
+  ipcMain.handle('update:openDir', () => openUpdatesDir(paths.dataDir))
+
+  ipcMain.handle('update:setUrl', (_e, url: unknown) => {
+    const u = typeof url === 'string' ? url.trim() : ''
+    if (u && !/^https?:\/\//i.test(u)) {
+      return { ok: false, error: '更新源地址要以 http(s):// 开头，留空则用本地更新源' }
+    }
+    setSetting(db, 'updateUrl', u)
+    // 换了源就把上次结果作废，避免界面还显示旧源的结论
+    setSetting(db, 'updateLastCheck', '')
+    return { ok: true }
   })
 
   ipcMain.handle('app:paths', () => ({

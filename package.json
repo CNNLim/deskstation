@@ -1,6 +1,6 @@
 {
   "name": "deskstation",
-  "version": "0.1.98",
+  "version": "0.2.0",
   "private": true,
   "description": "桌面管理工作站 — 只归置桌面、只读全盘的 Windows 桌面工具",
   "author": {

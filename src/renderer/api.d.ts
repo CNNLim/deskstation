@@ -7,6 +7,22 @@ import type {
   AppSettings,
 } from '../shared/types'
 
+/** 检查更新的结果（与主进程 src/main/updater.ts 的 UpdateCheck 一致） */
+export type UpdateCheck =
+  | {
+      status: 'available'
+      current: string
+      latest: string
+      notes: string
+      file: string | null
+      url: string | null
+      source: string
+      checkedAt: number
+      dir: string
+    }
+  | { status: 'latest'; current: string; latest: string; source: string; checkedAt: number; dir: string }
+  | { status: 'error'; current: string; source: string; message: string; checkedAt: number; dir: string }
+
 export type Api = {
   /** 启动快照：同步取得，让首帧就用对的主题与视图，避免二次重排 */
   boot: {
@@ -301,6 +317,22 @@ export type Api = {
     set: (v: string) => Promise<{ ok: boolean }>
     resolved: () => Promise<'light' | 'dark'>
     onChange: (cb: (s: { resolved: 'light' | 'dark' }) => void) => () => void
+  }
+
+  /** 真正退出（主界面关掉只是收进托盘） */
+  quit: () => Promise<boolean>
+
+  /**
+   * 检查更新。
+   * 更新源优先级：设置里的 updateUrl → 数据目录下 updates 文件夹的 latest.json → 该目录里的安装包文件名。
+   */
+  update: {
+    info: () => Promise<{ current: string; dir: string; url: string; last: UpdateCheck | null }>
+    check: (force?: boolean) => Promise<UpdateCheck>
+    download: (url: string, version: string) => Promise<{ ok: boolean; file?: string; error?: string }>
+    install: (file: string) => Promise<{ ok: boolean; error?: string }>
+    openDir: () => Promise<{ ok: boolean; error?: string }>
+    setUrl: (url: string) => Promise<{ ok: boolean; error?: string }>
   }
 }
 
