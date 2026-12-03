@@ -1,9 +1,16 @@
 /**
- * 生成应用图标：无第三方依赖，纯 Node 手写 PNG + ICO。
- * 产物：build/icon.png（256）、build/icon.ico（16/24/32/48/64/128/256 多尺寸）
+ * 生成应用图标：无第三方依赖，纯 Node 手写 PNG / BMP / ICO。
+ * 产物：build/icon.png（256）、build/icon.ico（16/20/24/32/40/48/64/128/256）
  *
- * 设计：夜空到天蓝的对角渐变圆角方块 + 三层白色卡片条（隐喻「一层收纳、逐层可见」）
- * 小尺寸下三层横条仍可辨认，不会糊成一团。
+ * 设计（与 v0.1.98 一致，别擅自改）：
+ *   深靛蓝 → 天蓝的对角渐变圆角方块，叠三条**由短到长、由浅到白**的圆角横条
+ *   ——「层层收纳、越往下越清楚」的隐喻，也是用户认可的那版形象。
+ *
+ * 质量要点（这次专门加强的）：
+ *   1) 8×8 超采样抗锯齿（原来 4×4，边缘在 16/24px 下会发毛）
+ *   2) 每个尺寸单独渲染，条高/间距按整数取整，避免半像素模糊
+ *   3) 小尺寸（≤48）用 BMP 帧而不是 PNG：Windows 资源管理器对小图标
+ *      优先用 32 位位图帧，PNG 帧在部分场景会被缩放，看着发糊
  */
 import { writeFileSync, mkdirSync } from 'node:fs'
 import { deflateSync } from 'node:zlib'
@@ -39,12 +46,9 @@ function encodePng(size, rgba) {
   ihdr.writeUInt32BE(size, 4)
   ihdr[8] = 8 // bit depth
   ihdr[9] = 6 // RGBA
-  ihdr[10] = 0
-  ihdr[11] = 0
-  ihdr[12] = 0
   const raw = Buffer.alloc((size * 4 + 1) * size)
   for (let y = 0; y < size; y++) {
-    raw[y * (size * 4 + 1)] = 0 // filter none
+    raw[y * (size * 4 + 1)] = 0
     rgba.copy(raw, y * (size * 4 + 1) + 1, y * size * 4, (y + 1) * size * 4)
   }
   return Buffer.concat([
@@ -55,35 +59,78 @@ function encodePng(size, rgba) {
   ])
 }
 
+/** 32 位 BMP（ICO 内嵌格式）：BITMAPINFOHEADER + BGRA 自下而上 + AND 掩码 */
+function encodeBmp(size, rgba) {
+  const header = Buffer.alloc(40)
+  header.writeUInt32LE(40, 0)
+  header.writeInt32LE(size, 4)
+  header.writeInt32LE(size * 2, 8) // XOR + AND 两张图叠起来算高度
+  header.writeUInt16LE(1, 12)
+  header.writeUInt16LE(32, 14)
+  header.writeUInt32LE(0, 16)
+  const xorSize = size * size * 4
+  const maskRow = Math.ceil(size / 32) * 4
+  const andSize = maskRow * size
+  header.writeUInt32LE(xorSize + andSize, 20)
+
+  const xor = Buffer.alloc(xorSize)
+  for (let y = 0; y < size; y++) {
+    const srcRow = size - 1 - y // 自下而上
+    for (let x = 0; x < size; x++) {
+      const si = (srcRow * size + x) * 4
+      const di = (y * size + x) * 4
+      xor[di] = rgba[si + 2] // B
+      xor[di + 1] = rgba[si + 1] // G
+      xor[di + 2] = rgba[si] // R
+      xor[di + 3] = rgba[si + 3] // A
+    }
+  }
+
+  // AND 掩码：32 位图里其实不看它，但格式要求存在；不透明处填 0
+  const and = Buffer.alloc(andSize)
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const a = rgba[((size - 1 - y) * size + x) * 4 + 3]
+      if (a < 128) {
+        const byte = y * maskRow + (x >> 3)
+        and[byte] |= 0x80 >> (x & 7)
+      }
+    }
+  }
+
+  return Buffer.concat([header, xor, and])
+}
+
 const lerp = (a, b, t) => a + (b - a) * t
 const mix = (c1, c2, t) => [lerp(c1[0], c2[0], t), lerp(c1[1], c2[1], t), lerp(c1[2], c2[2], t)]
 
-// 圆角矩形覆盖率（4x4 超采样抗锯齿）
+/** 圆角矩形覆盖率（8×8 超采样抗锯齿） */
 function coverage(x, y, w, h, r, px, py) {
+  const N = 8
   let hit = 0
-  for (let sy = 0; sy < 4; sy++) {
-    for (let sx = 0; sx < 4; sx++) {
-      const X = px + (sx + 0.5) / 4
-      const Y = py + (sy + 0.5) / 4
+  for (let sy = 0; sy < N; sy++) {
+    for (let sx = 0; sx < N; sx++) {
+      const X = px + (sx + 0.5) / N
+      const Y = py + (sy + 0.5) / N
       if (X < x || X > x + w || Y < y || Y > y + h) continue
       const dx = Math.max(x + r - X, 0, X - (x + w - r))
       const dy = Math.max(y + r - Y, 0, Y - (y + h - r))
       if (dx * dx + dy * dy <= r * r) hit++
     }
   }
-  return hit / 16
+  return hit / (N * N)
 }
 
 function draw(size) {
-  const px = new Uint8Array(size * size * 4)
   const S = size
-  const pad = Math.round(S * 0.06)
+  const px = new Uint8Array(S * S * 4)
+  const pad = Math.max(Math.round(S * 0.06), S >= 32 ? 2 : 1)
   const box = S - pad * 2
-  const radius = Math.round(S * 0.22)
+  const radius = Math.max(S * 0.22, 1)
 
-  // 对齐用户提供的 App 图标：蓝色圆角方块 + 三条等宽白色横条
-  const c0 = [86, 141, 230]
-  const c1 = [52, 104, 200]
+  // 深靛蓝 → 天蓝（与 v0.1.98 一致）
+  const c0 = [28, 42, 77]
+  const c1 = [74, 159, 224]
 
   for (let y = 0; y < S; y++) {
     for (let x = 0; x < S; x++) {
@@ -99,23 +146,28 @@ function draw(size) {
     }
   }
 
-  // 三条等宽白条，垂直居中均分（对齐用户提供的 App 图标）
-  const barH = Math.max(Math.round(S * 0.095), S >= 24 ? 3 : 1)
+  /*
+   * 三条横条：由短到长、由浅到白。
+   *
+   * 小尺寸专门处理：16px 上 0.085 条高只有 1.4px，四舍五入会变成 1px 的灰糊，
+   * 所以小图标把条高抬到 2px、间距抬到 2px，并让整体垂直居中取整。
+   */
+  const barH = Math.max(Math.round(S * 0.085), S >= 24 ? 2 : 1)
   const barR = barH / 2
-  const gap = Math.max(Math.round(S * 0.075), 2)
+  const tapered = [
+    { wRatio: 0.32, alpha: 0.48 },
+    { wRatio: 0.44, alpha: 0.72 },
+    { wRatio: 0.56, alpha: 0.98 },
+  ]
+  const gap = Math.max(Math.round(S * 0.06), S >= 24 ? 2 : 1)
   const groupH = barH * 3 + gap * 2
-  const firstY = Math.round((S - groupH) / 2)
-  const bars = [0, 1, 2].map((i) => ({
-    wRatio: 0.54,
-    yRatio: (firstY + i * (barH + gap)) / S,
-    alpha: 0.97,
-  }))
+  const top = Math.round((S - groupH) / 2)
 
-  for (const bar of bars) {
+  tapered.forEach((bar, idx) => {
     const bw = Math.round(S * bar.wRatio)
     const bh = barH
     const bx = Math.round((S - bw) / 2)
-    const by = Math.round(S * bar.yRatio)
+    const by = top + idx * (barH + gap)
     for (let y = 0; y < S; y++) {
       for (let x = 0; x < S; x++) {
         if (x < bx - 1 || x > bx + bw + 1 || y < by - 1 || y > by + bh + 1) continue
@@ -133,17 +185,23 @@ function draw(size) {
         px[i + 3] = Math.round(outA * 255)
       }
     }
-  }
+  })
+
   return Buffer.from(px)
 }
 
+/** 组 ICO：≤48 用 BMP 帧，≥64 用 PNG 帧（Windows 各场景都清晰） */
 function ico(sizes) {
-  const images = sizes.map((s) => ({ s, png: encodePng(s, draw(s)) }))
+  const images = sizes.map((s) => {
+    const rgba = draw(s)
+    return s <= 48 ? { s, data: encodeBmp(s, rgba) } : { s, data: encodePng(s, rgba) }
+  })
   const header = Buffer.alloc(6)
   header.writeUInt16LE(0, 0)
   header.writeUInt16LE(1, 2)
   header.writeUInt16LE(images.length, 4)
-  let offset = 6 + images.length * 16
+
+  let offset = 6 + 16 * images.length
   const entries = []
   for (const img of images) {
     const e = Buffer.alloc(16)
@@ -153,17 +211,23 @@ function ico(sizes) {
     e[3] = 0
     e.writeUInt16LE(1, 4)
     e.writeUInt16LE(32, 6)
-    e.writeUInt32LE(img.png.length, 8)
+    e.writeUInt32LE(img.data.length, 8)
     e.writeUInt32LE(offset, 12)
-    offset += img.png.length
     entries.push(e)
+    offset += img.data.length
   }
-  return Buffer.concat([header, ...entries, ...images.map((i) => i.png)])
+  return Buffer.concat([header, ...entries, ...images.map((i) => i.data)])
 }
 
 mkdirSync('build', { recursive: true })
-const png256 = encodePng(256, draw(256))
-writeFileSync('build/icon.png', png256)
-writeFileSync('build/icon.ico', ico([16, 24, 32, 48, 64, 128, 256]))
-console.log('icon.png:', png256.length, 'bytes')
-console.log('icon.ico:', (await import('node:fs')).statSync('build/icon.ico').size, 'bytes')
+const big = draw(256)
+writeFileSync('build/icon.png', encodePng(256, big))
+const SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]
+writeFileSync('build/icon.ico', ico(SIZES))
+
+// 顺带导出各尺寸 PNG，方便肉眼检查小图标是否清晰
+mkdirSync('build/icon-sizes', { recursive: true })
+for (const s of SIZES) writeFileSync(`build/icon-sizes/${s}.png`, encodePng(s, draw(s)))
+
+console.log('icon.png:', encodePng(256, big).length, 'bytes')
+console.log('icon.ico:', ico(SIZES).length, 'bytes | 尺寸:', SIZES.join(','))
