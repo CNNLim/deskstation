@@ -22,13 +22,13 @@ await page.waitForTimeout(700)
 const text = await page.evaluate(() => document.body.innerText)
 const checks = {
   hasQr: false, // 下面用真实 DOM 判断二维码图片
-  hasEmail: text.includes('feedback@example.com'),
+  hasWechatBlock: text.includes('微信二维码'),
   hasAboutTitle: text.includes('关于与致谢'),
   hasAckTitle: text.includes('致谢'),
   hasElectron: text.includes('Electron'),
   hasReact: text.includes('React'),
   hasSqlite: text.includes('node:sqlite'),
-  hasPrivacy: text.includes('零联网'),
+  hasPrivacy: text.includes('仅检查更新时联网'),
   hasReset: text.includes('恢复默认设置'),
   // 版本号必须与安装包一致：从应用读真实版本再比对，不再硬编码
   hasVersion: false, // 下面用真实版本回填
