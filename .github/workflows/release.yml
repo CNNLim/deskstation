@@ -41,7 +41,10 @@ jobs:
         run: npx tsc --noEmit
 
       - name: 单元测试
-        run: npm test
+        shell: pwsh
+        run: |
+          npm test 2>&1 | Tee-Object -FilePath test.log
+          exit $LASTEXITCODE
 
       - name: 打包（NSIS 安装包）
         shell: pwsh
@@ -68,13 +71,14 @@ jobs:
         if: failure()
         shell: pwsh
         run: |
-          if (-not (Test-Path build.log)) { exit 0 }
+          if ((-not (Test-Path build.log)) -and (-not (Test-Path test.log))) { exit 0 }
           git config user.name 'ci'
           git config user.email 'ci@localhost'
           git checkout -b ci-logs
           New-Item -ItemType Directory -Force -Path ci-logs | Out-Null
-          Copy-Item build.log ci-logs/build.log -Force
-          git add ci-logs/build.log
+          if (Test-Path build.log) { Copy-Item build.log ci-logs/build.log -Force }
+          if (Test-Path test.log) { Copy-Item test.log ci-logs/test.log -Force }
+          git add ci-logs -A
           git commit -m "ci log for ${{ github.ref_name }}"
           git push --force origin ci-logs
 
