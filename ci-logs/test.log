@@ -1,0 +1,45 @@
+
+> deskstation@0.2.8 test
+> vitest run
+
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - ESM syntax in a file loaded as CommonJS (vitest.config.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90mD:/a/deskstation/deskstation[39m
+
+ [32m✓[39m src/shared/__tests__/types.test.ts [2m([22m[2m35 tests[22m[2m)[22m[32m 18[2mms[22m[39m
+ [32m✓[39m src/main/__tests__/fresh-marker.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 373[2mms[22m[39m
+ [32m✓[39m src/main/__tests__/version-reset.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 718[2mms[22m[39m
+ [32m✓[39m src/main/__tests__/smoke.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+[90mstdout[2m | src/main/__tests__/updater.test.ts
+[22m[39mDownloading Electron binary...
+
+ [32m✓[39m src/main/__tests__/updater.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [31m❯[39m src/main/__tests__/organize-blocked.test.ts [2m([22m[2m1 test[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 5008[2mms[22m[39m
+   [31m❯[39m organize 探针 [2m(1)[22m
+[31m     [31m×[31m 文件夹能搬走、被占用文件算「跳过」而不是「失败」[39m[33m 5006[2mms[22m[39m
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/main/__tests__/organize-blocked.test.ts > organize 探针 > 文件夹能搬走、被占用文件算「跳过」而不是「失败」
+TestTimeoutError: Test timed out in 5000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ src/main/__tests__/organize-blocked.test.ts:37:3
+     35|
+     36| describe('organize 探针', () => {
+     37|   it('文件夹能搬走、被占用文件算「跳过」而不是「失败」', async () => {
+       |   ^
+     38|     const root = mkdtempSync(join(tmpdir(), 'ds-org-'))
+     39|     const desktop = join(root, 'Desktop')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m5 passed[39m[22m[90m (6)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m52 passed[39m[22m[90m (53)[39m
+[2m   Start at [22m 13:51:06
+[2m   Duration [22m 5.65s[2m (tests 55%, import 41%, transform 4%)[22m
+
+
+::error file=D%3A/a/deskstation/deskstation/src/main/__tests__/organize-blocked.test.ts,title=src/main/__tests__/organize-blocked.test.ts > organize 探针 > 文件夹能搬走、被占用文件算「跳过」而不是「失败」,line=37,column=3::TestTimeoutError: Test timed out in 5000ms.%0AIf this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".%0A ❯ src/main/__tests__/organize-blocked.test.ts:37:3%0A%0A
