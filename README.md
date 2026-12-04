@@ -39,7 +39,7 @@
 
 ## 开发
 
-需要 **Node.js ≥ 22**（用到 `node:sqlite`）和 Windows（本工具依赖桌面/资源管理器行为）。
+需要 **Node.js ≥ 24**（用到 `node:sqlite`，Node 22 需加 `--experimental-sqlite` 标志）和 Windows（本工具依赖桌面/资源管理器行为）。
 
 ```bash
 git clone <this-repo>
