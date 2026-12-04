@@ -608,10 +608,8 @@ export default function Settings({ onToast }: Props): JSX.Element {
                   </div>
                 </Row>
 
-                <Row label="隐私" desc="零联网、不收集、不上传。索引只存路径与元数据，从不读取文件内容">
-                  <span style={{ fontSize: 11.5, color: 'var(--text-2)', textAlign: 'right' }}>
-                    无任何网络请求
-                  </span>
+                <Row label="隐私" desc="不收集、不上传你的文件与路径。索引只存路径与元数据，从不读取文件内容；唯一的联网动作是「检查更新」，且只请求你配置的更新源">
+                  <span style={{ fontSize: 12, color: 'var(--text-2)' }}>仅检查更新时联网</span>
                 </Row>
 
                 <Row
