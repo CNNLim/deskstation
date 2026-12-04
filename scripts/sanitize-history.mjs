@@ -52,7 +52,7 @@ while (i < buf.length) {
       }
     }
 
-    chunks.push(buf.subarray(i, nl + 1))
+    // 只写新的 data 头；原来的头若也写进去，会出现两个头导致 fast-import 报错
     chunks.push(Buffer.from(`data ${out.length}\n`, 'utf8'))
     chunks.push(out)
     i = nl + 1 + len
