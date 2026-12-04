@@ -52,3 +52,8 @@ dist.log
 
 # 注意：build/ 是 electron-builder 的 buildResources 目录，必须入库（放应用图标）
 build/icon-sizes/
+
+# 内部工作文档（不随仓库公开，本地保留在 %USERPROFILE%\DeskStation-内部文档）
+PROGRESS.md
+工程原则.md
+docs/访谈记录.md
