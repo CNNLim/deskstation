@@ -45,7 +45,7 @@ win:
       arch:
         - x64
   icon: build/icon.ico
-  artifactName: DeskStation-Setup-${version}.${ext}
+  artifactName: DeskStation-Setup.${ext}
 
 nsis:
   oneClick: false
