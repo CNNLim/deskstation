@@ -3,6 +3,9 @@ name: Release
 # 构建 Windows 安装包并附加到 GitHub Release
 # · 打 tag（v*）时自动跑
 # · 也可以在 Actions 页面手动运行，指定要附加到哪个 tag
+#
+# 失败时会把 electron-builder 的日志尾部写进 Job Summary（公开可读），
+# 这样不用登录也能看到真实报错。
 
 on:
   push:
@@ -11,9 +14,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '要构建并附加的 tag（例如 v0.2.7）'
+        description: '要构建并附加的 tag（例如 v0.2.8）'
         required: true
-        default: 'v0.2.7'
+        default: 'v0.2.8'
 
 permissions:
   contents: write
@@ -41,11 +44,36 @@ jobs:
         run: npm test
 
       - name: 打包（NSIS 安装包）
-        run: npx electron-vite build && npx electron-builder --win nsis
+        shell: pwsh
+        run: |
+          npx electron-vite build 2>&1 | Tee-Object -FilePath build.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npx electron-builder --win nsis 2>&1 | Tee-Object -FilePath build.log -Append
+          exit $LASTEXITCODE
+
+      - name: 失败时把日志写进 Summary
+        if: failure()
+        shell: pwsh
+        run: |
+          "### 构建失败，日志尾部：" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          "``````" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          if (Test-Path build.log) {
+            Get-Content build.log -Tail 80 | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          } else {
+            "没有生成 build.log" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          }
+          "``````" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
 
       - name: 列出产物（便于排查）
-        run: Get-ChildItem release -Filter *.exe | Select-Object Name, Length
+        if: always()
         shell: pwsh
+        run: |
+          "### release 目录" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          if (Test-Path release) {
+            Get-ChildItem release -Filter *.exe | ForEach-Object { "- $($_.Name) — $([math]::Round($_.Length/1MB,1)) MB" } | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          } else {
+            "release 目录不存在" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          }
 
       - name: 附加安装包到 Release
         uses: softprops/action-gh-release@v2
