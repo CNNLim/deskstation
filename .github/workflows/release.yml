@@ -48,10 +48,15 @@ jobs:
 
       - name: 打包（NSIS 安装包）
         shell: pwsh
+        env:
+          # 不做代码签名：CI 上自动检索证书经常导致 electron-builder 失败
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+          # 只构建，不发布（发布交给下一步 softprops）
+          EP_DRAFT: false
         run: |
           npx electron-vite build 2>&1 | Tee-Object -FilePath build.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npx electron-builder --win nsis 2>&1 | Tee-Object -FilePath build.log -Append
+          npx electron-builder --win nsis --publish never 2>&1 | Tee-Object -FilePath build.log -Append
           exit $LASTEXITCODE
 
       - name: 失败时把日志写进 Summary
