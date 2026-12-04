@@ -1,7 +1,12 @@
 name: Deploy Site
 
-# 把 site/ 目录发布到 GitHub Pages，得到 https://<用户名>.github.io/<仓库名>/
+# 把 site/ 发布到 GitHub Pages，得到 https://<用户名>.github.io/<仓库名>/
 # 前提：仓库 Settings → Pages → Source 选择 "GitHub Actions"
+#
+# 同时把最新 Release 里的安装包一并发布到站点根目录，命名为固定的
+# DeskStation-Setup.exe —— 这样下载地址变成同源地址：
+#   https://cnnlim.github.io/deskstation/DeskStation-Setup.exe
+# 不再经过 GitHub 的 release CDN（国内常被墙），也不用把 108MB 提交进仓库。
 
 on:
   push:
@@ -9,6 +14,8 @@ on:
     paths:
       - 'site/**'
       - '.github/workflows/pages.yml'
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -29,7 +36,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 上传 site/ 作为站点
+      - name: 从最新 Release 取回安装包（没有就跳过）
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p site
+          if gh release download --repo "$GITHUB_REPOSITORY" --pattern 'DeskStation-Setup*.exe' --dir site --clobber 2>/dev/null; then
+            # 统一改名成固定文件名，下载地址就不用随版本变化
+            first=$(ls site/DeskStation-Setup*.exe | head -1)
+            mv -f "$first" site/DeskStation-Setup.exe
+            echo "已取回安装包：$(ls -lh site/DeskStation-Setup.exe | awk '{print $5}')"
+          else
+            echo "::warning::没有找到 Release 安装包，本次只发布页面"
+          fi
+
+      - name: 上传站点（含安装包）
         uses: actions/upload-pages-artifact@v3
         with:
           path: site
