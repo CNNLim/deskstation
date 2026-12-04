@@ -1,12 +1,12 @@
 name: Deploy Site
 
-# 把 site/ 发布到 GitHub Pages，得到 https://<用户名>.github.io/<仓库名>/
+# 把 site/ 发布到 GitHub Pages：https://<用户名>.github.io/<仓库名>/
 # 前提：仓库 Settings → Pages → Source 选择 "GitHub Actions"
 #
-# 同时把最新 Release 里的安装包一并发布到站点根目录，命名为固定的
-# DeskStation-Setup.exe —— 这样下载地址变成同源地址：
-#   https://cnnlim.github.io/deskstation/DeskStation-Setup.exe
-# 不再经过 GitHub 的 release CDN（国内常被墙），也不用把 108MB 提交进仓库。
+# 安装包问题：GitHub Pages 不接受单个 >100MB 的文件，而安装包约 108MB。
+# 所以部署前把 Release 里的 exe 取下来切成 4 片（每片约 45MB）一起发布，
+# 下载页在浏览器里按顺序取回并合并还原成完整的 exe。
+# 好处：同源地址、不需要访问 github.com、仓库也不会被 108MB 撑大。
 
 on:
   push:
@@ -36,22 +36,48 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 从最新 Release 取回安装包（没有就跳过）
+      - name: 取回安装包并切片（没有 Release 就跳过）
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -e
-          mkdir -p site
-          if gh release download --repo "$GITHUB_REPOSITORY" --pattern 'DeskStation-Setup*.exe' --dir site --clobber 2>/dev/null; then
-            # 统一改名成固定文件名，下载地址就不用随版本变化
-            first=$(ls site/DeskStation-Setup*.exe | head -1)
-            mv -f "$first" site/DeskStation-Setup.exe
-            echo "已取回安装包：$(ls -lh site/DeskStation-Setup.exe | awk '{print $5}')"
+          mkdir -p site/pkg
+          if gh release download --repo "$GITHUB_REPOSITORY" --pattern 'DeskStation-Setup*.exe' --dir /tmp/pkg --clobber 2>/dev/null; then
+            src=$(ls /tmp/pkg/DeskStation-Setup*.exe | head -1)
+            size=$(stat -c%s "$src")
+            name=$(basename "$src")
+            echo "取到安装包：$name（$((size/1024/1024)) MB）"
+
+            # 每片 45MB，避免 Pages 的单文件上限
+            split -b 45000000 -d -a 2 "$src" site/pkg/part-
+            parts=$(cd site/pkg && ls part-* | sort)
+            count=$(echo "$parts" | wc -l)
+            echo "切成 $count 片"
+
+            # 生成清单给下载页用
+            {
+              echo "{"
+              echo "  \"name\": \"DeskStation-Setup.exe\","
+              echo "  \"source\": \"$name\","
+              echo "  \"size\": $size,"
+              echo "  \"parts\": ["
+              first=1
+              for p in $parts; do
+                ps=$(stat -c%s "site/pkg/$p")
+                [ $first -eq 1 ] || echo ","
+                first=0
+                printf '    { "file": "pkg/%s", "size": %s }' "$p" "$ps"
+              done
+              echo ""
+              echo "  ]"
+              echo "}"
+            } > site/pkg/index.json
+
+            echo "清单："; cat site/pkg/index.json
           else
             echo "::warning::没有找到 Release 安装包，本次只发布页面"
           fi
 
-      - name: 上传站点（含安装包）
+      - name: 上传站点
         uses: actions/upload-pages-artifact@v3
         with:
           path: site

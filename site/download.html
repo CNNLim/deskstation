@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#ffffff" />
+    <title>下载 DeskStation · 桌面管理工作站</title>
+    <meta name="description" content="下载 DeskStation 桌面管理工作站测试版安装包。" />
+    <link rel="icon" href="./assets/icon.png" />
+    <style>
+      :root {
+        --bg: #ffffff;
+        --text: #1d1d1f;
+        --text2: #6e6e73;
+        --stroke: rgba(17, 20, 28, 0.09);
+        --accent: #0071e3;
+        --trough: rgba(17, 20, 28, 0.05);
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; padding: 0; }
+      body {
+        background: var(--bg);
+        color: var(--text);
+        font: 16px/1.6 -apple-system, "SF Pro Text", "Segoe UI Variable", "Segoe UI", "PingFang SC",
+          "Microsoft YaHei", system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .wrap { max-width: 720px; margin: 0 auto; padding: 0 24px; }
+      header { border-bottom: 1px solid var(--stroke); }
+      header .wrap { display: flex; align-items: center; height: 60px; gap: 10px; }
+      header img { width: 22px; height: 22px; border-radius: 5px; }
+      header a { color: var(--text); text-decoration: none; font-weight: 600; font-size: 15px; }
+      main { padding: 72px 0 96px; }
+      h1 { font-size: 40px; line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 12px; }
+      .sub { color: var(--text2); font-size: 17px; margin: 0 0 36px; }
+      .card {
+        border: 1px solid var(--stroke);
+        border-radius: 18px;
+        padding: 28px;
+        background: #fbfbfd;
+      }
+      .row { display: flex; justify-content: space-between; font-size: 14px; color: var(--text2); margin-bottom: 10px; }
+      .row b { color: var(--text); font-weight: 600; }
+      button {
+        appearance: none;
+        border: 0;
+        border-radius: 980px;
+        background: var(--accent);
+        color: #fff;
+        font: inherit;
+        font-weight: 600;
+        padding: 14px 30px;
+        cursor: pointer;
+        transition: opacity 0.2s, transform 0.2s;
+        width: 100%;
+        margin-top: 18px;
+      }
+      button:hover:not(:disabled) { opacity: 0.9; }
+      button:active:not(:disabled) { transform: scale(0.99); }
+      button:disabled { opacity: 0.45; cursor: default; }
+      .bar {
+        height: 6px;
+        border-radius: 999px;
+        background: var(--trough);
+        overflow: hidden;
+        margin-top: 18px;
+      }
+      .bar > i {
+        display: block;
+        height: 100%;
+        width: 0%;
+        background: var(--accent);
+        transition: width 0.25s;
+      }
+      .status { font-size: 13px; color: var(--text2); margin-top: 12px; min-height: 20px; }
+      .alt { margin-top: 22px; font-size: 13.5px; color: var(--text2); }
+      .alt a { color: var(--accent); text-decoration: none; }
+      .alt a:hover { text-decoration: underline; }
+      .note { margin-top: 28px; font-size: 13px; color: var(--text2); line-height: 1.75; }
+      code { background: var(--trough); padding: 1px 5px; border-radius: 5px; font-size: 12.5px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <img src="./assets/icon.png" alt="" />
+        <a href="./">DeskStation</a>
+      </div>
+    </header>
+
+    <main>
+      <div class="wrap">
+        <h1>下载 DeskStation</h1>
+        <p class="sub">装到用户目录，不需要管理员权限。第一次启动会问你：沿用上次的使用习惯，还是全新开始。</p>
+
+        <div class="card">
+          <div class="row"><span>安装包</span><b id="fname">DeskStation-Setup.exe</b></div>
+          <div class="row"><span>大小</span><b id="fsize">读取中…</b></div>
+          <div class="row"><span>适用</span><b>Windows 10 / 11 · 64 位</b></div>
+
+          <button id="go" disabled>准备中…</button>
+          <div class="bar"><i id="bar"></i></div>
+          <div class="status" id="status"></div>
+
+          <div class="alt">
+            从 GitHub 下载：<a id="gh" href="https://github.com/CNNLim/deskstation/releases" target="_blank" rel="noopener">全部版本</a>
+          </div>
+        </div>
+
+        <p class="note">
+          本页把安装包切成若干片存放，点击后由浏览器取回并合并，因此不需要访问 GitHub 的下载服务
+          —— 国内网络下通常更快、更稳。合并过程中请勿关闭页面。
+        </p>
+      </div>
+    </main>
+
+    <script>
+      /**
+       * 分片下载 + 浏览器端合并。
+       * 清单 pkg/index.json 由 GitHub Actions 在部署时生成。
+       */
+      const btn = document.getElementById('go')
+      const bar = document.getElementById('bar')
+      const statusEl = document.getElementById('status')
+      const fnameEl = document.getElementById('fname')
+      const fsizeEl = document.getElementById('fsize')
+
+      let manifest = null
+
+      const mb = (n) => (n / 1048576).toFixed(1) + ' MB'
+
+      fetch('./pkg/index.json', { cache: 'no-store' })
+        .then((r) => {
+          if (!r.ok) throw new Error('清单不存在')
+          return r.json()
+        })
+        .then((m) => {
+          manifest = m
+          fnameEl.textContent = m.name
+          fsizeEl.textContent = mb(m.size)
+          btn.disabled = false
+          btn.textContent = '下载安装包'
+          if (m.source) {
+            statusEl.textContent = '来源版本：' + m.source
+          }
+        })
+        .catch(() => {
+          btn.disabled = true
+          btn.textContent = '暂不可用'
+          fsizeEl.textContent = '—'
+          statusEl.textContent = '安装包还没发布到本站，请用下面的 GitHub 链接。'
+        })
+
+      btn.addEventListener('click', async () => {
+        if (!manifest) return
+        btn.disabled = true
+        btn.textContent = '下载中…'
+
+        const total = manifest.size
+        let loaded = 0
+        const chunks = []
+
+        try {
+          for (let i = 0; i < manifest.parts.length; i++) {
+            const part = manifest.parts[i]
+            statusEl.textContent = `正在取第 ${i + 1}/${manifest.parts.length} 片…`
+            const res = await fetch('./' + part.file, { cache: 'force-cache' })
+            if (!res.ok) throw new Error('第 ' + (i + 1) + ' 片取回失败（HTTP ' + res.status + '）')
+            const buf = await res.arrayBuffer()
+            chunks.push(new Uint8Array(buf))
+            loaded += buf.byteLength
+            bar.style.width = Math.min(100, (loaded / total) * 100).toFixed(1) + '%'
+            statusEl.textContent = `已取回 ${mb(loaded)} / ${mb(total)}`
+          }
+
+          statusEl.textContent = '正在合并…'
+          const blob = new Blob(chunks, { type: 'application/octet-stream' })
+          if (blob.size !== total) {
+            throw new Error(`合并后大小不符（${blob.size} vs ${total}）`)
+          }
+
+          const url = URL.createObjectURL(blob)
+          const a = document.createElement('a')
+          a.href = url
+          a.download = manifest.name
+          document.body.appendChild(a)
+          a.click()
+          a.remove()
+          setTimeout(() => URL.revokeObjectURL(url), 60000)
+
+          bar.style.width = '100%'
+          statusEl.textContent = '已开始保存，请查看浏览器下载栏。'
+          btn.textContent = '重新下载'
+        } catch (err) {
+          statusEl.textContent = '出错了：' + (err && err.message ? err.message : err) + '，可改用下方 GitHub 链接。'
+          btn.textContent = '重试'
+        } finally {
+          btn.disabled = false
+        }
+      })
+    </script>
+  </body>
+</html>
