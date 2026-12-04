@@ -31,3 +31,6 @@
 *.bundle binary
 *.zip   binary
 package-lock.json -diff linguist-generated
+
+# 语言统计：scripts/ 是构建与排查脚本，不计入仓库主语言（否则会显示成 JavaScript）
+scripts/** linguist-vendored
