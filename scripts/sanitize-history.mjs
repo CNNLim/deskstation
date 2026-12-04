@@ -12,7 +12,7 @@
  *   git init 新目录 && cd 新目录 && git fast-import < /tmp/h2.fi
  */
 import fs from 'node:fs'
-import { RULES } from './sanitize.mjs'
+import { RULES } from './sanitize-rules.mjs'
 
 const [, , inPath, outPath] = process.argv
 if (!inPath || !outPath) {
