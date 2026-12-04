@@ -51,3 +51,4 @@ sync.log
 dist.log
 
 # 注意：build/ 是 electron-builder 的 buildResources 目录，必须入库（放应用图标）
+build/icon-sizes/
