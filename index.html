@@ -1,0 +1,569 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#ffffff" />
+    <title>DeskStation — 桌面，只留你真正要的</title>
+    <meta name="description" content="DeskStation 桌面管理工作站：把桌面图标收进安静的角落，需要时一秒找到。只归置桌面，只读全盘，数据全部留在这台电脑。" />
+    <link rel="icon" href="./assets/icon.png" />
+    <style>
+      :root {
+        --ink: #1d1d1f;
+        --ink-2: #6e6e73;
+        --ink-3: #86868b;
+        --line: rgba(0, 0, 0, 0.08);
+        --bg: #ffffff;
+        --bg-soft: #f5f5f7;
+        --blue: #0071e3;
+        --blue-hover: #0077ed;
+        --radius: 22px;
+        --max: 1020px;
+        --font: -apple-system, "SF Pro Display", "SF Pro Text", "Segoe UI Variable Display",
+          "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+      }
+
+      * { box-sizing: border-box; }
+
+      html { scroll-behavior: smooth; }
+
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: var(--font);
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+        line-height: 1.5;
+      }
+
+      a { color: inherit; text-decoration: none; }
+
+      .wrap {
+        width: 100%;
+        max-width: var(--max);
+        margin: 0 auto;
+        padding: 0 24px;
+      }
+
+      /* ── 顶部导航：细、稳、只在需要时出现底边 ── */
+      .nav {
+        position: sticky;
+        top: 0;
+        z-index: 100;
+        backdrop-filter: saturate(180%) blur(20px);
+        background: rgba(255, 255, 255, 0.72);
+        border-bottom: 1px solid transparent;
+        transition: border-color 200ms ease, background 200ms ease;
+      }
+      .nav[data-scrolled="1"] {
+        border-bottom-color: var(--line);
+        background: rgba(255, 255, 255, 0.86);
+      }
+      .nav-inner {
+        height: 52px;
+        display: flex;
+        align-items: center;
+        gap: 28px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        font-size: 14px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+      .brand img { width: 20px; height: 20px; border-radius: 5px; display: block; }
+      .nav-links {
+        display: flex;
+        gap: 26px;
+        margin-left: auto;
+        font-size: 12.5px;
+        color: var(--ink-2);
+      }
+      .nav-links a { transition: color 160ms ease; }
+      .nav-links a:hover { color: var(--ink); }
+      .nav-cta {
+        font-size: 12.5px;
+        font-weight: 500;
+        color: #fff;
+        background: var(--blue);
+        padding: 6px 14px;
+        border-radius: 980px;
+        transition: background 160ms ease;
+      }
+      .nav-cta:hover { background: var(--blue-hover); }
+
+      /* ── 首屏 ── */
+      .hero {
+        padding: 96px 0 40px;
+        text-align: center;
+      }
+      .eyebrow {
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        color: var(--blue);
+        margin-bottom: 18px;
+      }
+      h1 {
+        margin: 0 auto;
+        max-width: 15em;
+        font-size: clamp(38px, 6.2vw, 72px);
+        line-height: 1.06;
+        font-weight: 680;
+        letter-spacing: -0.028em;
+      }
+      .lede {
+        margin: 22px auto 0;
+        max-width: 34em;
+        font-size: clamp(15px, 1.5vw, 19px);
+        line-height: 1.55;
+        color: var(--ink-2);
+        letter-spacing: -0.005em;
+      }
+      .cta-row {
+        margin-top: 34px;
+        display: flex;
+        gap: 14px;
+        justify-content: center;
+        flex-wrap: wrap;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 14px;
+        font-weight: 500;
+        padding: 11px 22px;
+        border-radius: 980px;
+        transition: transform 160ms ease, background 160ms ease, color 160ms ease;
+      }
+      .btn-primary { background: var(--blue); color: #fff; }
+      .btn-primary:hover { background: var(--blue-hover); }
+      .btn-ghost { border: 1px solid rgba(0, 0, 0, 0.16); color: var(--ink); }
+      .btn-ghost:hover { background: var(--bg-soft); }
+      .btn:active { transform: scale(0.985); }
+
+      .hero-meta {
+        margin-top: 18px;
+        font-size: 12px;
+        color: var(--ink-3);
+      }
+
+      /* 产品截图：克制的悬浮感 */
+      .showcase {
+        margin: 54px auto 0;
+        max-width: 1120px;
+        padding: 0 24px;
+      }
+      .frame {
+        border-radius: var(--radius);
+        overflow: hidden;
+        background: var(--bg-soft);
+        box-shadow:
+          0 1px 1px rgba(0, 0, 0, 0.04),
+          0 12px 32px -10px rgba(0, 0, 0, 0.16),
+          0 40px 80px -40px rgba(0, 0, 0, 0.22);
+        border: 1px solid rgba(0, 0, 0, 0.06);
+      }
+      .frame img { display: block; width: 100%; height: auto; }
+
+      /* ── 数字条 ── */
+      .stats {
+        margin-top: 84px;
+        padding: 44px 0;
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+      }
+      .stats-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 28px;
+        text-align: center;
+      }
+      .stat b {
+        display: block;
+        font-size: clamp(26px, 3.2vw, 38px);
+        font-weight: 650;
+        letter-spacing: -0.02em;
+      }
+      .stat span {
+        display: block;
+        margin-top: 6px;
+        font-size: 12.5px;
+        color: var(--ink-2);
+      }
+
+      /* ── 章节 ── */
+      section { padding: 104px 0; }
+      .sec-head { max-width: 40em; }
+      .sec-head.center { margin: 0 auto; text-align: center; }
+      h2 {
+        margin: 0;
+        font-size: clamp(28px, 3.6vw, 44px);
+        line-height: 1.12;
+        font-weight: 660;
+        letter-spacing: -0.022em;
+      }
+      .sec-sub {
+        margin: 16px 0 0;
+        font-size: clamp(14px, 1.35vw, 17px);
+        color: var(--ink-2);
+        line-height: 1.6;
+      }
+
+      .feature {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 64px;
+        align-items: center;
+        margin-top: 72px;
+      }
+      .feature:first-of-type { margin-top: 56px; }
+      .feature.reverse .feature-copy { order: 2; }
+      .feature h3 {
+        margin: 0 0 12px;
+        font-size: clamp(20px, 2.1vw, 26px);
+        font-weight: 620;
+        letter-spacing: -0.015em;
+      }
+      .feature p {
+        margin: 0;
+        font-size: 15px;
+        line-height: 1.62;
+        color: var(--ink-2);
+      }
+      .bullets {
+        margin: 20px 0 0;
+        padding: 0;
+        list-style: none;
+        display: grid;
+        gap: 10px;
+        font-size: 13.5px;
+        color: var(--ink-2);
+      }
+      .bullets li { display: flex; gap: 9px; align-items: flex-start; }
+      .dot {
+        flex: 0 0 auto;
+        width: 16px;
+        height: 16px;
+        margin-top: 2px;
+        border-radius: 50%;
+        background: rgba(0, 113, 227, 0.1);
+        color: var(--blue);
+        font-size: 10px;
+        line-height: 16px;
+        text-align: center;
+        font-weight: 700;
+      }
+      .feature-shot .frame { box-shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.18); }
+
+      /* ── 深色：隐私与原则 ── */
+      .principles {
+        background: #0b0b0d;
+        color: #f5f5f7;
+        padding: 104px 0;
+      }
+      .principles .sec-sub { color: #a1a1a6; }
+      .principles h2 { color: #fff; }
+      .p-grid {
+        margin-top: 56px;
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 1px;
+        background: rgba(255, 255, 255, 0.1);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 18px;
+        overflow: hidden;
+      }
+      .p-item {
+        background: #0b0b0d;
+        padding: 30px 28px;
+      }
+      .p-item h4 {
+        margin: 0 0 8px;
+        font-size: 15px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+      .p-item p { margin: 0; font-size: 13.5px; line-height: 1.6; color: #a1a1a6; }
+
+      /* ── 下载 ── */
+      .download { text-align: center; }
+      .dl-card {
+        margin-top: 40px;
+        display: inline-block;
+        padding: 44px 56px;
+        border-radius: 24px;
+        background: var(--bg-soft);
+        border: 1px solid var(--line);
+      }
+      .dl-ver {
+        font-size: 13px;
+        color: var(--ink-2);
+        letter-spacing: 0.01em;
+      }
+      .dl-big {
+        margin: 10px 0 6px;
+        font-size: clamp(24px, 2.6vw, 32px);
+        font-weight: 650;
+        letter-spacing: -0.02em;
+      }
+      .dl-alt {
+        margin-top: 14px;
+        font-size: 13px;
+        color: var(--text-2);
+      }
+      .dl-alt a { color: var(--accent-text, #0071e3); text-decoration: none; }
+      .dl-alt a:hover { text-decoration: underline; }
+
+      .dl-note { font-size: 12.5px; color: var(--ink-3); margin-bottom: 24px; }
+
+      /* ── 页脚 ── */
+      footer {
+        border-top: 1px solid var(--line);
+        padding: 34px 0 60px;
+        font-size: 12px;
+        color: var(--ink-3);
+      }
+      .foot-row {
+        display: flex;
+        gap: 18px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      .foot-row .sep { flex: 1; }
+
+      /* 滚动淡入 */
+      .fade {
+        opacity: 0;
+        transform: translateY(14px);
+        transition: opacity 700ms cubic-bezier(0.2, 0, 0, 1), transform 700ms cubic-bezier(0.2, 0, 0, 1);
+      }
+      .fade[data-in="1"] { opacity: 1; transform: none; }
+
+      @media (prefers-reduced-motion: reduce) {
+        html { scroll-behavior: auto; }
+        .fade { opacity: 1; transform: none; transition: none; }
+      }
+
+      @media (max-width: 860px) {
+        .feature { grid-template-columns: 1fr; gap: 34px; }
+        .feature.reverse .feature-copy { order: 0; }
+        .p-grid { grid-template-columns: 1fr; }
+        .stats-grid { grid-template-columns: 1fr; gap: 22px; }
+        .nav-links { display: none; }
+        section { padding: 72px 0; }
+        .hero { padding-top: 64px; }
+        .dl-card { padding: 32px 26px; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="nav" id="nav">
+      <div class="wrap nav-inner">
+        <a class="brand" href="#top">
+          <img src="./assets/icon.png" alt="" />
+          <span>DeskStation</span>
+        </a>
+        <nav class="nav-links">
+          <a href="#features">功能</a>
+          <a href="#principles">原则</a>
+          <a href="#download">下载</a>
+        </nav>
+        <a class="nav-cta" href="#download">下载测试版</a>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="hero">
+        <div class="wrap">
+          <div class="eyebrow">桌面管理工作站</div>
+          <h1>桌面，只留你<br />真正要的。</h1>
+          <p class="lede">
+            DeskStation 把桌面上散落的图标收进一个安静的角落。<br />
+            需要的时候，一秒就能找到。它只归置桌面，从不改动你的文件。
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="https://github.com/CNNLim/deskstation/releases/latest">下载测试版</a>
+            <a class="btn btn-ghost" href="#features">看看它做了什么</a>
+          </div>
+          <div class="hero-meta">Windows 10 / 11 · 64 位 · 免费测试版</div>
+        </div>
+
+        <div class="showcase fade">
+          <div class="frame">
+            <img src="./assets/app-browse.png" alt="DeskStation 主界面" loading="eager" />
+          </div>
+        </div>
+      </section>
+
+      <div class="stats">
+        <div class="wrap stats-grid fade">
+          <div class="stat"><b>60,000+</b><span>本机文件已索引</span></div>
+          <div class="stat"><b>0.3 秒</b><span>从输入到打开文件</span></div>
+          <div class="stat"><b>100%</b><span>数据留在你电脑上</span></div>
+        </div>
+      </div>
+
+      <section id="features">
+        <div class="wrap">
+          <div class="sec-head fade">
+            <h2>少一点杂乱，<br />多一点确定。</h2>
+            <p class="sec-sub">
+              桌面不该是仓库。DeskStation 把它变成一张干净的工作台：
+              常用的留在手边，其余的收起来，随时可以退回去。
+            </p>
+          </div>
+
+          <div class="feature fade">
+            <div class="feature-copy">
+              <h3>桌面回到空白</h3>
+              <p>
+                轻轻一点，桌面上的文件、文件夹、快捷方式全部进入收纳箱。
+                第二天开机，你看到的是干净桌面，不是上个月留下的摊子。
+              </p>
+              <ul class="bullets">
+                <li><span class="dot">✓</span><span>可只整理某一类，比如「软件」「压缩包」</span></li>
+                <li><span class="dot">✓</span><span>桌面右键菜单里就能用，不必先打开程序</span></li>
+              </ul>
+            </div>
+            <div class="feature-shot">
+              <div class="frame"><img src="./assets/app-browse.png" alt="浏览界面" loading="lazy" /></div>
+            </div>
+          </div>
+
+          <div class="feature reverse fade">
+            <div class="feature-copy">
+              <h3>收纳箱：可撤销的搬家</h3>
+              <p>
+                每个被收起来的文件都记着它原来在哪。想还原哪一个就还原哪一个，
+                也能一键全部放回原位——不会出现「整理完就找不回来了」。
+              </p>
+              <ul class="bullets">
+                <li><span class="dot">✓</span><span>整理记录逐条可查，来源路径写得很清楚</span></li>
+                <li><span class="dot">✓</span><span>被占用的文件会跳过并说明原因，不会硬搬</span></li>
+              </ul>
+            </div>
+            <div class="feature-shot">
+              <div class="frame"><img src="./assets/app-settings.png" alt="设置界面" loading="lazy" /></div>
+            </div>
+          </div>
+
+          <div class="feature fade">
+            <div class="feature-copy">
+              <h3>贴在屏幕边的小窗</h3>
+              <p>
+                常用软件和文件夹钉在屏幕边缘的一条细边上。鼠标靠近才展开，
+                移开就收起，不占地方，也不挡着别的窗口。
+              </p>
+              <ul class="bullets">
+                <li><span class="dot">✓</span><span>四个边都能贴，悬停展开、自动收起</span></li>
+                <li><span class="dot">✓</span><span>今日待办同样是一个小窗，优先级用颜色说话</span></li>
+              </ul>
+            </div>
+            <div class="feature-shot">
+              <div class="frame"><img src="./assets/app-menu.png" alt="菜单与小窗" loading="lazy" /></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="principles dark" id="principles">
+        <div class="wrap" style="background: transparent">
+          <div class="sec-head fade">
+            <h2>我们不做的事。</h2>
+            <p class="sec-sub">
+              一个管桌面的工具，最不该做的就是在你电脑上乱动东西。
+              下面四条是硬约束，不是宣传语。
+            </p>
+          </div>
+          <div class="p-grid fade">
+            <div class="p-item">
+              <h4>不上传任何内容</h4>
+              <p>文件列表、索引、待办都只存在本机数据库里，程序没有联网上传的通道。</p>
+            </div>
+            <div class="p-item">
+              <h4>不改你的文件</h4>
+              <p>全盘搜索是只读的。整理桌面＝移动到收纳箱，路径与来源都留档，可还原。</p>
+            </div>
+            <div class="p-item">
+              <h4>卸载不删数据</h4>
+              <p>卸载只删程序本体。你的收纳箱、整理记录、索引库都留在原处。</p>
+            </div>
+            <div class="p-item">
+              <h4>不弹广告、不驻留后台偷跑</h4>
+              <p>只有托盘一个小图标；索引在你不用电脑时才跑，写完就停。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="download" id="download">
+        <div class="wrap fade">
+          <div class="sec-head center">
+            <h2>现在就把桌面收干净。</h2>
+            <p class="sec-sub">测试版免费。装上之后，第一件事是问你「沿用上次习惯」还是「全新开始」。</p>
+          </div>
+          <div class="dl-card">
+            <div class="dl-ver">DeskStation for Windows</div>
+            <div class="dl-big">最新测试版</div>
+            <div class="dl-note">Windows 10 / 11 · 64 位 · 桌面安装包</div>
+            <a class="btn btn-primary" href="https://github.com/CNNLim/deskstation/releases/latest" id="dl-btn">下载安装包</a>
+            <div class="dl-alt">
+               <a href="https://github.com/CNNLim/deskstation/releases" target="_blank" rel="noopener">查看所有版本</a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap foot-row">
+        <span>© 2026 CNNLim · DeskStation 桌面工作站</span>
+        <span class="sep"></span>
+        <a href="#principles">隐私与原则</a>
+        <a href="#download">下载</a>
+        <span>反馈：微信备注「桌面工作站」</span>
+      </div>
+      <div class="wrap" style="margin-top: 14px; color: #9a9aa2; line-height: 1.7">
+        页内界面截图使用演示数据（路径为公共目录），不包含任何真实文件与个人信息；程序运行时，索引与文件列表只保存在你自己的电脑上。
+      </div>
+    </footer>
+
+    <script>
+      // 导航滚动时加底边
+      const nav = document.getElementById('nav')
+      const onScroll = () => nav.setAttribute('data-scrolled', window.scrollY > 8 ? '1' : '0')
+      onScroll()
+      addEventListener('scroll', onScroll, { passive: true })
+
+      // 滚动淡入（尊重「减少动效」）
+      const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
+      const items = [...document.querySelectorAll('.fade')]
+      if (reduce || !('IntersectionObserver' in window)) {
+        items.forEach((el) => el.setAttribute('data-in', '1'))
+      } else {
+        const io = new IntersectionObserver(
+          (entries) => {
+            for (const e of entries) {
+              if (e.isIntersecting) {
+                e.target.setAttribute('data-in', '1')
+                io.unobserve(e.target)
+              }
+            }
+          },
+          { rootMargin: '0px 0px -12% 0px', threshold: 0.12 },
+        )
+        items.forEach((el) => io.observe(el))
+      }
+
+      // 下载按钮：优先用页面里配置的直链，没有就提示
+      const dl = document.getElementById('dl-btn')
+      const pkgUrl = new URLSearchParams(location.search).get('file')
+      if (pkgUrl) dl.setAttribute('href', pkgUrl)
+    </script>
+  </body>
+</html>
